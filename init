@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Installs the "ksf" command by linking it into ~/.local/bin (macOS only).
+set -euo pipefail
+
+if [[ "$(uname -s)" != "Darwin" ]]; then
+  echo "This installer only supports macOS." >&2
+  exit 1
+fi
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source_file="$script_dir/ksf"
+bin_dir="$HOME/.local/bin"
+target="$bin_dir/ksf"
+
+if [[ ! -f "$source_file" ]]; then
+  echo "Could not find $source_file" >&2
+  exit 1
+fi
+
+if ! command -v claude >/dev/null 2>&1; then
+  echo "The 'claude' command was not found. Install Claude Code first: https://claude.com/claude-code" >&2
+  exit 1
+fi
+
+chmod +x "$source_file"
+echo "Installing the app..."
+(cd "$script_dir/app" && npm install --silent)
+mkdir -p "$bin_dir"
+ln -sfn "$source_file" "$target"
+# Remove the old "task" link from before the rename.
+if [[ -L "$bin_dir/task" && "$(readlink "$bin_dir/task")" == "$script_dir/task" ]]; then
+  rm "$bin_dir/task"
+fi
+echo "Linked $target -> $source_file"
+
+case ":$PATH:" in
+  *":$bin_dir:"*)
+    echo "Done. You can now run: ksf"
+    ;;
+  *)
+    rc_file="$HOME/.zshrc"
+    line='export PATH="$HOME/.local/bin:$PATH"'
+    if ! grep -qxF "$line" "$rc_file" 2>/dev/null; then
+      echo "$line" >> "$rc_file"
+      echo "Added ~/.local/bin to PATH in $rc_file"
+    fi
+    echo "Done. Open a new terminal (or run: source $rc_file), then run: ksf"
+    ;;
+esac

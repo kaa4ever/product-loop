@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Opens the ksf app for a project.
+# Usage: ksf [--project /absolute/path/to/project] [--dev]
+#   --project  defaults to the current folder
+#   --dev      reloads the app when its files change
+set -euo pipefail
+
+usage() {
+  echo "Usage: ksf [--project /absolute/path/to/project] [--dev]" >&2
+}
+
+project="$PWD"
+dev=()
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --project)
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        echo "Error: --project needs a path." >&2
+        usage
+        exit 1
+      fi
+      project="$2"
+      shift 2
+      ;;
+    --project=*)
+      project="${1#--project=}"
+      shift
+      ;;
+    --dev)
+      dev=(--dev)
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Error: unknown argument: $1" >&2
+      usage
+      exit 1
+      ;;
+  esac
+done
+
+if [[ "$project" != /* ]]; then
+  echo "Error: --project must be an absolute path (starting with /), got: $project" >&2
+  exit 1
+fi
+
+if [[ ! -d "$project" ]]; then
+  echo "Error: project folder does not exist: $project" >&2
+  exit 1
+fi
+
+if ! command -v claude >/dev/null 2>&1; then
+  echo "Error: the 'claude' command was not found." >&2
+  exit 1
+fi
+
+# Folder this script lives in, following the symlink in ~/.local/bin.
+script_path="${BASH_SOURCE[0]}"
+while [[ -L "$script_path" ]]; do
+  link="$(readlink "$script_path")"
+  if [[ "$link" == /* ]]; then
+    script_path="$link"
+  else
+    script_path="$(dirname "$script_path")/$link"
+  fi
+done
+script_dir="$(cd "$(dirname "$script_path")" && pwd)"
+
+app_dir="$script_dir/app"
+electron="$app_dir/node_modules/.bin/electron"
+if [[ ! -x "$electron" ]]; then
+  echo "Installing the app (first run only)..."
+  (cd "$app_dir" && npm install --silent) || { echo "Error: npm install failed in $app_dir" >&2; exit 1; }
+fi
+
+# Start the app detached, so the terminal is free again straight away.
+nohup "$electron" "$app_dir" --project "$project" ${dev[@]+"${dev[@]}"} >/dev/null 2>&1 &
+disown
+echo "Opened ksf for $project${dev:+ (dev mode: reloads on file changes)}"
