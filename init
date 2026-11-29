@@ -8,7 +8,7 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source_file="$script_dir/ksf"
+source_file="$script_dir/run"
 bin_dir="$HOME/.local/bin"
 target="$bin_dir/ksf"
 

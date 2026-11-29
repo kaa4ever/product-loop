@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Opens the ksf app for a project.
-# Usage: ksf [--project /absolute/path/to/project] [--dev]
+# Opens the ksf app for a project. ./init installs it as the "ksf" command.
+# Usage: run [--project /absolute/path/to/project] [--dev]
 #   --project  defaults to the current folder
 #   --dev      reloads the app when its files change
 set -euo pipefail
 
 usage() {
-  echo "Usage: ksf [--project /absolute/path/to/project] [--dev]" >&2
+  echo "Usage: run [--project /absolute/path/to/project] [--dev]" >&2
 }
 
 project="$PWD"
