@@ -1,12 +1,11 @@
-// Running tests: the content area for a ready task. Shows the finished spec (click to
-// expand or collapse) and the "Run test" step. Clicking that step starts a separate test
-// agent; its progress is shown in the Agent Chat, and the test suites it finds are listed
-// in the step, each with an icon for its state.
-import { html, createStore, shell, askers, say, addMessage, clearMessages, setBusy, show, refreshTasks, prettyName, Markdown } from "../../ui/shell.js";
+// Running tests: state and actions for a ready task's view (components/TestsView.js).
+// Clicking the "Run test" step starts a separate test agent; its progress is shown in the
+// Agent Chat, and the test suites it finds are listed in the step.
+import { createStore, shell, askers, say, addMessage, clearMessages, setBusy, show, refreshTasks, prettyName } from "../../ui/shell.js";
 
 const api = window.work.testing;
 
-const store = createStore({
+export const store = createStore({
   title: "",
   spec: "",
   specOpen: false,
@@ -15,101 +14,12 @@ const store = createStore({
   suiteNote: null, // a muted line shown instead of the suites, e.g. while they are being found
 });
 
-const testTitles = { idle: "Run test", running: "Running tests", passed: "Test completed", failed: "Test failed" };
-const suiteTitles = { pending: "Not run", running: "Running", passed: "Passed", failed: "Failed" };
-
 // Enter or Space on a focused card acts like a click.
-const onKey = (fn) => (e) => {
+export const onKey = (fn) => (e) => {
   if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
   e.preventDefault();
   fn();
 };
-
-export function TestsView() {
-  const { title } = store.use();
-  return html`
-    <div class="view test-view">
-      <div class="content-head"><h1>${title}</h1></div>
-      <div class="steps">
-        <${SpecStep} />
-        <${TestStep} />
-      </div>
-    </div>
-  `;
-}
-
-// --- Task specification step ------------------------------------------------
-function SpecStep() {
-  const { spec, specOpen } = store.use();
-  // Clicking the card toggles the spec, unless the click ends a text selection inside it.
-  const toggle = () => store.set({ specOpen: !specOpen });
-  const onClick = () => {
-    if (specOpen && String(window.getSelection()).trim()) return;
-    toggle();
-  };
-  return html`
-    <div class="step done expandable" role="button" tabindex="0" aria-expanded=${String(specOpen)} onClick=${onClick} onKeyDown=${onKey(toggle)}>
-      <div class="step-head">
-        <div class="step-icon">
-          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.3l2.4 2.4 4.6-5"/></svg>
-        </div>
-        <h2>Task specification</h2>
-        <svg class="step-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>
-      </div>
-      ${specOpen && html`<${Markdown} class="step-body" text=${spec || "*This task has no specification.*"} />`}
-    </div>
-  `;
-}
-
-// --- Run test step ------------------------------------------------------------
-// Clicking the card runs the tests, or stops them while they run.
-// The CSS shows only the icon for the current data-state.
-function TestStep() {
-  const { testState, suites, suiteNote } = store.use();
-  return html`
-    <div
-      class="step"
-      id="test-step"
-      data-state=${testState}
-      role="button"
-      tabindex="0"
-      title=${testState === "running" ? "Stop tests" : "Run tests"}
-      onClick=${toggleTests}
-      onKeyDown=${onKey(toggleTests)}
-    >
-      <div class="step-head">
-        <div class="step-icon">
-          <svg class="icon-idle" viewBox="0 0 12 12" fill="currentColor"><path d="M3.5 1.8v8.4L10 6z"/></svg>
-          <svg class="icon-stop" viewBox="0 0 12 12" fill="currentColor"><rect x="2.5" y="2.5" width="7" height="7" rx="1.2"/></svg>
-          <svg class="icon-passed" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.3l2.4 2.4 4.6-5"/></svg>
-          <svg class="icon-failed" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>
-        </div>
-        <h2 class=${testState === "running" ? "dots" : ""}>${testTitles[testState]}</h2>
-      </div>
-      ${(suiteNote || suites.length > 0) && html`
-        <ul class="suite-list" onClick=${(e) => e.stopPropagation()}>
-          ${suiteNote
-            ? html`<li class="suite-note">${suiteNote}</li>`
-            : suites.map((s) => html`<${Suite} key=${s.key} ...${s} />`)}
-        </ul>
-      `}
-    </div>
-  `;
-}
-
-function Suite({ name, state }) {
-  return html`
-    <li class="suite" data-state=${state} title=${suiteTitles[state]}>
-      <span class="suite-icon">
-        <svg class="i-pending" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="6" cy="6" r="4"/></svg>
-        <svg class="i-running" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 1.5a4.5 4.5 0 1 1-4.5 4.5"/></svg>
-        <svg class="i-passed" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.3l2.4 2.4 4.6-5"/></svg>
-        <svg class="i-failed" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>
-      </span>
-      <span>${name}</span>
-    </li>
-  `;
-}
 
 // --- Test suites ---------------------------------------------------------------
 // Sets a suite's state, adding it at the end of the list if it is not there yet.
@@ -185,7 +95,7 @@ async function runTests() {
   }
 }
 
-function toggleTests() {
+export function toggleTests() {
   if (store.get().testState === "running") api.stop();
   else runTests();
 }

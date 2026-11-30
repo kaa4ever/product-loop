@@ -1,15 +1,14 @@
-// Writing tasks: the specification editor with its Submit row in the content area,
+// Writing tasks: state and actions for the specification editor (components/EditorView.js)
 // and the question-and-answer session with Claude in the chat.
 import { createRef } from "preact";
-import { useEffect } from "preact/hooks";
 import {
-  html, createStore, shell, askers, say, addMessage, removeMessage, clearMessages,
-  startThinking, setBusy, setInputMode, show, refreshTasks, prettyName, renderMarkdown,
+  createStore, shell, askers, say, addMessage, removeMessage, clearMessages,
+  startThinking, setBusy, setInputMode, show, refreshTasks, prettyName,
 } from "../../ui/shell.js";
 
 const api = window.work.writing;
 
-const store = createStore({
+export const store = createStore({
   current: null, // "status/name", "" for a new unsaved task, null when the editor is not shown
   title: "",
   qa: null, // { questions, answers } while the user answers Claude's questions
@@ -19,48 +18,7 @@ const store = createStore({
 
 // The editor is a contenteditable element that the user edits directly, so Preact only
 // renders the empty element; its content is set and read through this ref.
-const editor = createRef();
-
-// The editor and Submit are locked while Claude works and while questions are being answered.
-export function EditorView() {
-  const { busy } = shell.use();
-  const { current, title, qa, doc } = store.use();
-  const locked = busy || qa !== null;
-
-  useEffect(() => {
-    const el = editor.current;
-    el.innerHTML = renderMarkdown(doc.markdown);
-    el.scrollTop = 0;
-    if (doc.focus) el.focus();
-  }, [doc.version]);
-
-  // Another module took over the content area.
-  useEffect(() => () => {
-    store.set({ current: null });
-    endQA();
-  }, []);
-
-  return html`
-    <div class="view">
-      <div class="content-head">
-        <h1>${title}</h1>
-        <button class="secondary" type="button" onClick=${pickImages}>Insert image</button>
-      </div>
-      <div
-        id="editor"
-        class="md"
-        ref=${editor}
-        contenteditable=${locked ? "false" : "true"}
-        spellcheck="true"
-        onPaste=${onPaste}
-        onDrop=${onDrop}
-      />
-      <div class="editor-foot">
-        <button id="submit" type="button" disabled=${locked || current === null} onClick=${submit}>Submit</button>
-      </div>
-    </div>
-  `;
-}
+export const editor = createRef();
 
 function showInEditor(title, markdown) {
   endQA();
@@ -131,14 +89,14 @@ async function insertFiles(files, range) {
 
 const imageFiles = (list) => [...list].filter((f) => f.type.startsWith("image/"));
 
-function onPaste(e) {
+export function onPaste(e) {
   const files = imageFiles(e.clipboardData.files);
   if (!files.length) return;
   e.preventDefault();
   insertFiles(files, window.getSelection().getRangeAt(0));
 }
 
-function onDrop(e) {
+export function onDrop(e) {
   const files = imageFiles(e.dataTransfer.files);
   if (!files.length) return;
   e.preventDefault();
@@ -149,7 +107,7 @@ function onDrop(e) {
 document.addEventListener("dragover", (e) => e.preventDefault());
 document.addEventListener("drop", (e) => e.preventDefault());
 
-async function pickImages() {
+export async function pickImages() {
   for (const image of await api.pickImages()) insertImage(image, savedRange);
   editor.current?.focus();
 }
@@ -175,7 +133,7 @@ function setTask(task) {
 
 // Sends the editor to Claude. If Claude has questions, they are asked one at a time
 // in the chat (task in drafts); a complete spec moves the task to Ready.
-async function submit() {
+export async function submit() {
   const markdown = editorMarkdown();
   const { qa, current } = store.get();
   if (!markdown || shell.get().busy || qa || current === null) return;
@@ -215,7 +173,7 @@ function startQA(questions) {
   askNext();
 }
 
-function endQA() {
+export function endQA() {
   if (!store.get().qa) return;
   store.set({ qa: null });
   setInputMode(null);

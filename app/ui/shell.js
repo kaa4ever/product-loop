@@ -116,8 +116,3 @@ export function prettyName(name) {
   const words = name.replace(/^\d+-/, "").replace(/-/g, " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
-
-// Sanitized Markdown as HTML.
-export function Markdown({ text, class: cls = "" }) {
-  return html`<div class=${"md " + cls} dangerouslySetInnerHTML=${{ __html: renderMarkdown(text) }} />`;
-}

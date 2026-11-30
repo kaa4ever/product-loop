@@ -3,7 +3,8 @@
 // Without --project, a folder picker asks for the project.
 //
 // This file starts the app and wires up the modules. Each step of the product loop
-// is a module in modules/<name>/: main.js (main process) and renderer.js (window).
+// is a module in modules/<name>/: main.js (main process), renderer.js (window state and
+// actions) and components/ (window components, one per file).
 const { app, BrowserWindow, ipcMain, dialog } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -47,7 +48,7 @@ writing.register();
 testing.register();
 
 // Dev mode (--dev): reload the window when a renderer file (index.html, *.css,
-// renderer.js, ui/*.js) changes, and restart the whole app when any other .js file changes.
+// renderer.js, ui/**, components/**) changes, and restart the whole app when any other .js file changes.
 // Whatever is in the editor is lost.
 function watchForChanges(win) {
   let timer = null;
@@ -55,7 +56,8 @@ function watchForChanges(win) {
     if (!file || file.startsWith("node_modules") || !/\.(html|css|js)$/.test(file)) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
-      const renderer = /\.(html|css)$/.test(file) || path.basename(file) === "renderer.js" || file.startsWith("ui" + path.sep);
+      const parts = file.split(path.sep);
+      const renderer = /\.(html|css)$/.test(file) || path.basename(file) === "renderer.js" || parts[0] === "ui" || parts.includes("components");
       if (!renderer) {
         app.relaunch();
         app.exit(0);
