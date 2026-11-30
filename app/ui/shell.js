@@ -216,6 +216,37 @@ export function startThinking() {
   return { stop: () => removeMessage(id) };
 }
 
+// --- Saved step items ---------------------------------------------------------------------
+// A step's items are saved in the running task's folder after each change (see shared/logs.js), per run,
+// so they can be shown again when the task is opened later. Returns a store's `run` view that saves too:
+// pick(state) gives what to save. `api` is the step's window.work API.
+export function savingRun(store, api, pick) {
+  const save = () => {
+    const task = shell.get().running;
+    if (!task || typeof api.saveItems !== "function") return;
+    Promise.resolve(api.saveItems(task, pick(store.run.get()))).catch(() => {});
+  };
+  return {
+    get: store.run.get,
+    set(patch) {
+      store.run.set(patch);
+      save();
+    },
+  };
+}
+
+// The runs saved for a step of a task ("status/name"): [run], oldest first. [] when there are none
+// (e.g. a task that ran before items were saved).
+export async function savedRuns(api, task) {
+  if (typeof api.items !== "function") return [];
+  try {
+    const data = await api.items(task);
+    return Array.isArray(data?.result?.runs) ? data.result.runs : [];
+  } catch {
+    return [];
+  }
+}
+
 // --- Helpers ----------------------------------------------------------------------------
 export function renderMarkdown(text) {
   return DOMPurify.sanitize(marked.parse(text || ""));

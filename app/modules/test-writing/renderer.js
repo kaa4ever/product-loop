@@ -3,7 +3,7 @@
 // A test-writer agent writes tests for the task's spec, then a tester agent checks that they fail.
 // Their progress is shown in the Agent Chat, and the tests in the step.
 import { store as testing, onTaskOpened } from "../testing/renderer.js";
-import { createStore, runChat, isCompleted } from "../../ui/shell.js";
+import { createStore, shell, runChat, isCompleted, savingRun, savedRuns } from "../../ui/shell.js";
 
 const api = window.work.testWriting;
 
@@ -13,12 +13,20 @@ const fresh = () => ({
   open: false, // whether the tests are shown under the step
   tests: [], // [{ key, suite, file, name, scenario, change, state, reason }], change: new or updated (an existing test), state: written, running, red, passed or broken
   note: null, // a muted line shown instead of the tests
+  history: [], // earlier runs, oldest first, kept viewable: [{ state, phase, tests, note }]
 });
 
 export const store = createStore(fresh(), { run: true });
 
-// The running task's state (see createStore in ui/shell.js): the run and its progress write here.
-const run = store.run;
+// One run's items, as shown in the step and saved in the task folder. A run has a phase once it started.
+const runOf = ({ state, phase, tests, note }) => ({ state, phase, tests, note });
+
+// The running task's state (see createStore in ui/shell.js): the run and its progress write here,
+// and the step's runs are saved in the task folder after each change.
+const run = savingRun(store, api, (s) => ({ runs: [...s.history, ...(s.phase ? [runOf(s)] : [])] }));
+
+// The step's agent log for the open task (see components/WriteTestsStep.js).
+export const readLog = () => api.log?.(shell.get().active);
 
 // The step can start only after every configured suite passed in the "Run test suite" step.
 // `at` reads a store: the open task's state by default, or the running task's with (s) => s.run.get().
@@ -49,7 +57,15 @@ export async function writeTests(task) {
 async function write(task) {
   const { state } = run.get();
   if (state === "writing" || state === "verifying" || !canStart((s) => s.run.get())) return;
-  run.set({ ...fresh(), state: "writing", phase: "writing", open: true, note: "The test writer is reading the specification…" });
+  // An earlier run is kept above this one.
+  run.set((s) => ({
+    ...fresh(),
+    history: s.phase ? [...s.history, runOf(s)] : s.history,
+    state: "writing",
+    phase: "writing",
+    open: true,
+    note: "The test writer is reading the specification…",
+  }));
   runChat.say("note", "Test writer started. It writes tests for this task that should fail until the task is built. Click the pause button next to the task title to stop it.");
   try {
     const data = await api.run(task);
@@ -90,5 +106,14 @@ export function stopWriting() {
   if (state === "writing" || state === "verifying") api.stop();
 }
 
-// A completed task shows this step as done.
-onTaskOpened((task) => store.set({ ...fresh(), ...(isCompleted(task) && { state: "done" }) }));
+// A completed task shows this step as done. The runs saved for the task are shown again; a run that was
+// still working (the app was closed or crashed) is shown as failed, and so is the step.
+onTaskOpened(async (task) => {
+  store.set({ ...fresh(), ...(isCompleted(task) && { state: "done" }) });
+  const runs = await savedRuns(api, task);
+  if (!runs.length || shell.get().active !== task || store.get().phase) return;
+  const last = runs.at(-1);
+  const crashed = last.state === "writing" || last.state === "verifying";
+  if (crashed) runs[runs.length - 1] = { ...last, state: "failed", tests: (last.tests || []).map((t) => (t.state === "running" ? { ...t, state: "written" } : t)) };
+  store.set({ history: runs, ...(crashed && !isCompleted(task) && { state: "failed" }) });
+});

@@ -1,6 +1,6 @@
 /* Running tests: the steps of the product loop for a ready task, as a column of cards. */
 .test-view { overflow-y: auto; }
-.steps { display: flex; flex-direction: column; gap: 12px; max-width: 820px; padding: 20px 48px 64px; }
+.steps { display: flex; flex-direction: column; gap: 12px; padding: 20px 48px 64px; }
 .step { border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
 .step-head { display: flex; align-items: center; gap: 16px; padding: 20px 24px; }
 .step-head h2 { flex: 1; margin: 0; font: 400 24px/1.25 Georgia, "Times New Roman", serif; }
@@ -73,3 +73,16 @@
 .step-body h1, .step-body h2, .step-body h3 { font-family: Georgia, "Times New Roman", serif; font-weight: 400; line-height: 1.25; margin: 24px 0 10px; }
 .step-body h1 { font-size: 26px; } .step-body h2 { font-size: 21px; } .step-body h3 { font-size: 18px; }
 .step-body > :first-child { margin-top: 0; }
+
+/* "Log details +" at the bottom of a completed step (ui/components/LogDetails.js), and the agent log it shows. */
+.log-details { padding: 0 24px 16px 84px; cursor: auto; }
+.suite-list + .log-details { margin-top: -8px; }
+.log-link { font-size: 12px; color: var(--muted); text-decoration: none; cursor: pointer; }
+.log-link:hover { color: var(--text); }
+.log-text {
+  margin: 8px 0 0; padding: 10px 12px; height: 320px; overflow: auto; border-radius: 8px; background: var(--editor-bg);
+  border: 1px solid var(--border); color: var(--muted); font: 11px/1.5 ui-monospace, Menlo, monospace;
+  white-space: pre-wrap; word-break: break-word;
+}
+/* An earlier run of a step, kept above the latest one. */
+.suite-list.earlier-run { opacity: 0.7; }

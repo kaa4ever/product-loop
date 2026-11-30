@@ -16,8 +16,9 @@ body {
   color: var(--muted); font-size: 13px; border-bottom: 1px solid var(--border);
 }
 
-/* Three columns: tasks | content | chat. */
+/* Three columns: tasks | content | chat. The chat is only shown in the editor; elsewhere the content takes its place. */
 .main { flex: 1; display: grid; grid-template-columns: 250px minmax(0, 1fr) 320px; min-height: 0; }
+.main.no-chat { grid-template-columns: 250px minmax(0, 1fr); }
 .col { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .col-head {
   flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -68,7 +69,7 @@ body {
 }
 .content-head h1 { margin: 0; font: 400 34px/1.25 Georgia, "Times New Roman", serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Right: chat / status */
+/* Right: chat (editor only) */
 .chat { border-left: 1px solid var(--border); }
 .chat .col-head { border-bottom: 1px solid var(--border); padding-bottom: 10px; }
 #messages { flex: 1; overflow-y: auto; padding: 16px; font-size: 14px; }

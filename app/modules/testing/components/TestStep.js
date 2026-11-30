@@ -2,18 +2,32 @@
 // from the loop's play / pause button next to the task title (modules/loop/).
 // Clicking the rest of the card shows or hides the items listed below it; while the tests run, the step stays open.
 // The title stays the same. Once the tests were run, a "Running tests" item lists the suites, and the result is the last item.
+// Earlier runs (also those saved in the task folder) stay listed above the latest one.
+// A passed or failed step has a "Log details +" link at its bottom, for the step's agent log.
 // The CSS shows only the icon for the current data-state.
 import { html, shell } from "../../../ui/shell.js";
-import { store, onKey } from "../renderer.js";
+import { LogDetails } from "../../../ui/components/LogDetails.js";
+import { store, onKey, readLog } from "../renderer.js";
 import { Suite } from "./Suite.js";
 import { ProgressItem } from "./ProgressItem.js";
 
 const results = { passed: "Test completed", failed: "Test failed" };
 const progressStates = { idle: "pending", running: "running", passed: "passed", failed: "failed" };
 
+// The items of one run: "Running tests" with its suites, and the result.
+function RunItems({ testState, suites = [], children, earlier }) {
+  const suiteItems = children ?? suites.map((s) => html`<${Suite} key=${s.key} ...${s} />`);
+  return html`
+    <ul class=${earlier ? "suite-list earlier-run" : "suite-list"}>
+      <${ProgressItem} label="Running tests" state=${progressStates[testState] || "pending"}>${suiteItems}<//>
+      ${results[testState] && html`<${ProgressItem} label=${results[testState]} state=${testState} />`}
+    </ul>
+  `;
+}
+
 export function TestStep() {
-  const { testState, suites, suiteNote, testsOpen, ran } = store.use();
-  shell.use();
+  const { testState, suites, suiteNote, testsOpen, ran, history } = store.use();
+  const { active } = shell.use();
   const running = testState === "running";
   const open = testsOpen || running; // the active step is always open
   const hasSuites = Boolean(suiteNote || suites.length > 0);
@@ -49,13 +63,10 @@ export function TestStep() {
         <h2 class=${running ? "dots" : ""}>Run test suite</h2>
         <svg class="step-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>
       </div>
-      ${open && ran && html`
-        <ul class="suite-list">
-          <${ProgressItem} label="Running tests" state=${progressStates[testState]}>${hasSuites && suiteItems}<//>
-          ${results[testState] && html`<${ProgressItem} label=${results[testState]} state=${testState} />`}
-        </ul>
-      `}
+      ${open && history.map((r, i) => html`<${RunItems} key=${i} ...${r} earlier=${ran || i < history.length - 1} />`)}
+      ${open && ran && html`<${RunItems} testState=${testState}>${hasSuites && suiteItems}<//>`}
       ${open && !ran && hasSuites && html`<ul class="suite-list">${suiteItems}</ul>`}
+      ${open && !running && results[testState] && html`<${LogDetails} key=${active} load=${readLog} />`}
     </div>
   `;
 }

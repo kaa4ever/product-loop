@@ -7,6 +7,7 @@
 //   3. If any test fails, the implementer fixes the code in the same conversation
 //      (prompts/4-3-fix-failing-tests.md), and the tester runs the suites again. After maxFixRounds
 //      rounds of fixing and testing, the step fails.
+// Both agents' raw input and output is added to their logs in the task folder (shared/logs.js).
 // The implementer may change source code only. Before each test run, any test file it changed is put
 // back as it was when the step started (shared/snapshot.js), and it is told so.
 // When the user stops the step, every change made since the step started is rolled back.
@@ -97,12 +98,13 @@ async function implementTask(task, send = () => {}) {
 
   // Only the implementer's own messages reach the chat: no tool calls or command output.
   const onEvent = (p) => p.kind === "text" && send(p);
+  const log = { task, step: "implement" };
   const suiteList = suites.map((s) => `- ${s.name}: ${s.command}`).join("\n");
   const listed = new Set(listedTestFiles(failingTests));
   try {
     send({ kind: "phase", phase: "writing" });
     const implementPrompt = fill(implementPromptFile, { spec, tests: failingTests, suites: suiteList });
-    let answer = await runAgent(implementer, implementPrompt, { schema: summarySchema, onEvent });
+    let answer = await runAgent(implementer, implementPrompt, { schema: summarySchema, onEvent, log });
     let sessionId = answer.sessionId;
     const summaries = [answer.result.summary.trim()];
     const testPrompt = fill(testPromptFile, { suites: suiteList, tests: failingTests });
@@ -112,7 +114,7 @@ async function implementTask(task, send = () => {}) {
       if (touched.length) send({ kind: "note", text: `The implementer changed test files, which it may not do. They were put back: ${touched.join(", ")}` });
 
       send({ kind: "phase", phase: "testing" });
-      const run = (await runAgent(tester, testPrompt, { schema: testSchema })).result;
+      const run = (await runAgent(tester, testPrompt, { schema: testSchema, log })).result;
       const failures = run.failures || [];
       const passed = run.passed && !failures.length;
       send({ kind: "tests", passed, failures: failures.length });
@@ -129,7 +131,7 @@ async function implementTask(task, send = () => {}) {
         failures: (failures.length ? failures : [run.summary]).map((f) => `- ${f}`).join("\n"),
         violation,
       });
-      answer = await runAgent(implementer, fixPrompt, { schema: summarySchema, sessionId, onEvent });
+      answer = await runAgent(implementer, fixPrompt, { schema: summarySchema, sessionId, onEvent, log });
       sessionId = answer.sessionId || sessionId;
       summaries.push(answer.result.summary.trim());
     }

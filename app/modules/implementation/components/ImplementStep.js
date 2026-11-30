@@ -2,22 +2,36 @@
 // from the loop's play / pause button next to the task title (modules/loop/).
 // Clicking the rest of the card shows or hides its items: one status line per round of writing,
 // running tests and fixing, and the result as the last item. The details are in the Agent Chat.
-// The title stays the same, and the step stays open while it works.
+// The title stays the same, and the step stays open while it works. Earlier runs (also those saved in the
+// task folder) stay listed above the latest one. A done or failed step has a "Log details +" link at its
+// bottom, for the step's agent log.
 // The step is locked until the failing tests are written.
 // The CSS shows only the icon for the current data-state.
 import { html, shell } from "../../../ui/shell.js";
+import { LogDetails } from "../../../ui/components/LogDetails.js";
 import { onKey } from "../../testing/renderer.js";
 import { Suite } from "../../testing/components/Suite.js";
 import { store as testWriting } from "../../test-writing/renderer.js";
-import { store, canStart } from "../renderer.js";
+import { store, canStart, readLog } from "../renderer.js";
 
 const results = { done: ["Implemented", "passed"], failed: ["Implementation failed", "failed"] };
 const itemNames = { writing: "Writing source code", testing: "Running tests", fixing: "Fixing failing tests" };
 
+// The items of one run: one line per round, and the result.
+function RunItems({ state, items = [], earlier }) {
+  const result = results[state];
+  return html`
+    <ul class=${earlier ? "suite-list earlier-run" : "suite-list"}>
+      ${items.map((i) => html`<${Suite} key=${i.key} name=${itemNames[i.phase]} state=${i.state} />`)}
+      ${result && html`<${Suite} key="result" name=${result[0]} state=${result[1]} />`}
+    </ul>
+  `;
+}
+
 export function ImplementStep() {
-  const { state, open: opened, items } = store.use();
+  const { state, open: opened, items, ran, history } = store.use();
   testWriting.use(); // re-render when the "Write failing tests" step changes, which unlocks this one
-  shell.use();
+  const { active } = shell.use();
   const working = state === "working";
   const open = opened || working; // the active step is always open
   const locked = state === "idle" && !canStart();
@@ -50,12 +64,9 @@ export function ImplementStep() {
         <h2 class=${working ? "dots" : ""}>Implement</h2>
         <svg class="step-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>
       </div>
-      ${open && (items.length > 0 || result) && html`
-        <ul class="suite-list">
-          ${items.map((i) => html`<${Suite} key=${i.key} name=${itemNames[i.phase]} state=${i.state} />`)}
-          ${result && html`<${Suite} key="result" name=${result[0]} state=${result[1]} />`}
-        </ul>
-      `}
+      ${open && history.map((r, i) => html`<${RunItems} key=${i} ...${r} earlier=${ran || i < history.length - 1} />`)}
+      ${open && ran && (items.length > 0 || result) && html`<${RunItems} state=${state} items=${items} />`}
+      ${open && result && html`<${LogDetails} key=${active} load=${readLog} />`}
     </div>
   `;
 }

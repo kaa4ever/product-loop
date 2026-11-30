@@ -170,7 +170,8 @@ const rowOf = (title, name) => {
 // The status icon at the right of a task row: "running", "failed", "completed" or null without one.
 const statusOf = (title, name) => rowOf(title, name).querySelector(".task-status")?.getAttribute("data-state") ?? null;
 
-const chatText = () => $("#messages").textContent;
+// Whether the Agent Chat is shown. It is only shown in the editor.
+const hasChat = () => Boolean($(".chat") || $("#messages"));
 const contentText = () => $(".content").textContent;
 
 // Opens a ready task from the sidebar and starts its loop with the play button.
@@ -247,11 +248,11 @@ test("the loop keeps running through all its steps while the user is on a draft,
   assert.equal(shell.get().view, "editor");
 });
 
-test("another ready task cannot run while a task runs, the chat follows the open task, and going back shows the live run", async () => {
+test("another ready task cannot run while a task runs, neither task shows an Agent Chat, and going back shows the live run", async () => {
   await startTask("Export csv");
   testingApi.progress({ kind: "text", text: "Running the Unit suite." });
   await settle();
-  assert.ok(chatText().includes("Running the Unit suite."));
+  assert.equal(hasChat(), false, "the running task shows no Agent Chat");
 
   click(rowOf("Ready", "Dark mode"));
   await settle();
@@ -266,10 +267,10 @@ test("another ready task cannot run while a task runs, the chat follows the open
   await settle();
   assert.deepEqual(runs, ["testing"], "the other task does not start");
 
-  assert.ok(!chatText().includes("Running the Unit suite."), "the chat shows the open task, not the running one");
+  assert.equal(hasChat(), false, "the other ready task shows no Agent Chat");
   testingApi.progress({ kind: "text", text: "Unit passed." });
   await settle();
-  assert.ok(!chatText().includes("Unit passed."), "the running task's progress does not reach the other task's chat");
+  assert.equal(hasChat(), false, "the running task's progress does not open an Agent Chat");
 
   click(rowOf("Ready", "Export csv"));
   await settle();
@@ -279,8 +280,7 @@ test("another ready task cannot run while a task runs, the chat follows the open
   const pause = $(".loop-button");
   assert.equal(pause.getAttribute("data-state"), "running", "the pause button is shown");
   assert.equal(pause.disabled, false);
-  assert.ok(chatText().includes("Running the Unit suite."), "the chat shows the output from before the user left");
-  assert.ok(chatText().includes("Unit passed."), "the chat shows the output sent while the user was away");
+  assert.equal(hasChat(), false, "the running task still shows no Agent Chat");
   assert.ok(!contentText().includes("Another task is running"));
 
   click(pause);
@@ -319,4 +319,39 @@ test("a task that fails while the user is elsewhere shows an X in the sidebar un
   await settle();
   assert.equal(shell.get().active, "ready/8-search");
   assert.equal(statusOf("Ready", "Search"), null, "the X goes away once the task is opened");
+});
+
+// --- The Agent Chat -----------------------------------------------------------------
+
+test("the Agent Chat is shown only in the editor, not on the empty window, a ready task or a completed task", async () => {
+  assert.equal(shell.get().view, "empty");
+  assert.equal(hasChat(), false, "the empty window shows no Agent Chat");
+
+  click(rowOf("Tasks", "A draft"));
+  await settle();
+  assert.equal(shell.get().view, "editor");
+  assert.ok(hasChat(), "the editor shows the Agent Chat");
+  assert.ok($("#chat-input"), "the editor shows the chat input");
+
+  click(rowOf("Ready", "Dark mode"));
+  await settle();
+  await settle();
+  assert.equal(shell.get().view, "tests");
+  assert.equal(hasChat(), false, "a ready task shows no Agent Chat");
+  assert.equal(Boolean($("#chat-input")), false, "a ready task shows no chat input");
+  const chatButton = $$("button, a, [role=button]").find((el) =>
+    /chat/i.test(`${el.textContent} ${el.getAttribute("aria-label") || ""} ${el.getAttribute("title") || ""}`),
+  );
+  assert.equal(chatButton?.outerHTML, undefined, "there is no way to open the Agent Chat on a ready task");
+
+  click(rowOf("Completed", "Old feature"));
+  await settle();
+  await settle();
+  assert.equal(shell.get().view, "tests");
+  assert.equal(hasChat(), false, "a completed task shows no Agent Chat");
+  assert.equal(Boolean($("#chat-input")), false, "a completed task shows no chat input");
+
+  click(rowOf("Tasks", "A draft"));
+  await settle();
+  assert.ok(hasChat(), "the Agent Chat is back in the editor");
 });

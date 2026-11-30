@@ -14,6 +14,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { askClaude, startClaude } = require("./claude");
 const { projectDir } = require("./project");
+const { startAgentLog } = require("./logs");
 
 const systemPromptsDir = path.join(__dirname, "..", "..", "prompts", "agents");
 const readOnly = ["Read", "Glob", "Grep"];
@@ -85,15 +86,17 @@ function remember(name, answer) {
 
 // Returns the agent called name:
 //   ask(prompt, { sessionId, schema, tools })            resolves with { result, sessionId }
-//   start(prompt, { sessionId, schema, tools, onEvent }) returns { done, stop }, with progress events
+//   start(prompt, { sessionId, schema, tools, onEvent, log }) returns { done, stop }, with progress events
 // tools narrows the agent's tools for one call; it cannot add tools the agent does not have.
+// log: { task, step } adds the run's raw input and output to this agent's log in the task folder (shared/logs.js).
 function agent(name) {
   if (!definitions[name]) throw new Error(`No agent named ${name}.`);
   return {
     name,
     ask: async (prompt, opts = {}) => remember(name, await askClaude(prompt, options(name, opts))),
-    start(prompt, opts = {}) {
-      const run = startClaude(prompt, options(name, opts));
+    start(prompt, { log, ...opts } = {}) {
+      const append = log ? startAgentLog(log.task, log.step, name, prompt) : null;
+      const run = startClaude(prompt, { ...options(name, opts), ...(append && { onRaw: append }) });
       return { ...run, done: run.done.then((answer) => remember(name, answer)) };
     },
   };

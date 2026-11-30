@@ -25,10 +25,16 @@ contextBridge.exposeInMainWorld("work", {
     // The project's configured test suites, [{ name, command }] (see setup).
     suites: () => ipcRenderer.invoke("testing:suites"),
     ask: (message) => ipcRenderer.invoke("testing:ask", message),
-    run: () => ipcRenderer.invoke("testing:run"),
+    // Runs the suites for a ready task ("ready/name").
+    run: (task) => ipcRenderer.invoke("testing:run", task),
     stop: () => ipcRenderer.invoke("testing:stop"),
     // Calls fn with each progress event of the running test agent.
     onProgress: (fn) => ipcRenderer.on("testing:progress", (_event, progress) => fn(progress)),
+    // The step's agent log for a task ("status/name"), resolves with { result: text }.
+    log: (task) => ipcRenderer.invoke("testing:log", task),
+    // The step's saved items for a task: { result: { runs } | null }; saveItems saves them.
+    items: (task) => ipcRenderer.invoke("testing:items", task),
+    saveItems: (task, data) => ipcRenderer.invoke("testing:save-items", task, data),
   },
   testWriting: {
     // Writes failing tests for a ready task, then checks that they fail.
@@ -36,6 +42,11 @@ contextBridge.exposeInMainWorld("work", {
     stop: () => ipcRenderer.invoke("test-writing:stop"),
     // Calls fn with each progress event of the test writer and the tester that checks its tests.
     onProgress: (fn) => ipcRenderer.on("test-writing:progress", (_event, progress) => fn(progress)),
+    // The step's agent log for a task ("status/name"), resolves with { result: text }.
+    log: (task) => ipcRenderer.invoke("test-writing:log", task),
+    // The step's saved items for a task: { result: { runs } | null }; saveItems saves them.
+    items: (task) => ipcRenderer.invoke("test-writing:items", task),
+    saveItems: (task, data) => ipcRenderer.invoke("test-writing:save-items", task, data),
   },
   implementation: {
     // Implements a ready task until all tests pass. Stopping rolls back the code written so far.
@@ -43,6 +54,11 @@ contextBridge.exposeInMainWorld("work", {
     stop: () => ipcRenderer.invoke("implementation:stop"),
     // Calls fn with each progress event of the implementer and the tester that checks its work.
     onProgress: (fn) => ipcRenderer.on("implementation:progress", (_event, progress) => fn(progress)),
+    // The step's agent log for a task ("status/name"), resolves with { result: text }.
+    log: (task) => ipcRenderer.invoke("implementation:log", task),
+    // The step's saved items for a task: { result: { runs } | null }; saveItems saves them.
+    items: (task) => ipcRenderer.invoke("implementation:items", task),
+    saveItems: (task, data) => ipcRenderer.invoke("implementation:save-items", task, data),
   },
   setup: {
     // The saved project configuration ({ testSuites }), or null before the wizard was saved.

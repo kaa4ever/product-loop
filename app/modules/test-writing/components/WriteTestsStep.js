@@ -2,12 +2,14 @@
 // from the loop's play / pause button next to the task title (modules/loop/).
 // Clicking the rest of the card shows or hides the items listed below it; while it works, the step stays open.
 // The title stays the same. Its progress items ("Writing failing tests", "Checking that the new tests fail")
-// both list the tests, and the result is the last item.
+// both list the tests, and the result is the last item. Earlier runs (also those saved in the task folder) stay
+// listed above the latest one. A done or failed step has a "Log details +" link at its bottom, for the step's agent log.
 // The step is locked until the "Run test suite" step has passed. The CSS shows only the icon for the current data-state.
 import { html, shell } from "../../../ui/shell.js";
+import { LogDetails } from "../../../ui/components/LogDetails.js";
 import { onKey, store as testing } from "../../testing/renderer.js";
 import { ProgressItem } from "../../testing/components/ProgressItem.js";
-import { store, canStart } from "../renderer.js";
+import { store, canStart, readLog } from "../renderer.js";
 
 const results = { done: ["Failing tests written", "passed"], failed: ["Failing tests not ready", "failed"] };
 // The state of a progress item: running while its phase works, and pending when the run was stopped there.
@@ -39,10 +41,35 @@ function TestItem({ name, file, scenario, change, state, reason }) {
   `;
 }
 
+// The items of one run: its progress items with the tests, and the result. Before a run, just the tests.
+function RunItems({ state, phase, tests = [], note, earlier }) {
+  return html`
+    <ul class=${earlier ? "suite-list earlier-run" : "suite-list"}>
+      ${phase
+        ? html`
+            <${ProgressItem} label="Writing failing tests" state=${phase === "verifying" ? "passed" : phaseStates[state]}>
+              ${tests.map((t) => html`<${TestItem} key=${t.key} ...${t} state="written" />`)}
+              ${note && html`<li class="suite-note">${note}</li>`}
+            <//>
+            ${phase === "verifying" && html`
+              <${ProgressItem} label="Checking that the new tests fail" state=${phaseStates[state]}>
+                ${tests.map((t) => html`<${TestItem} key=${t.key} ...${t} />`)}
+              <//>
+            `}
+            ${results[state] && html`<${ProgressItem} label=${results[state][0]} state=${results[state][1]} />`}
+          `
+        : html`
+            ${tests.map((t) => html`<${TestItem} key=${t.key} ...${t} />`)}
+            ${note && html`<li class="suite-note">${note}</li>`}
+          `}
+    </ul>
+  `;
+}
+
 export function WriteTestsStep() {
-  const { state, phase, open: opened, tests, note } = store.use();
+  const { state, phase, open: opened, tests, note, history } = store.use();
   testing.use(); // re-render when the "Run test suite" step changes, which unlocks this one
-  shell.use();
+  const { active } = shell.use();
   const working = state === "writing" || state === "verifying";
   const open = opened || working; // the active step is always open
   const locked = state === "idle" && !canStart();
@@ -75,27 +102,9 @@ export function WriteTestsStep() {
         <h2 class=${working ? "dots" : ""}>Write failing tests</h2>
         <svg class="step-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>
       </div>
-      ${open && hasBody && html`
-        <ul class="suite-list">
-          ${phase
-            ? html`
-                <${ProgressItem} label="Writing failing tests" state=${phase === "verifying" ? "passed" : phaseStates[state]}>
-                  ${tests.map((t) => html`<${TestItem} key=${t.key} ...${t} state="written" />`)}
-                  ${note && html`<li class="suite-note">${note}</li>`}
-                <//>
-                ${phase === "verifying" && html`
-                  <${ProgressItem} label="Checking that the new tests fail" state=${phaseStates[state]}>
-                    ${tests.map((t) => html`<${TestItem} key=${t.key} ...${t} />`)}
-                  <//>
-                `}
-                ${results[state] && html`<${ProgressItem} label=${results[state][0]} state=${results[state][1]} />`}
-              `
-            : html`
-                ${tests.map((t) => html`<${TestItem} key=${t.key} ...${t} />`)}
-                ${note && html`<li class="suite-note">${note}</li>`}
-              `}
-        </ul>
-      `}
+      ${open && history.map((r, i) => html`<${RunItems} key=${i} ...${r} earlier=${hasBody || i < history.length - 1} />`)}
+      ${open && hasBody && html`<${RunItems} state=${state} phase=${phase} tests=${tests} note=${note} />`}
+      ${open && results[state] && html`<${LogDetails} key=${active} load=${readLog} />`}
     </div>
   `;
 }

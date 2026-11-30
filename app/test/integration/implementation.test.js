@@ -274,6 +274,73 @@ test("the step can run again after it was stopped", async () => {
   assert.equal((await run()).result.ok, true);
 });
 
+// --- Agent logs ------------------------------------------------------------------
+// Every agent's raw input and output is logged in the task's own folder, one log per agent type,
+// shared across that agent's runs within the task. The file names and format are up to the app.
+
+const taskDir = () => file(`.product-loop/tasks/${task}`);
+
+// The text of every file in the task folder (and its sub-folders) the app wrote besides the spec
+// and the failing tests list.
+function taskFiles() {
+  const found = [];
+  const walk = (folder) => {
+    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+      const full = path.join(folder, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (!["1-specification.md", "2-failing-tests.md"].includes(path.relative(taskDir(), full))) {
+        found.push({ file: path.relative(taskDir(), full), text: fs.readFileSync(full, "utf8") });
+      }
+    }
+  };
+  walk(taskDir());
+  return found;
+}
+
+// A log in the task folder that has all of `has` and none of `hasNot`.
+function logWith(has, hasNot = []) {
+  return taskFiles().find((f) => has.every((t) => f.text.includes(t)) && hasNot.every((t) => !f.text.includes(t)));
+}
+
+// A tester answer with its own summary, to find it in the logs.
+const testerSaying = (summary, failures = []) => ({ stdout: streamed({ passed: !failures.length, summary, failures }) });
+
+test("the implementer and the tester each have one log in the task folder with their raw input and output, shared across rounds", async () => {
+  const failure = "Unit: greets by name: expected 'hi Ann', got 'hi'";
+  fake.queue([
+    implementer("Built marker-impl-1."),
+    testerSaying("Tester marker-test-1.", [failure]),
+    implementer("Fixed marker-impl-2."),
+    testerSaying("Tester marker-test-2."),
+  ]);
+  assert.equal((await run()).result.ok, true);
+
+  const files = taskFiles().map((f) => f.file);
+  const implementerLog = logWith(
+    ["The greeting says the user's name.", "Working on: Built marker-impl-1.", "Working on: Fixed marker-impl-2.", "src test"],
+    ["Tester marker-test-1.", "Tester marker-test-2."],
+  );
+  assert.ok(implementerLog, `one log in the task folder has the implementer's prompt and both of its runs, and nothing from the tester; files: ${JSON.stringify(files)}`);
+  const testerLog = logWith(["Tester marker-test-1.", "Tester marker-test-2."], ["Working on: Built marker-impl-1.", "Working on: Fixed marker-impl-2."]);
+  assert.ok(testerLog, `one log in the task folder has both of the tester's runs, and nothing from the implementer; files: ${JSON.stringify(files)}`);
+  assert.notEqual(implementerLog.file, testerLog.file, "each agent has its own log");
+});
+
+test("running the step again keeps the earlier run's log and adds to it", async () => {
+  fake.queue([implementer("Built marker-run-1."), testerSaying("Tester marker-run-1.", ["Unit: greets by name"]), hang()]);
+  const pending = run();
+  await waitFor(() => fake.queued() === 0, "the implementer to start fixing");
+  stop();
+  await pending;
+
+  fake.queue([implementer("Built marker-run-2."), testerSaying("Tester marker-run-2.")]);
+  assert.equal((await run()).result.ok, true);
+
+  const files = taskFiles().map((f) => f.file);
+  assert.ok(logWith(["Working on: Built marker-run-1.", "Working on: Built marker-run-2."]), `the implementer's log has both runs; files: ${JSON.stringify(files)}`);
+  assert.ok(logWith(["Tester marker-run-1.", "Tester marker-run-2."]), `the tester's log has both runs; files: ${JSON.stringify(files)}`);
+});
+
 // --- Errors ----------------------------------------------------------------------
 
 test("an agent error fails the step with the error, and keeps the code", async () => {

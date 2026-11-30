@@ -53,6 +53,7 @@ function askClaude(prompt, { cwd, ...options } = {}) {
 //   { kind: "text", text }               something Claude wrote
 //   { kind: "tool", name, detail }       a tool call, e.g. Bash with its command
 //   { kind: "output", text, isError }    what the tool returned (the end, if long)
+// onRaw, if given, gets the raw output as it comes in (e.g. for an agent log).
 // Returns { done, stop }. done resolves with { result, sessionId } like askClaude.
 const maxOutput = 4000;
 
@@ -68,7 +69,7 @@ function resultText(content) {
   return text.length > maxOutput ? "…" + text.slice(-maxOutput) : text;
 }
 
-function startClaude(prompt, { cwd, onEvent = () => {}, ...options } = {}) {
+function startClaude(prompt, { cwd, onEvent = () => {}, onRaw = () => {}, ...options } = {}) {
   const args = cliArgs(prompt, "stream-json", options);
   args.push("--verbose");
   // Its own process group, so stop() also ends the commands it started (e.g. a test run).
@@ -101,12 +102,16 @@ function startClaude(prompt, { cwd, onEvent = () => {}, ...options } = {}) {
     }
 
     child.stdout.on("data", (d) => {
+      onRaw(String(d));
       buffer += d;
       const lines = buffer.split("\n");
       buffer = lines.pop();
       lines.forEach(handle);
     });
-    child.stderr.on("data", (d) => (err += d));
+    child.stderr.on("data", (d) => {
+      onRaw(String(d));
+      err += d;
+    });
     child.on("error", reject);
     child.on("close", (code, signal) => {
       if (buffer.trim()) handle(buffer);

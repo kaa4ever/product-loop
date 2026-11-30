@@ -17,6 +17,7 @@ const path = require("node:path");
 const { agent } = require("../../shared/agents");
 const { readConfig, taskExists, taskPath } = require("../../shared/project");
 const { readSpec, failingTestsFileName } = require("../../shared/spec");
+const { registerStepLogs } = require("../../shared/logs");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const writePromptFile = path.join(promptsDir, "3-1-write-failing-tests.md");
@@ -122,10 +123,11 @@ function register() {
 
     const send = (progress) => !event.sender.isDestroyed() && event.sender.send("test-writing:progress", progress);
     const suiteList = suites.map((s) => `- ${s.name}: ${s.command}`).join("\n");
+    const log = { task, step: "write-tests" }; // both agents' raw input and output, in their logs in the task folder
     try {
       send({ kind: "phase", phase: "writing" });
       const writePrompt = fs.readFileSync(writePromptFile, "utf8").replace("{{spec}}", () => spec).replace("{{suites}}", () => suiteList);
-      const written = await runAgent(writer, writePrompt, { schema: writeSchema, onEvent: send });
+      const written = await runAgent(writer, writePrompt, { schema: writeSchema, onEvent: send, log });
       const tests = written.tests || [];
       const removed = written.removed || [];
       if (!tests.length) return { result: { ok: false, summary: written.summary, tests: [], removed, otherFailures: [] } };
@@ -134,7 +136,7 @@ function register() {
       send({ kind: "phase", phase: "verifying" });
       const testList = tests.map((t) => `- ${t.suite} | ${t.file} | ${t.name}`).join("\n");
       const verifyPrompt = fs.readFileSync(verifyPromptFile, "utf8").replace("{{suites}}", () => suiteList).replace("{{tests}}", () => testList);
-      const verified = await runAgent(tester, verifyPrompt, { schema: verifySchema, onEvent: send });
+      const verified = await runAgent(tester, verifyPrompt, { schema: verifySchema, onEvent: send, log });
 
       const result = combine(tests, verified);
       const otherFailures = verified.otherFailures || [];
@@ -151,6 +153,9 @@ function register() {
     stop();
     return {};
   });
+
+  // The step's log and its saved items, per task.
+  registerStepLogs(ipcMain, "test-writing", "write-tests");
 }
 
 // Stops the running agent and the commands it started, if any.

@@ -1,4 +1,6 @@
-// The window: title bar, task list, the content area (one view at a time), the Agent Chat,
+// The window: title bar, task list, the content area (one view at a time), the Agent Chat
+// (only in the editor, and its history right after Save and close until another view is shown;
+// the content area takes its place on every other view),
 // and the project setup dialog on top when it is open.
 import { html, shell } from "../shell.js";
 import { EditorView } from "../../modules/writing/components/EditorView.js";
@@ -14,14 +16,16 @@ const views = {
 };
 
 export function App() {
-  const { project, view } = shell.use();
+  const { project, view, chatInput } = shell.use();
   const View = views[view];
+  // Save and close (see modules/writing/) hides the chat input but keeps the editor's chat history in view.
+  const chat = view === "editor" || (view === "empty" && !chatInput);
   return html`
     <div class="titlebar">${project}</div>
-    <div class="main">
+    <div class=${chat ? "main" : "main no-chat"}>
       <${Sidebar} />
       <section class="col content"><${View} /></section>
-      <${Chat} />
+      ${chat && html`<${Chat} />`}
     </div>
     <${SetupModal} />
   `;

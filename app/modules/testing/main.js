@@ -13,6 +13,7 @@ const { agent } = require("../../shared/agents");
 const { chatPrompt } = require("../../shared/chat");
 const { readConfig, taskExists } = require("../../shared/project");
 const { readSpec } = require("../../shared/spec");
+const { registerStepLogs } = require("../../shared/logs");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const runTestsPromptFile = path.join(promptsDir, "2-1-run-tests.md");
@@ -86,9 +87,10 @@ function register() {
   // The project's configured test suites: [{ name, command }].
   ipcMain.handle("testing:suites", () => ({ result: configuredSuites() }));
 
-  // Runs the project's configured test suites. Resolves with { result: { passed, summary, suites } },
+  // Runs the project's configured test suites for a task ("ready/name"; its raw input and output are added
+  // to the tester's log in the task folder). Resolves with { result: { passed, summary, suites } },
   // { stopped: true } when the user stopped it, or { error }.
-  ipcMain.handle("testing:run", async (event) => {
+  ipcMain.handle("testing:run", async (event, task) => {
     if (testRun) return { error: "Tests are already running." };
     const suites = configuredSuites();
     if (!suites.length) return { error: "No test suites are configured. Add them in Project setup." };
@@ -98,6 +100,7 @@ function register() {
     const run = tester.start(prompt, {
       schema: testSchema,
       onEvent: (progress) => (progress.kind === "text" ? sendText(progress.text, send) : send(progress)),
+      ...(task && { log: { task, step: "test" } }),
     });
     testRun = run;
     try {
@@ -136,6 +139,9 @@ function register() {
     stop();
     return {};
   });
+
+  // The step's log and its saved items, per task.
+  registerStepLogs(ipcMain, "testing", "test");
 }
 
 // Stops the running test agent and the commands it started, if any.

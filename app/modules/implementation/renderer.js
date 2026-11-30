@@ -6,7 +6,7 @@
 // The Agent Chat shows only high-level progress: the implementer's short messages and the app's notes.
 import { onTaskOpened } from "../testing/renderer.js";
 import { store as testWriting } from "../test-writing/renderer.js";
-import { createStore, runChat, isCompleted } from "../../ui/shell.js";
+import { createStore, shell, runChat, isCompleted, savingRun, savedRuns } from "../../ui/shell.js";
 
 const api = window.work.implementation;
 export const maxFixRounds = 10;
@@ -14,13 +14,22 @@ export const maxFixRounds = 10;
 const fresh = () => ({
   state: "idle", // idle, working, done or failed
   open: false, // whether the items are shown under the step
-  items: [], // [{ key, phase, state }], phase: writing, testing or fixing; state: running, passed or failed
+  items: [], // [{ key, phase, state }], phase: writing, testing or fixing; state: pending, running, passed or failed
+  ran: false, // whether the step ran (or was stopped) since the task was opened: shows its items and result
+  history: [], // earlier runs, oldest first, kept viewable: [{ state, items }]
 });
 
 export const store = createStore(fresh(), { run: true });
 
-// The running task's state (see createStore in ui/shell.js): the run and its progress write here.
-const run = store.run;
+// One run's items, as shown in the step and saved in the task folder.
+const runOf = ({ state, items }) => ({ state, items });
+
+// The running task's state (see createStore in ui/shell.js): the run and its progress write here,
+// and the step's runs are saved in the task folder after each change.
+const run = savingRun(store, api, (s) => ({ runs: [...s.history, ...(s.ran ? [runOf(s)] : [])] }));
+
+// The step's agent log for the open task (see components/ImplementStep.js).
+export const readLog = () => api.log?.(shell.get().active);
 
 // The step can start only after the failing tests are written.
 // `at` reads a store: the open task's state by default, or the running task's with (s) => s.run.get().
@@ -66,14 +75,17 @@ export async function implement(task) {
 async function build(task) {
   const { state } = run.get();
   if (!canStart((s) => s.run.get()) || state === "working" || state === "failed" || state === "done") return;
-  run.set({ ...fresh(), state: "working", open: true });
+  // An earlier run is kept above this one.
+  run.set((s) => ({ ...fresh(), history: s.ran ? [...s.history, runOf(s)] : s.history, ran: true, state: "working", open: true }));
   runChat.say("note", "Implementer started. It builds the task until all tests pass. Click the pause button next to the task title to stop it: the code it wrote is then rolled back.");
   try {
     const data = await api.run(task);
     if (data.stopped) {
       if (data.rollbackError) runChat.say("error", "Stopped, but the code could not be rolled back: " + data.rollbackError);
       else runChat.say("note", `Stopped. The code the implementer wrote was rolled back${data.rolledBack?.length ? ` (${data.rolledBack.length} file${data.rolledBack.length === 1 ? "" : "s"})` : ""}.`);
-      return run.set(fresh());
+      // The stopped run stays listed, with the item it stopped at back to pending.
+      finishItem("pending");
+      return run.set({ state: "idle", open: false });
     }
     if (data.error) {
       finishItem("failed");
@@ -101,5 +113,14 @@ export function stopImplementing() {
   if (run.get().state === "working") api.stop();
 }
 
-// A completed task shows this step as done.
-onTaskOpened((task) => store.set({ ...fresh(), ...(isCompleted(task) && { state: "done" }) }));
+// A completed task shows this step as done. The runs saved for the task are shown again; a run that was
+// still working (the app was closed or crashed) is shown as failed, and so is the step.
+onTaskOpened(async (task) => {
+  store.set({ ...fresh(), ...(isCompleted(task) && { state: "done" }) });
+  const runs = await savedRuns(api, task);
+  if (!runs.length || shell.get().active !== task || store.get().ran) return;
+  const last = runs.at(-1);
+  const crashed = last.state === "working";
+  if (crashed) runs[runs.length - 1] = { ...last, state: "failed", items: (last.items || []).map((i) => (i.state === "running" ? { ...i, state: "failed" } : i)) };
+  store.set({ history: runs, ...(crashed && !isCompleted(task) && { state: "failed" }) });
+});

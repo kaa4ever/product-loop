@@ -55,9 +55,10 @@ before(async () => {
     project: async () => ({ name: "demo" }),
     listTasks: async () => ({ drafts: [], ready: [] }),
     writing: anything(),
-    testing: testingApi,
-    testWriting: testWritingApi,
-    implementation: implementationApi,
+    // Wrapped, so a call the window makes that a test does not answer (e.g. for a step's log) gets {}.
+    testing: anything(testingApi),
+    testWriting: anything(testWritingApi),
+    implementation: anything(implementationApi),
     setup: anything({ config: async () => ({ testSuites: [{ name: "Unit", command: "npm test" }] }) }),
   });
   globalThis.window = window;
@@ -160,7 +161,7 @@ test("Run test suite keeps its title while running and lists the suites under a 
   assert.equal(itemOf("test-step", "Running tests").getAttribute("data-state"), "passed", "the progress item is checked when done");
 });
 
-test("a failed Run test suite adds Test failed as the last item, stays open, and running again clears the earlier items", async () => {
+test("a failed Run test suite adds Test failed as the last item, stays open, and running again keeps the earlier run viewable", async () => {
   const first = testing.runTests();
   await settle();
   testingApi.pending({ result: { passed: false, summary: "Unit fails.", suites: [{ name: "Unit", passed: false }, { name: "Integration", passed: true }] } });
@@ -177,7 +178,9 @@ test("a failed Run test suite adds Test failed as the last item, stays open, and
   const second = testing.runTests();
   await settle();
   labels = labelsOf("test-step");
-  assert.deepEqual(labels, ["Running tests"], "the earlier progress items are cleared on a new run");
+  assert.equal(labels.at(-1), "Running tests", `the new run's progress item is the last item, got: ${JSON.stringify(labels)}`);
+  assert.equal(itemsOf("test-step").at(-1).getAttribute("data-state"), "running");
+  assert.ok(labels.includes("Test failed"), `the earlier run's items are kept and still shown, got: ${JSON.stringify(labels)}`);
   assert.equal(titleOf("test-step"), "Run test suite");
 
   testingApi.pending({ result: { passed: true, summary: "All pass.", suites: [] } });
@@ -309,4 +312,71 @@ test("Implement keeps its title, keeps one item per round, and adds Implementati
   assert.equal(step("implement-step").getAttribute("data-state"), "failed");
   assert.ok(isExpanded("implement-step"), "a failed step stays open");
   assert.deepEqual(labelsOf("implement-step"), ["Writing source code", "Running tests", "Fixing failing tests", "Implementation failed"]);
+});
+
+// --- Log details ------------------------------------------------------------------
+// A completed (passed or failed) step has a small "Log details +" link at its bottom. It expands the
+// step further to show the agent log for that step, and collapses it again.
+
+// The "Log details" link in a step, or undefined.
+const logLinkOf = (id) =>
+  [...step(id).querySelectorAll("a, button, [role=button]")].find((el) => /^Log details/.test(el.textContent.trim()));
+const sizeOf = (id) => step(id).querySelectorAll("*").length;
+
+test("a passed step has a Log details + link at its bottom that expands and collapses the step's agent log", async () => {
+  assert.equal(Boolean(logLinkOf("test-step")), false, "an idle step has no Log details link");
+  const run = testing.runTests();
+  await settle();
+  assert.equal(Boolean(logLinkOf("test-step")), false, "a running step has no Log details link");
+  testingApi.pending({ result: { passed: true, summary: "All pass.", suites: [{ name: "Unit", passed: true }] } });
+  await run;
+  await settle();
+
+  click(step("test-step"));
+  await settle();
+  assert.ok(isExpanded("test-step"));
+  const link = logLinkOf("test-step");
+  assert.ok(link, "the completed step shows a Log details link");
+  assert.equal(link.textContent.replace(/\s+/g, " ").trim(), "Log details +");
+  const all = [...step("test-step").querySelectorAll("*")];
+  const items = itemsOf("test-step");
+  assert.ok(all.indexOf(link) > all.indexOf(items.at(-1)), "the link is below the step's items");
+
+  const collapsed = sizeOf("test-step");
+  click(link);
+  await settle();
+  await settle();
+  assert.ok(isExpanded("test-step"), "clicking the link does not collapse the step");
+  assert.ok(sizeOf("test-step") > collapsed, "the step expands further to show the log");
+  assert.ok(logLinkOf("test-step"), "the link is still there to collapse the log");
+
+  click(logLinkOf("test-step"));
+  await settle();
+  assert.ok(isExpanded("test-step"), "collapsing the log does not collapse the step");
+  assert.equal(sizeOf("test-step"), collapsed, "the log is collapsed again");
+  assert.equal(logLinkOf("test-step").textContent.replace(/\s+/g, " ").trim(), "Log details +");
+});
+
+test("a failed step has a Log details + link too", async () => {
+  testing.store.set({ testState: "passed" });
+  testWriting.store.set({ state: "done" });
+  await settle();
+  const run = implementation.implement(task);
+  await settle();
+  implementationApi.progress({ kind: "phase", phase: "writing" });
+  await settle();
+  assert.equal(Boolean(logLinkOf("implement-step")), false, "a running step has no Log details link");
+  implementationApi.pending({ result: { ok: false, summary: "Still failing.", failures: ["Unit: greets by name"] } });
+  assert.equal(await run, "failed");
+  await settle();
+
+  assert.ok(isExpanded("implement-step"), "a failed step stays open");
+  const link = logLinkOf("implement-step");
+  assert.ok(link, "the failed step shows a Log details link");
+  const collapsed = sizeOf("implement-step");
+  click(link);
+  await settle();
+  await settle();
+  assert.ok(isExpanded("implement-step"));
+  assert.ok(sizeOf("implement-step") > collapsed, "the step expands further to show the log");
 });
