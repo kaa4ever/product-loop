@@ -13,6 +13,7 @@ const { agent } = require("./shared/agents");
 const { chatPrompt } = require("./shared/chat");
 const writing = require("./modules/writing/main");
 const testing = require("./modules/testing/main");
+const testWriting = require("./modules/test-writing/main");
 const setup = require("./modules/setup/main");
 
 function argValue(name) {
@@ -26,6 +27,29 @@ function argValue(name) {
 
 ipcMain.handle("project", () => ({ path: project.projectDir(), name: path.basename(project.projectDir()) }));
 ipcMain.handle("list-tasks", () => project.listTasks());
+
+// Deletes a draft or ready task ("status/name") and its folder, after a warning dialog.
+// Resolves with { deleted: true }, { cancelled: true } or { error }.
+ipcMain.handle("delete-task", async (event, task) => {
+  const value = String(task || "");
+  const [status, name] = value.split("/");
+  if (!["drafts", "ready"].includes(status) || !name || !project.taskExists(value)) return { error: `No task named ${value}` };
+  const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
+    type: "warning",
+    buttons: ["Delete", "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+    message: `Delete "${name.replace(/^\d+-/, "").replace(/-/g, " ")}"?`,
+    detail: "The task folder, its spec and its images are permanently deleted. This cannot be undone.",
+  });
+  if (response !== 0) return { cancelled: true };
+  try {
+    fs.rmSync(project.taskPath(value), { recursive: true, force: true });
+    return { deleted: true };
+  } catch (e) {
+    return { error: e.message };
+  }
+});
 
 // A question typed in the chat while no task is open: the "chat" agent, one conversation for the whole app.
 const chat = agent("chat");
@@ -48,6 +72,7 @@ ipcMain.handle("ask", async (_event, message) => {
 });
 writing.register();
 testing.register();
+testWriting.register();
 setup.register();
 
 // Dev mode (--dev): reload the window when a renderer file (index.html, *.css,
@@ -102,5 +127,6 @@ app.whenReady().then(async () => {
 app.on("window-all-closed", () => app.quit());
 app.on("will-quit", () => {
   testing.stop();
+  testWriting.stop();
   setup.stop();
 });

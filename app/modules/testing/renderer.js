@@ -16,6 +16,10 @@ export const store = createStore({
   suiteNote: null, // a muted line shown instead of the suites, e.g. while they are being found
 });
 
+// The next steps of the loop reset themselves when a ready task is opened.
+const openedListeners = new Set();
+export const onTaskOpened = (fn) => openedListeners.add(fn);
+
 // Enter or Space on a focused card acts like a click.
 export const onKey = (fn) => (e) => {
   if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
@@ -64,7 +68,14 @@ api.onProgress((p) => {
   if (p.kind === "output" && p.text.trim()) addMessage("output", { text: p.text, isError: p.isError });
 });
 
-async function runTests() {
+// Runs the configured suites. Resolves with the step's state afterwards: passed, failed,
+// or idle when it was stopped (or did not start because something else is running).
+export async function runTests() {
+  await run();
+  return store.get().testState;
+}
+
+async function run() {
   if (shell.get().busy) return;
   setBusy(true);
   // Every suite is waiting again. The suites open while the tests run.
@@ -99,8 +110,13 @@ async function runTests() {
   }
 }
 
-export function toggleTests() {
+// Stops the test agent, if it is running.
+export function stopTests() {
   if (store.get().testState === "running") api.stop();
+}
+
+export function toggleTests() {
+  if (store.get().testState === "running") stopTests();
   else runTests();
 }
 
@@ -114,6 +130,7 @@ export async function open(value) {
   store.set({ title: prettyName(value.split("/")[1]), spec: data.result, specOpen: false, testsOpen: false, testState: "idle" });
   shell.set({ active: value });
   clearMessages();
+  openedListeners.forEach((fn) => fn(value));
   show("tests");
   refreshTasks();
   loadSuites(value);

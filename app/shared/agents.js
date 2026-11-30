@@ -29,8 +29,10 @@ const definitions = {
   // Finds and runs the project's test suites, and answers questions about the run.
   tester: { tools: ["Bash", ...readOnly], projectInstructions: true },
   // Suggests test suites for a project that has none and, once the user accepts, creates them
-  // in the project code. The only agent that may change project files.
+  // in the project code.
   "test-builder": { tools: ["Bash", "Edit", "Write", ...readOnly], projectInstructions: true },
+  // Writes failing tests for a ready task, before it is built. Changes test files only.
+  "test-writer": { tools: ["Bash", "Edit", "Write", ...readOnly], projectInstructions: true },
 };
 
 // The project's instruction files, relative to the project folder.

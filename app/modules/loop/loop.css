@@ -1,0 +1,25 @@
+/* The play / pause button just right of a ready task's title, about as tall as the title's letters. */
+.test-view .content-head { justify-content: flex-start; }
+.test-view .content-head h1 { min-width: 0; }
+.loop-button {
+  flex: none; display: flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--accent); color: #141414; cursor: pointer;
+  transition: background 0.15s, transform 0.1s;
+}
+.loop-button:not(:disabled):hover { background: #94d4b7; }
+.loop-button:not(:disabled):active { transform: scale(0.96); }
+.loop-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.loop-button svg { display: none; width: 14px; height: 14px; }
+.loop-button .icon-play { margin-left: 2px; }
+.loop-button[data-state="idle"] .icon-play,
+.loop-button[data-state="running"] .icon-pause,
+.loop-button[data-state="pausing"] .icon-pausing,
+.loop-button[data-state="done"] .icon-done { display: block; }
+/* While running it is a pause button; while pausing it waits for the step to stop. */
+.loop-button[data-state="running"],
+.loop-button[data-state="pausing"] { background: rgba(124, 196, 164, 0.18); color: var(--accent); }
+.loop-button[data-state="running"]:hover { background: rgba(124, 196, 164, 0.3); }
+.loop-button[data-state="pausing"] { opacity: 1; }
+.loop-button[data-state="pausing"] .icon-pausing { animation: spin 0.9s linear infinite; }
+.loop-button[data-state="done"] { background: rgba(124, 196, 164, 0.14); color: var(--accent); opacity: 1; }

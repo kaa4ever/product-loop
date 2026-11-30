@@ -28,8 +28,8 @@ function readPrompt(name) {
   return fs.readFileSync(path.join(promptsDir, `${name}.md`), "utf8").trim();
 }
 
-test("the app has the chat, writer, tester and test-builder agents", () => {
-  assert.deepEqual(agentNames, ["chat", "writer", "tester", "test-builder"]);
+test("the app has the chat, writer, tester, test-builder and test-writer agents", () => {
+  assert.deepEqual(agentNames, ["chat", "writer", "tester", "test-builder", "test-writer"]);
   assert.throws(() => agent("nobody"), /No agent named nobody/);
 });
 
@@ -51,6 +51,7 @@ test("each agent gets its own tools", async () => {
     writer: "Read,Glob,Grep",
     tester: "Bash,Read,Glob,Grep",
     "test-builder": "Bash,Edit,Write,Read,Glob,Grep",
+    "test-writer": "Bash,Edit,Write,Read,Glob,Grep",
   };
   for (const [name, tools] of Object.entries(expected)) {
     fake.respondJson({ result: "" });
@@ -113,6 +114,10 @@ test("agents with project instructions get the project's CLAUDE.md files", async
 
   fake.respondJson({ result: "" });
   await agent("test-builder").ask("x");
+  assert.ok(flag(fake.lastCall().args, "--system-prompt").includes("Use tabs."));
+
+  fake.respondJson({ result: "" });
+  await agent("test-writer").ask("x");
   assert.ok(flag(fake.lastCall().args, "--system-prompt").includes("Use tabs."));
 });
 

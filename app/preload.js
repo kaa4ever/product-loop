@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("work", {
   project: () => ipcRenderer.invoke("project"),
   listTasks: () => ipcRenderer.invoke("list-tasks"),
+  // Asks for confirmation, then deletes a draft or ready task ("status/name").
+  deleteTask: (task) => ipcRenderer.invoke("delete-task", task),
   // A question typed in the chat while no task is open.
   ask: (message) => ipcRenderer.invoke("ask", message),
   writing: {
@@ -23,6 +25,13 @@ contextBridge.exposeInMainWorld("work", {
     stop: () => ipcRenderer.invoke("testing:stop"),
     // Calls fn with each progress event of the running test agent.
     onProgress: (fn) => ipcRenderer.on("testing:progress", (_event, progress) => fn(progress)),
+  },
+  testWriting: {
+    // Writes failing tests for a ready task, then checks that they fail.
+    run: (task) => ipcRenderer.invoke("test-writing:run", task),
+    stop: () => ipcRenderer.invoke("test-writing:stop"),
+    // Calls fn with each progress event of the test writer and the tester that checks its tests.
+    onProgress: (fn) => ipcRenderer.on("test-writing:progress", (_event, progress) => fn(progress)),
   },
   setup: {
     // The saved project configuration ({ testSuites }), or null before the wizard was saved.

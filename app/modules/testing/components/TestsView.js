@@ -1,17 +1,21 @@
-// The content area for a ready task: its finished spec and the "Run test" step.
+// The content area for a ready task: its title with the loop's play button, its finished spec,
+// the "Run test" step and the "Write failing tests" step.
 import { html } from "../../../ui/shell.js";
 import { store } from "../renderer.js";
 import { SpecStep } from "./SpecStep.js";
 import { TestStep } from "./TestStep.js";
+import { WriteTestsStep } from "../../test-writing/components/WriteTestsStep.js";
+import { LoopButton } from "../../loop/components/LoopButton.js";
 
 export function TestsView() {
   const { title } = store.use();
   return html`
     <div class="view test-view">
-      <div class="content-head"><h1>${title}</h1></div>
+      <div class="content-head"><h1>${title}</h1><${LoopButton} /></div>
       <div class="steps">
         <${SpecStep} />
         <${TestStep} />
+        <${WriteTestsStep} />
       </div>
     </div>
   `;

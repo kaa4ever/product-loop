@@ -1,0 +1,154 @@
+// Writing failing tests: the step after "Run test" for a ready task, the "red" step of
+// test-driven development. It starts when all configured test suites have passed.
+//   1. The "test-writer" agent reads the task's spec and writes a few tests for it in the
+//      configured suites (prompts/3-1-write-failing-tests.md). It changes test files only.
+//   2. A separate "tester" agent runs the suites and checks that each new test fails, and fails
+//      because the behaviour is missing, and that no other test fails (prompts/3-2-verify-failing-tests.md).
+// The step succeeds when both hold. The tests are then listed in <task folder>/2-failing-tests.md,
+// for the next step of the loop.
+// Progress is sent to the window as "test-writing:progress" events: the agents' own events
+// (text, tool, output), plus { kind: "phase", phase: "writing" | "verifying" } and
+// { kind: "tests", tests } once the tests are written.
+const { ipcMain } = require("electron");
+const fs = require("node:fs");
+const path = require("node:path");
+const { agent } = require("../../shared/agents");
+const { readConfig, taskExists, taskPath } = require("../../shared/project");
+const { readSpec } = require("../../shared/spec");
+
+const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
+const writePromptFile = path.join(promptsDir, "3-1-write-failing-tests.md");
+const verifyPromptFile = path.join(promptsDir, "3-2-verify-failing-tests.md");
+const testsFileName = "2-failing-tests.md";
+const writer = agent("test-writer");
+const tester = agent("tester");
+
+const testFields = { suite: { type: "string" }, file: { type: "string" }, name: { type: "string" } };
+
+const writeSchema = {
+  type: "object",
+  properties: {
+    summary: { type: "string" },
+    tests: {
+      type: "array",
+      items: { type: "object", properties: { ...testFields, scenario: { type: "string" } }, required: ["suite", "file", "name", "scenario"] },
+    },
+  },
+  required: ["summary", "tests"],
+};
+
+const verifySchema = {
+  type: "object",
+  properties: {
+    summary: { type: "string" },
+    tests: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { ...testFields, failed: { type: "boolean" }, rightReason: { type: "boolean" }, reason: { type: "string" } },
+        required: ["suite", "file", "name", "failed", "rightReason", "reason"],
+      },
+    },
+    otherFailures: { type: "array", items: { type: "string" } },
+  },
+  required: ["summary", "tests", "otherFailures"],
+};
+
+let current = null; // the running agent, if any
+
+// Runs one agent and resolves with its final answer. Throws { stopped: true } when stopped.
+async function runAgent(who, prompt, opts) {
+  const run = who.start(prompt, opts);
+  current = run;
+  try {
+    return (await run.done).result;
+  } catch (e) {
+    if (run.stopped) throw { stopped: true };
+    throw e;
+  } finally {
+    current = null;
+  }
+}
+
+const key = (t) => `${t.file}\n${t.name}`.trim().toLowerCase();
+
+// Joins what was written with how it ran. Each test gets a state:
+// "red" (fails because the behaviour is missing: what we want), "passed" or "broken" (fails for another reason).
+function combine(written, verified) {
+  const found = new Map(verified.tests.map((t) => [key(t), t]));
+  return written.map((t) => {
+    const v = found.get(key(t));
+    if (!v) return { ...t, state: "broken", reason: "Not found in the test output." };
+    const state = !v.failed ? "passed" : v.rightReason ? "red" : "broken";
+    return { ...t, state, reason: v.reason };
+  });
+}
+
+function saveTests(task, tests, summary) {
+  const lines = [
+    "# Failing tests",
+    "",
+    "Written before the task was built. Each one fails now and must pass once the task is done.",
+    "",
+    ...tests.map((t) => `- ${t.suite} | \`${t.file}\` | ${t.name}: ${t.scenario}`),
+    "",
+    "## Summary",
+    "",
+    summary.trim(),
+    "",
+  ];
+  fs.writeFileSync(path.join(taskPath(task), testsFileName), lines.join("\n"));
+}
+
+function register() {
+  // Writes failing tests for a ready task ("ready/name") and checks that they fail.
+  // Resolves with { result: { ok, summary, tests: [{ suite, file, name, scenario, state, reason }], otherFailures } },
+  // { stopped: true } or { error }.
+  ipcMain.handle("test-writing:run", async (event, task) => {
+    if (current) return { error: "Failing tests are already being written." };
+    if (!String(task).startsWith("ready/") || !taskExists(task)) return { error: `No ready task named ${task}` };
+    const suites = readConfig()?.testSuites || [];
+    if (!suites.length) return { error: "No test suites are configured. Add them in Project setup." };
+    const spec = readSpec(task).trim();
+    if (!spec) return { error: "This task has no specification." };
+
+    const send = (progress) => !event.sender.isDestroyed() && event.sender.send("test-writing:progress", progress);
+    const suiteList = suites.map((s) => `- ${s.name}: ${s.command}`).join("\n");
+    try {
+      send({ kind: "phase", phase: "writing" });
+      const writePrompt = fs.readFileSync(writePromptFile, "utf8").replace("{{spec}}", () => spec).replace("{{suites}}", () => suiteList);
+      const written = await runAgent(writer, writePrompt, { schema: writeSchema, onEvent: send });
+      const tests = written.tests || [];
+      if (!tests.length) return { result: { ok: false, summary: written.summary, tests: [], otherFailures: [] } };
+      send({ kind: "tests", tests });
+
+      send({ kind: "phase", phase: "verifying" });
+      const testList = tests.map((t) => `- ${t.suite} | ${t.file} | ${t.name}`).join("\n");
+      const verifyPrompt = fs.readFileSync(verifyPromptFile, "utf8").replace("{{suites}}", () => suiteList).replace("{{tests}}", () => testList);
+      const verified = await runAgent(tester, verifyPrompt, { schema: verifySchema, onEvent: send });
+
+      const result = combine(tests, verified);
+      const otherFailures = verified.otherFailures || [];
+      const ok = result.every((t) => t.state === "red") && !otherFailures.length;
+      const summary = `${written.summary.trim()}\n\n${verified.summary.trim()}`;
+      if (ok) saveTests(task, tests, summary);
+      return { result: { ok, summary, tests: result, otherFailures } };
+    } catch (e) {
+      return e?.stopped ? { stopped: true } : { error: e.message };
+    }
+  });
+
+  ipcMain.handle("test-writing:stop", () => {
+    stop();
+    return {};
+  });
+}
+
+// Stops the running agent and the commands it started, if any.
+function stop() {
+  if (!current) return;
+  current.stopped = true;
+  current.stop();
+}
+
+module.exports = { register, stop, testsFileName };
