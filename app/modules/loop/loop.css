@@ -13,6 +13,7 @@
 .loop-button svg { display: none; width: 14px; height: 14px; }
 .loop-button .icon-play { margin-left: 2px; }
 .loop-button[data-state="idle"] .icon-play,
+.loop-button[data-state="blocked"] .icon-play,
 .loop-button[data-state="running"] .icon-pause,
 .loop-button[data-state="pausing"] .icon-pausing,
 .loop-button[data-state="done"] .icon-done { display: block; }

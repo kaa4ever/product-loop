@@ -3,24 +3,27 @@
 import { html, shell } from "../../../ui/shell.js";
 import { store as testing } from "../../testing/renderer.js";
 import { store as writing } from "../../test-writing/renderer.js";
-import { store, toggleLoop, allDone, started } from "../renderer.js";
+import { store as implementation } from "../../implementation/renderer.js";
+import { store, toggleLoop, allDone, started, blocked } from "../renderer.js";
 
 export function LoopButton() {
   const { running, pausing } = store.use();
   // The steps' own state decides what the button offers.
   testing.use();
   writing.use();
+  implementation.use();
   const { busy } = shell.use();
   const done = !running && allDone();
-  const state = pausing ? "pausing" : running ? "running" : done ? "done" : "idle";
+  const state = pausing ? "pausing" : running ? "running" : done ? "done" : blocked() ? "blocked" : "idle";
   const label = {
     idle: started() ? "Continue implementation" : "Start implementation",
     running: "Pause",
     pausing: "Pausing…",
     done: "All steps are done",
+    blocked: "Implementation failed",
   }[state];
   // Something else (a single step started from its own icon) is working.
-  const disabled = state === "pausing" || state === "done" || (state === "idle" && busy);
+  const disabled = state === "pausing" || state === "done" || state === "blocked" || (state === "idle" && busy);
   return html`
     <button type="button" class="loop-button" data-state=${state} title=${label} aria-label=${label} disabled=${disabled} onClick=${toggleLoop}>
       <svg class="icon-play" viewBox="0 0 12 12" fill="currentColor"><path d="M3.5 1.8v8.4L10 6z"/></svg>

@@ -33,6 +33,8 @@ const definitions = {
   "test-builder": { tools: ["Bash", "Edit", "Write", ...readOnly], projectInstructions: true },
   // Writes failing tests for a ready task, before it is built. Changes test files only.
   "test-writer": { tools: ["Bash", "Edit", "Write", ...readOnly], projectInstructions: true },
+  // Builds a ready task once its failing tests are written. Changes source code only.
+  implementer: { tools: ["Bash", "Edit", "Write", ...readOnly], projectInstructions: true },
 };
 
 // The project's instruction files, relative to the project folder.

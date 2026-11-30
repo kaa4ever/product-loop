@@ -14,6 +14,7 @@ const { chatPrompt } = require("./shared/chat");
 const writing = require("./modules/writing/main");
 const testing = require("./modules/testing/main");
 const testWriting = require("./modules/test-writing/main");
+const implementation = require("./modules/implementation/main");
 const setup = require("./modules/setup/main");
 
 function argValue(name) {
@@ -73,6 +74,7 @@ ipcMain.handle("ask", async (_event, message) => {
 writing.register();
 testing.register();
 testWriting.register();
+implementation.register();
 setup.register();
 
 // Dev mode (--dev): reload the window when a renderer file (index.html, *.css,
@@ -128,5 +130,6 @@ app.on("window-all-closed", () => app.quit());
 app.on("will-quit", () => {
   testing.stop();
   testWriting.stop();
+  implementation.stopAndRollBack();
   setup.stop();
 });

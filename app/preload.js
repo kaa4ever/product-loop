@@ -33,6 +33,13 @@ contextBridge.exposeInMainWorld("work", {
     // Calls fn with each progress event of the test writer and the tester that checks its tests.
     onProgress: (fn) => ipcRenderer.on("test-writing:progress", (_event, progress) => fn(progress)),
   },
+  implementation: {
+    // Implements a ready task until all tests pass. Stopping rolls back the code written so far.
+    run: (task) => ipcRenderer.invoke("implementation:run", task),
+    stop: () => ipcRenderer.invoke("implementation:stop"),
+    // Calls fn with each progress event of the implementer and the tester that checks its work.
+    onProgress: (fn) => ipcRenderer.on("implementation:progress", (_event, progress) => fn(progress)),
+  },
   setup: {
     // The saved project configuration ({ testSuites }), or null before the wizard was saved.
     config: () => ipcRenderer.invoke("setup:config"),

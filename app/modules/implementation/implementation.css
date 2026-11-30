@@ -1,0 +1,21 @@
+/* The "Implement" step. It reuses the step and suite styles from testing.css. */
+#implement-step .step-icon svg { display: none; }
+#implement-step[data-state="idle"] .icon-idle,
+#implement-step[data-state="locked"] .icon-idle,
+#implement-step[data-state="done"] .icon-done,
+#implement-step[data-state="failed"] .icon-failed { display: block; }
+#implement-step[data-state="done"] .step-icon svg,
+#implement-step[data-state="failed"] .step-icon svg { width: 18px; height: 18px; margin-left: 0; }
+#implement-step button.step-icon { border: 0; padding: 0; font: inherit; cursor: pointer; transition: background 0.15s; }
+#implement-step[data-state="done"] button.step-icon:disabled,
+#implement-step[data-state="failed"] button.step-icon:disabled { opacity: 1; }
+#implement-step button.step-icon:not(:disabled):hover { background: rgba(124, 196, 164, 0.26); }
+#implement-step button.step-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Locked until the failing tests are written. */
+#implement-step[data-state="locked"] h2 { color: var(--muted); }
+#implement-step[data-state="locked"] .step-icon { background: rgba(255, 255, 255, 0.05); color: var(--muted); }
+#implement-step[data-state="failed"] .step-icon { background: rgba(255, 123, 114, 0.14); color: #ff7b72; }
+/* While working, the icon is a red stop button. */
+#implement-step[data-state="working"] .step-icon { background: rgba(255, 123, 114, 0.14); color: #ff7b72; }
+#implement-step[data-state="working"] .icon-stop { display: block; margin-left: 0; }
+#implement-step[data-state="working"] button.step-icon:hover { background: rgba(255, 123, 114, 0.24); }

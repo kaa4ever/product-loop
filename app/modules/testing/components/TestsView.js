@@ -1,10 +1,11 @@
 // The content area for a ready task: its title with the loop's play button, its finished spec,
-// the "Run test" step and the "Write failing tests" step.
+// the "Run test" step, the "Write failing tests" step and the "Implement" step.
 import { html } from "../../../ui/shell.js";
 import { store } from "../renderer.js";
 import { SpecStep } from "./SpecStep.js";
 import { TestStep } from "./TestStep.js";
 import { WriteTestsStep } from "../../test-writing/components/WriteTestsStep.js";
+import { ImplementStep } from "../../implementation/components/ImplementStep.js";
 import { LoopButton } from "../../loop/components/LoopButton.js";
 
 export function TestsView() {
@@ -16,6 +17,7 @@ export function TestsView() {
         <${SpecStep} />
         <${TestStep} />
         <${WriteTestsStep} />
+        <${ImplementStep} />
       </div>
     </div>
   `;

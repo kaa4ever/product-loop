@@ -1,0 +1,308 @@
+// Integration tests for the "Implement" step (modules/implementation/implement.js) against a fake
+// `claude` CLI, in a temporary git project with a ready task whose failing tests are written.
+// The fake answers each agent run in turn (fake.queue) and can change files like an agent would.
+const { test, beforeEach, afterEach, after } = require("node:test");
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { installFakeClaude, flag } = require("./fake-claude");
+
+const fake = installFakeClaude();
+const project = require("../../shared/project");
+const { implementTask, running, stop, maxFixRounds } = require("../../modules/implementation/implement");
+
+const task = "ready/1-greet";
+const spec = "# Greet by name\n\nThe greeting says the user's name.\n";
+const failingTests = "# Failing tests\n\n- Unit | `test/new.test.js` | greets by name: says hi and the name\n";
+const original = {
+  "src/greet.js": "module.exports = () => 'hi';\n",
+  "test/greet.test.js": "an existing test\n",
+  "test/new.test.js": "a new failing test\n", // written by the test writer, not committed
+  "notes.txt": "the user's own uncommitted work\n",
+};
+
+let dir;
+let events;
+
+const file = (name) => path.join(dir, name);
+const read = (name) => fs.readFileSync(file(name), "utf8");
+const exists = (name) => fs.existsSync(file(name));
+const write = (name, text) => {
+  fs.mkdirSync(path.dirname(file(name)), { recursive: true });
+  fs.writeFileSync(file(name), text);
+};
+const git = (...args) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });
+
+beforeEach(() => {
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "product-loop-implement-")));
+  project.setProject(dir);
+  git("init", "-q");
+  git("config", "user.email", "test@example.com");
+  git("config", "user.name", "Test");
+  write("src/greet.js", original["src/greet.js"]);
+  write("test/greet.test.js", original["test/greet.test.js"]);
+  write(".product-loop/config.json", JSON.stringify({ testSuites: [{ name: "Unit", command: "npm test" }] }));
+  write(`.product-loop/tasks/${task}/1-specification.md`, spec);
+  git("add", ".");
+  git("commit", "-q", "-m", "first");
+  // Uncommitted work from before the step: the failing tests and some of the user's own.
+  write("test/new.test.js", original["test/new.test.js"]);
+  write(`.product-loop/tasks/${task}/2-failing-tests.md`, failingTests);
+  write("notes.txt", original["notes.txt"]);
+  events = [];
+});
+
+afterEach(() => {
+  stop();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+after(() => fake.cleanup());
+
+const run = () => implementTask(task, (p) => events.push(p));
+
+// --- Fake agent answers ---------------------------------------------------------
+
+function streamed(structured, { text, session = "" } = {}) {
+  const lines = [];
+  if (text) lines.push({ type: "assistant", message: { content: [{ type: "text", text }] } });
+  // A tool call and its output, which must not reach the chat.
+  lines.push({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } }] } });
+  lines.push({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "src test" }] } });
+  lines.push({ type: "result", is_error: false, structured_output: structured, session_id: session });
+  return lines.map((l) => JSON.stringify(l)).join("\n") + "\n";
+}
+
+// The implementer: changes files and answers with a summary.
+const implementer = (summary, writes = {}, opts = {}) => ({
+  stdout: streamed({ summary }, { session: "impl-1", text: `Working on: ${summary}`, ...opts }),
+  writes,
+});
+// The tester: answers whether all tests passed.
+const tester = (failures = []) => ({
+  stdout: streamed({ passed: !failures.length, summary: failures.length ? "Some tests fail." : "All tests pass.", failures }),
+});
+const hang = (writes = {}) => ({ hang: true, writes });
+
+// --- Reading what happened -----------------------------------------------------
+
+const isImplementer = (call) => flag(call.args, "--system-prompt").startsWith("You are the implementer agent");
+const isTester = (call) => flag(call.args, "--system-prompt").startsWith("You are the test agent");
+const phases = () => events.filter((e) => e.kind === "phase").map((e) => e.phase);
+const testRuns = () => events.filter((e) => e.kind === "tests").map((e) => e.passed);
+
+async function waitFor(check, what) {
+  for (let i = 0; i < 250; i++) {
+    if (check()) return;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error(`Timed out waiting for ${what}`);
+}
+
+// --- Happy path ------------------------------------------------------------------
+
+test("the implementer writes the code, then a test agent runs all suites, and the step is done when they pass", async () => {
+  fake.queue([implementer("Added the name to the greeting.", { "src/greet.js": "module.exports = (n) => `hi ${n}`;\n" }), tester()]);
+  const answer = await run();
+
+  assert.deepEqual(answer, { result: { ok: true, summary: "Added the name to the greeting.", failures: [] } });
+  assert.deepEqual(phases(), ["writing", "testing"]);
+  assert.deepEqual(testRuns(), [true]);
+  // The code stays.
+  assert.equal(read("src/greet.js"), "module.exports = (n) => `hi ${n}`;\n");
+
+  const [build, check] = fake.calls();
+  assert.ok(isImplementer(build));
+  assert.equal(flag(build.args, "--tools"), "Bash,Edit,Write,Read,Glob,Grep");
+  const buildPrompt = flag(build.args, "-p");
+  assert.ok(buildPrompt.includes(spec.trim()), "the implementer gets the spec");
+  assert.ok(buildPrompt.includes(failingTests.trim()), "the implementer gets the failing tests");
+  assert.ok(buildPrompt.includes("- Unit: npm test"), "the implementer gets the suites");
+  assert.ok(!buildPrompt.includes("{{"), "every placeholder is filled in");
+
+  assert.ok(isTester(check));
+  assert.equal(flag(check.args, "--tools"), "Bash,Read,Glob,Grep", "the tester cannot change files");
+  assert.ok(flag(check.args, "-p").includes(failingTests.trim()), "the tester checks the new tests too");
+  assert.equal(running(), false);
+});
+
+test("only the implementer's own messages reach the chat, not tool calls or command output", async () => {
+  fake.queue([implementer("Done."), tester()]);
+  await run();
+  assert.deepEqual(events.filter((e) => e.kind === "text").map((e) => e.text), ["Working on: Done."]);
+  assert.deepEqual([...new Set(events.map((e) => e.kind))].sort(), ["phase", "tests", "text"]);
+});
+
+// --- Fixing failing tests --------------------------------------------------------
+
+test("failing tests send the implementer back to fix them in the same conversation, then the tests run again", async () => {
+  const failure = "Unit: greets by name: expected 'hi Ann', got 'hi'";
+  fake.queue([implementer("First try."), tester([failure]), implementer("Fixed the greeting."), tester()]);
+  const answer = await run();
+
+  assert.equal(answer.result.ok, true);
+  assert.equal(answer.result.summary, "First try.\n\nFixed the greeting.");
+  assert.deepEqual(phases(), ["writing", "testing", "fixing", "testing"]);
+  assert.deepEqual(testRuns(), [false, true]);
+  assert.deepEqual(events.find((e) => e.kind === "phase" && e.phase === "fixing").round, 1);
+
+  const calls = fake.calls();
+  assert.deepEqual(calls.map((c) => (isImplementer(c) ? "implementer" : isTester(c) ? "tester" : "?")), ["implementer", "tester", "implementer", "tester"]);
+  const fix = calls[2];
+  assert.equal(flag(fix.args, "--resume"), "impl-1", "the fix continues the implementer's conversation");
+  const fixPrompt = flag(fix.args, "-p");
+  assert.ok(fixPrompt.includes(`- ${failure}`), "the implementer is told what fails");
+  assert.ok(fixPrompt.includes(`round 1 of ${maxFixRounds}`));
+  assert.ok(!fixPrompt.includes("{{"), "every placeholder is filled in");
+  assert.ok(!fixPrompt.includes("You changed these test files"));
+});
+
+test(`the step fails after ${maxFixRounds} rounds of fixing, and keeps the code`, async () => {
+  assert.equal(maxFixRounds, 10);
+  const failure = "Unit: greets by name: still wrong";
+  const rounds = Array.from({ length: maxFixRounds }, (_, i) => [implementer(`Fix ${i + 1}.`), tester([failure])]).flat();
+  fake.queue([implementer("First try.", { "src/greet.js": "changed\n" }), tester([failure]), ...rounds, implementer("Never asked for.")]);
+  const answer = await run();
+
+  assert.deepEqual(answer, { result: { ok: false, summary: "Some tests fail.", failures: [failure] } });
+  assert.equal(phases().filter((p) => p === "writing").length, 1);
+  assert.equal(phases().filter((p) => p === "fixing").length, maxFixRounds);
+  assert.equal(phases().filter((p) => p === "testing").length, maxFixRounds + 1);
+  assert.equal(phases().at(-1), "testing");
+  assert.equal(fake.calls().length, 2 + 2 * maxFixRounds);
+  assert.equal(fake.queued(), 1, "no implementer runs after the last round");
+  assert.ok(flag(fake.calls().at(-2).args, "-p").includes(`round ${maxFixRounds} of ${maxFixRounds}`));
+  assert.equal(read("src/greet.js"), "changed\n", "a failed step is not rolled back");
+});
+
+test("a test run that is not passed counts as failing, even without failures listed", async () => {
+  const notPassed = { stdout: streamed({ passed: false, summary: "The suite could not run.", failures: [] }) };
+  fake.queue([implementer("First try."), notPassed, implementer("Fixed."), tester()]);
+  await run();
+  assert.deepEqual(testRuns(), [false, true]);
+  assert.ok(flag(fake.calls()[2].args, "-p").includes("- The suite could not run."));
+});
+
+// --- Test files are off limits ---------------------------------------------------
+
+test("test files the implementer changes are put back before the tests run, and it is told so", async () => {
+  fake.queue([
+    implementer("Changed too much.", {
+      "src/greet.js": "module.exports = (n) => `hi ${n}`;\n",
+      "test/greet.test.js": "weakened existing test\n",
+      "test/new.test.js": "weakened new test\n",
+      "src/greet.spec.js": "a test of its own\n",
+    }),
+    tester(["Unit: greets by name: fails"]),
+    implementer("Fixed the source."),
+    tester(),
+  ]);
+  const answer = await run();
+  assert.equal(answer.result.ok, true);
+
+  // Committed and uncommitted test files are as they were, new test files are gone, source changes stay.
+  assert.equal(read("test/greet.test.js"), original["test/greet.test.js"]);
+  assert.equal(read("test/new.test.js"), original["test/new.test.js"]);
+  assert.equal(exists("src/greet.spec.js"), false);
+  assert.equal(read("src/greet.js"), "module.exports = (n) => `hi ${n}`;\n");
+
+  // Put back before the first test run, and reported in the chat.
+  const noteAt = events.findIndex((e) => e.kind === "note");
+  assert.ok(noteAt >= 0 && noteAt < events.findIndex((e) => e.kind === "phase" && e.phase === "testing"));
+  for (const name of ["test/greet.test.js", "test/new.test.js", "src/greet.spec.js"]) assert.ok(events[noteAt].text.includes(name), name);
+  assert.equal(events.filter((e) => e.kind === "note").length, 1, "only rounds that changed test files are reported");
+
+  // The implementer is told in its next round.
+  const fixPrompt = flag(fake.calls()[2].args, "-p");
+  assert.ok(fixPrompt.includes("You changed these test files"));
+  assert.ok(fixPrompt.includes("test/greet.test.js"));
+});
+
+test("a file in the failing tests list is protected even when it does not look like a test", async () => {
+  write("checks/greeting.js", "a new failing test outside a test folder\n");
+  write(`.product-loop/tasks/${task}/2-failing-tests.md`, "# Failing tests\n\n- Unit | `checks/greeting.js` | greets by name: says hi\n");
+  fake.queue([implementer("Done.", { "checks/greeting.js": "changed\n" }), tester()]);
+  await run();
+  assert.equal(read("checks/greeting.js"), "a new failing test outside a test folder\n");
+});
+
+// --- Stopping --------------------------------------------------------------------
+
+test("stopping while the implementer works rolls back the code it wrote and keeps earlier work", async () => {
+  fake.queue([hang({ "src/greet.js": "half done\n", "src/helper.js": "new file\n", "notes.txt": null }), tester()]);
+  const pending = run();
+  await waitFor(() => exists("src/helper.js"), "the implementer to write code");
+
+  assert.equal(running(), true);
+  assert.deepEqual(await implementTask(task, () => {}), { error: "The task is already being implemented." });
+
+  stop();
+  const answer = await pending;
+  assert.equal(answer.stopped, true);
+  assert.deepEqual(answer.rolledBack.sort(), ["notes.txt", "src/greet.js", "src/helper.js"]);
+  assert.equal(read("src/greet.js"), original["src/greet.js"]);
+  assert.equal(exists("src/helper.js"), false);
+  // Work from before the step is kept: the failing tests, their list and the user's own changes.
+  assert.equal(read("notes.txt"), original["notes.txt"]);
+  assert.equal(read("test/new.test.js"), original["test/new.test.js"]);
+  assert.equal(read(`.product-loop/tasks/${task}/2-failing-tests.md`), failingTests);
+  assert.equal(fake.queued(), 1, "no agent starts after stopping");
+  assert.equal(running(), false);
+});
+
+test("stopping while the tests run also rolls back the implementer's code", async () => {
+  fake.queue([implementer("Done.", { "src/greet.js": "implemented\n" }), hang(), implementer("Never asked for.")]);
+  const pending = run();
+  await waitFor(() => fake.calls().length === 2, "the test agent to start");
+  stop();
+  const answer = await pending;
+  assert.equal(answer.stopped, true);
+  assert.equal(read("src/greet.js"), original["src/greet.js"]);
+  assert.equal(fake.queued(), 1, "the implementer is not asked to fix anything");
+});
+
+test("the step can run again after it was stopped", async () => {
+  fake.queue([hang({ "src/greet.js": "half done\n" })]);
+  const pending = run();
+  await waitFor(() => read("src/greet.js") === "half done\n", "the implementer to write code");
+  stop();
+  await pending;
+
+  fake.queue([implementer("Done."), tester()]);
+  assert.equal((await run()).result.ok, true);
+});
+
+// --- Errors ----------------------------------------------------------------------
+
+test("an agent error fails the step with the error, and keeps the code", async () => {
+  const broken = { stdout: JSON.stringify({ type: "result", is_error: true, result: "Rate limited." }) + "\n" };
+  fake.queue([implementer("Done.", { "src/greet.js": "implemented\n" }), broken]);
+  assert.deepEqual(await run(), { error: "Rate limited." });
+  assert.equal(read("src/greet.js"), "implemented\n");
+  assert.equal(running(), false);
+});
+
+test("the step does not start without failing tests, a spec, test suites or a git repository", async () => {
+  fake.queue([]);
+  assert.deepEqual(await implementTask("drafts/1-greet"), { error: "No ready task named drafts/1-greet" });
+  assert.deepEqual(await implementTask("ready/2-missing"), { error: "No ready task named ready/2-missing" });
+
+  fs.rmSync(file(`.product-loop/tasks/${task}/2-failing-tests.md`));
+  assert.deepEqual(await run(), { error: "The failing tests for this task have not been written yet." });
+  write(`.product-loop/tasks/${task}/2-failing-tests.md`, failingTests);
+
+  write(`.product-loop/tasks/${task}/1-specification.md`, "  \n");
+  assert.deepEqual(await run(), { error: "This task has no specification." });
+  write(`.product-loop/tasks/${task}/1-specification.md`, spec);
+
+  write(".product-loop/config.json", JSON.stringify({ testSuites: [] }));
+  assert.deepEqual(await run(), { error: "No test suites are configured. Add them in Project setup." });
+  write(".product-loop/config.json", JSON.stringify({ testSuites: [{ name: "Unit", command: "npm test" }] }));
+
+  fs.rmSync(file(".git"), { recursive: true, force: true });
+  assert.match((await run()).error, /not a git repository/);
+
+  assert.deepEqual(fake.calls(), [], "no agent ran");
+});

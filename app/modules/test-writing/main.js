@@ -14,12 +14,12 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { agent } = require("../../shared/agents");
 const { readConfig, taskExists, taskPath } = require("../../shared/project");
-const { readSpec } = require("../../shared/spec");
+const { readSpec, failingTestsFileName } = require("../../shared/spec");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const writePromptFile = path.join(promptsDir, "3-1-write-failing-tests.md");
 const verifyPromptFile = path.join(promptsDir, "3-2-verify-failing-tests.md");
-const testsFileName = "2-failing-tests.md";
+const testsFileName = failingTestsFileName;
 const writer = agent("test-writer");
 const tester = agent("tester");
 

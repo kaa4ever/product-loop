@@ -4,10 +4,12 @@
 // one that failed, or one that was paused.
 // Pausing stops the step that is running (its agent and the commands it started). Work that step
 // already did stays; the step runs again from its start when the loop continues.
+// A step with failed() true blocks the loop: it does not continue past it, and the play button is disabled.
 // To add a step: add it to `steps`, with run(task) resolving with the step's state afterwards.
 import { createStore, shell } from "../../ui/shell.js";
 import { store as testing, runTests, stopTests, onTaskOpened } from "../testing/renderer.js";
 import { store as writing, writeTests, stopWriting } from "../test-writing/renderer.js";
+import { store as implementation, implement, stopImplementing } from "../implementation/renderer.js";
 
 export const steps = [
   {
@@ -24,6 +26,15 @@ export const steps = [
     run: (task) => writeTests(task),
     stop: stopWriting,
   },
+  {
+    name: "Implement",
+    done: () => implementation.get().state === "done",
+    started: () => implementation.get().state !== "idle",
+    // What the user can do after a failed implementation is not decided yet: until then the loop stops here.
+    failed: () => implementation.get().state === "failed",
+    run: (task) => implement(task),
+    stop: stopImplementing,
+  },
 ];
 
 export const store = createStore({
@@ -36,10 +47,12 @@ let current = null; // the step that is running
 export const allDone = () => steps.every((s) => s.done());
 // The loop has been started before: some step has run.
 export const started = () => steps.some((s) => s.started());
+// A step has failed in a way the loop cannot continue from.
+export const blocked = () => steps.some((s) => s.failed?.());
 
 // Runs the steps that are not done yet, in order, until one does not finish (it failed or was paused).
 export async function startLoop() {
-  if (store.get().running || shell.get().busy || allDone()) return;
+  if (store.get().running || shell.get().busy || allDone() || blocked()) return;
   const task = shell.get().active;
   store.set({ running: true, pausing: false });
   try {

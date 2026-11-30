@@ -39,7 +39,7 @@ The window is built with [Preact](https://preactjs.com) components written with 
 | Path | What it holds |
 |---|---|
 | `app/main.js` | Starts the app and registers the modules |
-| `app/shared/` | Project and task folders and the project configuration (`project.js`), spec files (`spec.js`), the Claude agents (`agents.js`) and the isolated `claude` CLI runs behind them (`claude.js`), the prompt for chat questions (`chat.js`, `prompts/0-chat-question.md`) |
+| `app/shared/` | Project and task folders and the project configuration (`project.js`), spec files (`spec.js`), the Claude agents (`agents.js`), git snapshots to roll back an agent's changes (`snapshot.js`) and the isolated `claude` CLI runs behind them (`claude.js`), the prompt for chat questions (`chat.js`, `prompts/0-chat-question.md`) |
 | `prompts/agents/` | One system prompt per agent: its role and standing rules |
 | `app/renderer.js` | Window entry point: renders `App` and loads the project name and task list |
 | `app/ui/components/` | Window shell components, one per file: `App` (layout and content-area views), `Sidebar`, `TaskList`, `Chat`, `Message`, `Thinking`, `ChatInput`, `Markdown` |
@@ -49,6 +49,7 @@ The window is built with [Preact](https://preactjs.com) components written with 
 | `app/modules/setup/` | The project setup wizard, opened by itself when `.product-loop/config.json` does not exist yet. Page "Test configuration": the `tester` agent scans for the project's test suites (`prompts/2-0-find-tests.md`); the user edits the list and saves it in `config.json`. Without suites, "Create test suite": the `test-builder` agent suggests suites (`prompts/2-0-1-suggest-test-suites.md`) and creates the accepted ones in the project (`prompts/2-0-2-create-test-suites.md`) |
 | `app/modules/testing/` | Running tests: a `tester` run runs exactly the suites configured in the wizard (`prompts/2-1-run-tests.md`); it does not look for others |
 | `app/modules/test-writing/` | Writing failing tests, the step after a green test run: the `test-writer` agent reads the spec and writes a few tests in the configured suites (`prompts/3-1-write-failing-tests.md`), then a `tester` run checks that each new test fails because the behaviour is missing and that no other test fails (`prompts/3-2-verify-failing-tests.md`). On success the tests are listed in the task's `2-failing-tests.md` |
+| `app/modules/implementation/` | Building the task, the step after the failing tests are written: the `implementer` agent reads the spec and the failing tests and writes the source code (`prompts/4-1-implement.md`), then a `tester` run runs all suites (`prompts/4-2-run-tests.md`). While tests fail, the implementer fixes them (`prompts/4-3-fix-failing-tests.md`) and the tests run again, up to 10 rounds; then the step fails. Test files the implementer changes are put back before each test run. Stopping the step rolls back every change it made (`app/shared/snapshot.js`, needs git). The step's logic is in `implement.js`, without Electron, so `test/integration/implementation.test.js` can run it against the fake `claude` |
 | `app/modules/loop/` | The play button just right of a ready task's title: runs the task's steps in order, starting at the first one that is not done (so it continues after a failed or paused step). While it runs it is a pause button, which stops the running step |
 
 ## Agents
@@ -62,6 +63,7 @@ Every call to Claude goes through an agent from `app/shared/agents.js`. An agent
 | `tester` | Finds the project's test suites (setup) and runs the configured ones | Bash, Read, Glob, Grep | Yes |
 | `test-builder` | Suggests test suites for a project without tests and creates the accepted ones in the project code | Bash, Edit, Write, Read, Glob, Grep | Yes |
 | `test-writer` | Writes failing tests for a ready task before it is built. Changes test files only | Bash, Edit, Write, Read, Glob, Grep | Yes |
+| `implementer` | Builds a ready task once its failing tests are written, until all tests pass. Changes source code only | Bash, Edit, Write, Read, Glob, Grep | Yes |
 
 Each call runs its own `claude` process. It does not load CLAUDE.md files, auto memory, settings, skills, plugins, hooks or MCP servers. So an agent knows only its system prompt, the prompt the module sends, the files it reads, and its earlier conversation when the module passes back a `sessionId`. A session belongs to the agent that started it: another agent cannot continue it. A call can narrow an agent's tools (`tools: [...]`) but not add to them.
 
