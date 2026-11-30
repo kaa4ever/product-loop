@@ -1,19 +1,29 @@
 // The "Run test" step. Clicking the icon runs the tests, or stops them while they run.
-// Clicking the rest of the card shows or hides the suites listed below it.
+// Clicking the rest of the card shows or hides the items listed below it; while the tests run, the step stays open.
+// The title stays the same. Once the tests were run, a "Running tests" item lists the suites, and the result is the last item.
 // The CSS shows only the icon for the current data-state.
 import { html } from "../../../ui/shell.js";
 import { store, onKey, toggleTests } from "../renderer.js";
 import { Suite } from "./Suite.js";
+import { ProgressItem } from "./ProgressItem.js";
 
-const testTitles = { idle: "Run test", running: "Running tests", passed: "Test completed", failed: "Test failed" };
+const results = { passed: "Test completed", failed: "Test failed" };
+const progressStates = { idle: "pending", running: "running", passed: "passed", failed: "failed" };
 
 export function TestStep() {
-  const { testState, suites, suiteNote, testsOpen } = store.use();
+  const { testState, suites, suiteNote, testsOpen, ran } = store.use();
+  const running = testState === "running";
+  const open = testsOpen || running; // the active step is always open
   const hasSuites = Boolean(suiteNote || suites.length > 0);
-  // Clicking the card shows or hides the suites, unless the click ends a text selection inside it.
-  const toggle = () => store.set({ testsOpen: !testsOpen });
+  const suiteItems = suiteNote
+    ? html`<li class="suite-note">${suiteNote}</li>`
+    : suites.map((s) => html`<${Suite} key=${s.key} ...${s} />`);
+  // Clicking the card shows or hides the items, unless the step is running or the click ends a text selection inside it.
+  const toggle = () => {
+    if (!running) store.set({ testsOpen: !testsOpen });
+  };
   const onClick = () => {
-    if (testsOpen && String(window.getSelection()).trim()) return;
+    if (open && String(window.getSelection()).trim()) return;
     toggle();
   };
   // Only the icon runs or stops the tests.
@@ -28,7 +38,7 @@ export function TestStep() {
       data-state=${testState}
       role="button"
       tabindex="0"
-      aria-expanded=${String(testsOpen)}
+      aria-expanded=${String(open)}
       onClick=${onClick}
       onKeyDown=${onKey(toggle)}
     >
@@ -45,16 +55,16 @@ export function TestStep() {
           <svg class="icon-passed" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.3l2.4 2.4 4.6-5"/></svg>
           <svg class="icon-failed" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>
         </button>
-        <h2 class=${testState === "running" ? "dots" : ""}>${testTitles[testState]}</h2>
+        <h2 class=${running ? "dots" : ""}>Run test</h2>
         <svg class="step-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>
       </div>
-      ${testsOpen && hasSuites && html`
+      ${open && ran && html`
         <ul class="suite-list">
-          ${suiteNote
-            ? html`<li class="suite-note">${suiteNote}</li>`
-            : suites.map((s) => html`<${Suite} key=${s.key} ...${s} />`)}
+          <${ProgressItem} label="Running tests" state=${progressStates[testState]}>${hasSuites && suiteItems}<//>
+          ${results[testState] && html`<${ProgressItem} label=${results[testState]} state=${testState} />`}
         </ul>
       `}
+      ${open && !ran && hasSuites && html`<ul class="suite-list">${suiteItems}</ul>`}
     </div>
   `;
 }

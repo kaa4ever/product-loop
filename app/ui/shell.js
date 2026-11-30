@@ -6,6 +6,15 @@ import htm from "htm";
 
 export const html = htm.bind(h);
 
+// Lists of elements are iterable in every browser. Some DOM implementations (e.g. domino, used to
+// render the window outside Electron) leave this out for lists found by tag name: add it there.
+const byTag = globalThis.document?.getElementsByTagName?.("*");
+if (byTag && !byTag[Symbol.iterator]) {
+  Object.getPrototypeOf(byTag)[Symbol.iterator] = function* () {
+    for (let i = 0; i < this.length; i++) yield this.item(i);
+  };
+}
+
 // --- Stores -------------------------------------------------------------------------
 // A store holds plain state. set() merges a patch (or the result of fn(state)) and
 // re-renders every component that called use(). Stores live outside components, so

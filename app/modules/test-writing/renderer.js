@@ -9,6 +9,7 @@ const api = window.work.testWriting;
 
 const fresh = () => ({
   state: "idle", // idle, writing, verifying, done or failed
+  phase: null, // the last phase reached in the last run: null, writing or verifying (shows the step's progress items)
   open: false, // whether the tests are shown under the step
   tests: [], // [{ key, suite, file, name, scenario, state, reason }], state: written, running, red, passed or broken
   note: null, // a muted line shown instead of the tests
@@ -25,7 +26,7 @@ api.onProgress((p) => {
   const { state } = store.get();
   if (state !== "writing" && state !== "verifying") return;
   if (p.kind === "phase" && p.phase === "verifying") {
-    store.set(({ tests }) => ({ state: "verifying", tests: tests.map((t) => ({ ...t, state: "running" })) }));
+    store.set(({ tests }) => ({ state: "verifying", phase: "verifying", tests: tests.map((t) => ({ ...t, state: "running" })) }));
     return say("note", "Tests written. A test agent now runs the suites to check that the new tests fail.");
   }
   if (p.kind === "tests") return store.set({ note: null, tests: p.tests.map((t) => ({ ...t, key: keyOf(t), state: "written" })) });
@@ -44,7 +45,7 @@ export async function writeTests(task) {
 async function write(task) {
   if (shell.get().busy || !canStart()) return;
   setBusy(true);
-  store.set({ ...fresh(), state: "writing", open: true, note: "The test writer is reading the specification…" });
+  store.set({ ...fresh(), state: "writing", phase: "writing", open: true, note: "The test writer is reading the specification…" });
   say("note", "Test writer started. It writes tests for this task that should fail until the task is built. Click the stop icon to stop it.");
   try {
     const data = await api.run(task);
@@ -60,6 +61,7 @@ async function write(task) {
     const { ok, summary, tests, otherFailures } = data.result;
     store.set({
       state: ok ? "done" : "failed",
+      ...(ok && { open: false }), // a step that succeeded closes; a failed one stays open
       tests: tests.map((t) => ({ ...t, key: keyOf(t) })),
       note: tests.length ? null : "No tests were written.",
     });

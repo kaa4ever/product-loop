@@ -1,0 +1,284 @@
+// Integration tests for the step cards of a ready task ("Run test", "Write failing tests", "Implement"):
+// their titles stay the same while they work, and their progress is listed as items below the title.
+// The real window (ui/components/App.js) is rendered into a domino DOM, with a fake window.work
+// whose agent runs are answered by hand (deferred promises) and whose progress is sent by the test.
+const { test, before, beforeEach } = require("node:test");
+const assert = require("node:assert/strict");
+const domino = require("@mixmark-io/domino");
+const { marked } = require("marked");
+const TurndownService = require("turndown");
+
+const task = "ready/1-greet-by-name";
+
+// Everything the window asks the main process for that a test does not care about.
+const anything = (overrides = {}) =>
+  new Proxy(overrides, {
+    get(target, name) {
+      if (name in target) return target[name];
+      if (typeof name !== "string" || name === "then") return undefined;
+      if (name.startsWith("on")) return () => {};
+      return async () => ({});
+    },
+  });
+
+// An agent API whose run() waits until the test answers it, and whose progress the test sends.
+function agentApi(extra = {}) {
+  const api = {
+    progress: null,
+    pending: null,
+    onProgress: (fn) => (api.progress = fn),
+    run: () => new Promise((resolve) => (api.pending = resolve)),
+    stop: () => {},
+    ...extra,
+  };
+  return api;
+}
+
+const testingApi = agentApi({
+  openTask: async () => ({ result: "# Greet by name\n\nThe greeting says the user's name." }),
+  suites: async () => ({ result: [{ name: "Unit" }, { name: "Integration" }] }),
+  ask: async () => ({ result: "" }),
+});
+const testWritingApi = agentApi();
+const implementationApi = agentApi();
+
+let shell;
+let testing;
+let testWriting;
+let implementation;
+
+before(async () => {
+  const window = domino.createWindow('<!doctype html><html><body><div id="app"></div></body></html>');
+  const document = window.document;
+  window.getSelection = () => ({ rangeCount: 0, removeAllRanges() {}, addRange() {}, toString: () => "" });
+  window.work = anything({
+    project: async () => ({ name: "demo" }),
+    listTasks: async () => ({ drafts: [], ready: [] }),
+    writing: anything(),
+    testing: testingApi,
+    testWriting: testWritingApi,
+    implementation: implementationApi,
+    setup: anything({ config: async () => ({ testSuites: [{ name: "Unit", command: "npm test" }] }) }),
+  });
+  globalThis.window = window;
+  globalThis.document = document;
+  globalThis.marked = marked;
+  globalThis.DOMPurify = { sanitize: (s) => s };
+  globalThis.TurndownService = TurndownService;
+  // Preact runs effects on the next frame (or only after 100 ms without one).
+  globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+
+  const preact = await import("preact");
+  ({ shell } = await import("../../ui/shell.js"));
+  const { App } = await import("../../ui/components/App.js");
+  testing = await import("../../modules/testing/renderer.js");
+  testWriting = await import("../../modules/test-writing/renderer.js");
+  implementation = await import("../../modules/implementation/renderer.js");
+  const { html } = await import("../../ui/shell.js");
+  preact.render(html`<${App} />`, document.getElementById("app"));
+  await settle();
+});
+
+// Opens the ready task afresh before each test, with every step idle.
+beforeEach(async () => {
+  shell.set({ view: "empty", active: null, messages: [], busy: false, inputMode: null });
+  await settle();
+  await testing.open(task);
+  await settle();
+});
+
+// Lets Preact render and effects run.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+const $ = (selector) => document.querySelector(selector);
+
+function click(el) {
+  assert.ok(el, "the element to click is in the window");
+  el.dispatchEvent(new window.Event("click", { bubbles: true, cancelable: true }));
+}
+
+// --- Reading a step card ----------------------------------------------------------
+
+const step = (id) => {
+  const el = $(`#${id}`);
+  assert.ok(el, `the step #${id} is in the window`);
+  return el;
+};
+const titleOf = (id) => step(id).querySelector(".step-head h2").textContent.trim();
+const isExpanded = (id) => step(id).getAttribute("aria-expanded") === "true";
+
+function hasLiBetween(el, top) {
+  for (let p = el.parentNode; p && p !== top; p = p.parentNode) if (p.nodeName === "LI") return true;
+  return false;
+}
+
+// The list items directly under the step's title (not the sub-items inside them).
+const itemsOf = (id) => {
+  const el = step(id);
+  return [...el.querySelectorAll("li")].filter((li) => !hasLiBetween(li, el));
+};
+
+// An item's own text, without the text of its sub-items.
+function labelOf(li) {
+  const copy = li.cloneNode(true);
+  for (const list of [...copy.querySelectorAll("ul, ol")]) list.parentNode.removeChild(list);
+  return copy.textContent.replace(/\s+/g, " ").trim();
+}
+
+const labelsOf = (id) => itemsOf(id).map(labelOf);
+const itemOf = (id, label) => itemsOf(id).find((li) => labelOf(li).startsWith(label));
+const subItemsOf = (li) => [...li.querySelectorAll("li")];
+
+// --- Run test ---------------------------------------------------------------------
+
+test("Run test keeps its title while running and lists the suites under a running progress item", async () => {
+  assert.equal(titleOf("test-step"), "Run test");
+  const run = testing.runTests();
+  await settle();
+
+  assert.equal(titleOf("test-step"), "Run test", "the title does not change while the tests run");
+  assert.ok(isExpanded("test-step"), "the active step is expanded");
+  const progress = itemOf("test-step", "Running tests");
+  assert.ok(progress, `a "Running tests" item is listed, got: ${JSON.stringify(labelsOf("test-step"))}`);
+  assert.equal(progress.getAttribute("data-state"), "running", "the progress item shows a spinner");
+  const suites = subItemsOf(progress).map((li) => li.textContent.trim());
+  assert.deepEqual(suites, ["Unit", "Integration"], "the suites are sub-items of the progress item");
+
+  testingApi.pending({ result: { passed: true, summary: "All pass.", suites: [{ name: "Unit", passed: true }, { name: "Integration", passed: true }] } });
+  assert.equal(await run, "passed");
+  await settle();
+
+  assert.equal(titleOf("test-step"), "Run test", "the title stays the same when done");
+  assert.equal(step("test-step").getAttribute("data-state"), "passed", "the step icon shows the result");
+  assert.equal(isExpanded("test-step"), false, "a step that succeeded collapses");
+
+  click(step("test-step"));
+  await settle();
+  const labels = labelsOf("test-step");
+  assert.equal(labels.at(-1), "Test completed", `the result is the last item, got: ${JSON.stringify(labels)}`);
+  assert.equal(itemOf("test-step", "Running tests").getAttribute("data-state"), "passed", "the progress item is checked when done");
+});
+
+test("a failed Run test adds Test failed as the last item, stays open, and running again clears the earlier items", async () => {
+  const first = testing.runTests();
+  await settle();
+  testingApi.pending({ result: { passed: false, summary: "Unit fails.", suites: [{ name: "Unit", passed: false }, { name: "Integration", passed: true }] } });
+  assert.equal(await first, "failed");
+  await settle();
+
+  assert.equal(titleOf("test-step"), "Run test");
+  assert.equal(step("test-step").getAttribute("data-state"), "failed");
+  assert.ok(isExpanded("test-step"), "a failed step stays open");
+  let labels = labelsOf("test-step");
+  assert.equal(labels.at(-1), "Test failed", `the result is the last item, got: ${JSON.stringify(labels)}`);
+  assert.equal(itemOf("test-step", "Running tests").getAttribute("data-state"), "failed", "the progress item shows a cross");
+
+  const second = testing.runTests();
+  await settle();
+  labels = labelsOf("test-step");
+  assert.deepEqual(labels, ["Running tests"], "the earlier progress items are cleared on a new run");
+  assert.equal(titleOf("test-step"), "Run test");
+
+  testingApi.pending({ result: { passed: true, summary: "All pass.", suites: [] } });
+  await second;
+  await settle();
+});
+
+test("the active step stays expanded when the user clicks its card", async () => {
+  const run = testing.runTests();
+  await settle();
+  assert.ok(isExpanded("test-step"));
+
+  click(step("test-step"));
+  await settle();
+  assert.ok(isExpanded("test-step"), "clicking the active step does not collapse it");
+  assert.ok(itemOf("test-step", "Running tests"), "its progress items are still shown");
+
+  testingApi.pending({ result: { passed: true, summary: "All pass.", suites: [] } });
+  await run;
+  await settle();
+});
+
+// --- Write failing tests ----------------------------------------------------------
+
+const newTests = [
+  { suite: "Unit", file: "test/unit/greet.test.js", name: "greets by name", scenario: "Says hi and the name." },
+  { suite: "Integration", file: "test/integration/greet.test.js", name: "shows the name", scenario: "Shows the greeting in the window." },
+];
+
+test("Write failing tests keeps its title and lists the tests under both of its progress items", async () => {
+  testing.store.set({ testState: "passed" });
+  await settle();
+  assert.equal(titleOf("write-tests-step"), "Write failing tests");
+
+  const run = testWriting.writeTests(task);
+  await settle();
+  testWritingApi.progress({ kind: "tests", tests: newTests });
+  await settle();
+
+  assert.equal(titleOf("write-tests-step"), "Write failing tests", "the title does not change while writing");
+  assert.ok(isExpanded("write-tests-step"));
+  const writing = itemOf("write-tests-step", "Writing failing tests");
+  assert.ok(writing, `a "Writing failing tests" item is listed, got: ${JSON.stringify(labelsOf("write-tests-step"))}`);
+  assert.equal(writing.getAttribute("data-state"), "running");
+  assert.equal(subItemsOf(writing).length, 2, "the written tests are sub-items of the writing item");
+  assert.ok(writing.textContent.includes("Says hi and the name."));
+
+  testWritingApi.progress({ kind: "phase", phase: "verifying" });
+  await settle();
+
+  assert.equal(titleOf("write-tests-step"), "Write failing tests", "the title does not change while checking");
+  assert.equal(itemOf("write-tests-step", "Writing failing tests").getAttribute("data-state"), "passed", "writing is checked when done");
+  assert.equal(subItemsOf(itemOf("write-tests-step", "Writing failing tests")).length, 2, "the tests stay under the writing item");
+  const checking = itemOf("write-tests-step", "Checking that the new tests fail");
+  assert.ok(checking, `a "Checking that the new tests fail" item is listed, got: ${JSON.stringify(labelsOf("write-tests-step"))}`);
+  assert.equal(checking.getAttribute("data-state"), "running");
+  assert.equal(subItemsOf(checking).length, 2, "the tests are sub-items of the checking item too");
+  assert.ok(checking.textContent.includes("Shows the greeting in the window."));
+
+  testWritingApi.pending({
+    result: { ok: true, summary: "Wrote 2 tests.", tests: newTests.map((t) => ({ ...t, state: "red" })), otherFailures: [] },
+  });
+  assert.equal(await run, "done");
+  await settle();
+
+  assert.equal(titleOf("write-tests-step"), "Write failing tests", "the title stays the same when done");
+  assert.equal(step("write-tests-step").getAttribute("data-state"), "done");
+  assert.equal(isExpanded("write-tests-step"), false, "a step that succeeded collapses");
+
+  click(step("write-tests-step"));
+  await settle();
+  const labels = labelsOf("write-tests-step");
+  assert.equal(labels.at(-1), "Failing tests written", `the result is the last item, got: ${JSON.stringify(labels)}`);
+});
+
+// --- Implement --------------------------------------------------------------------
+
+test("Implement keeps its title, keeps one item per round, and adds Implementation failed as the last item", async () => {
+  testing.store.set({ testState: "passed" });
+  testWriting.store.set({ state: "done" });
+  await settle();
+  assert.equal(titleOf("implement-step"), "Implement");
+
+  const run = implementation.implement(task);
+  await settle();
+  implementationApi.progress({ kind: "phase", phase: "writing" });
+  implementationApi.progress({ kind: "phase", phase: "testing" });
+  implementationApi.progress({ kind: "tests", passed: false, failures: 1 });
+  implementationApi.progress({ kind: "phase", phase: "fixing", round: 1 });
+  await settle();
+
+  assert.equal(titleOf("implement-step"), "Implement", "the title does not change while implementing");
+  assert.ok(isExpanded("implement-step"));
+  assert.deepEqual(labelsOf("implement-step"), ["Writing source code", "Running tests", "Fixing failing tests"]);
+
+  implementationApi.pending({ result: { ok: false, summary: "Still failing.", failures: ["Unit: greets by name"] } });
+  assert.equal(await run, "failed");
+  await settle();
+
+  assert.equal(titleOf("implement-step"), "Implement", "the title stays the same when it failed");
+  assert.equal(step("implement-step").getAttribute("data-state"), "failed");
+  assert.ok(isExpanded("implement-step"), "a failed step stays open");
+  assert.deepEqual(labelsOf("implement-step"), ["Writing source code", "Running tests", "Fixing failing tests", "Implementation failed"]);
+});

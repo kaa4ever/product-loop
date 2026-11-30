@@ -55,6 +55,20 @@
 .suite[data-state="failed"] .suite-icon { background: rgba(255, 123, 114, 0.14); color: #ff7b72; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* A step's progress items (components/ProgressItem.js), with their sub-items (suites, tests) listed below them. */
+.progress-item { display: flex; flex-direction: column; gap: 8px; font-size: 15px; }
+.progress-head { display: flex; align-items: center; gap: 10px; }
+.sub-list { margin: 0; padding: 0 0 0 32px; }
+.progress-item[data-state="pending"] > .progress-head { color: var(--muted); }
+.progress-item[data-state="pending"] > .progress-head .i-pending,
+.progress-item[data-state="running"] > .progress-head .i-running,
+.progress-item[data-state="passed"] > .progress-head .i-passed,
+.progress-item[data-state="failed"] > .progress-head .i-failed { display: block; }
+.progress-item[data-state="running"] > .progress-head .suite-icon { color: var(--text); }
+.progress-item[data-state="running"] > .progress-head .i-running { animation: spin 0.9s linear infinite; }
+.progress-item[data-state="passed"] > .progress-head .suite-icon { background: rgba(124, 196, 164, 0.14); color: var(--accent); }
+.progress-item[data-state="failed"] > .progress-head .suite-icon { background: rgba(255, 123, 114, 0.14); color: #ff7b72; }
+
 /* "Running tests." -> ".." -> "..." and round again. */
 .dots::after { content: "."; display: inline-block; width: 1.2em; text-align: left; animation: dots 1.2s steps(1) infinite; }
 @keyframes dots { 0% { content: "."; } 33% { content: ".."; } 66% { content: "..."; } }

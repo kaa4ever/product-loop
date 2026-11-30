@@ -1,17 +1,16 @@
 // The "Write failing tests" step. Clicking the icon starts the test writer, or stops it while it works.
-// Clicking the rest of the card shows or hides the tests listed below it.
+// Clicking the rest of the card shows or hides the items listed below it; while it works, the step stays open.
+// The title stays the same. Its progress items ("Writing failing tests", "Checking that the new tests fail")
+// both list the tests, and the result is the last item.
 // The step is locked until the "Run test" step has passed. The CSS shows only the icon for the current data-state.
 import { html } from "../../../ui/shell.js";
 import { onKey, store as testing } from "../../testing/renderer.js";
+import { ProgressItem } from "../../testing/components/ProgressItem.js";
 import { store, toggleWriting, canStart } from "../renderer.js";
 
-const titles = {
-  idle: "Write failing tests",
-  writing: "Writing failing tests",
-  verifying: "Checking that the new tests fail",
-  done: "Failing tests written",
-  failed: "Failing tests not ready",
-};
+const results = { done: ["Failing tests written", "passed"], failed: ["Failing tests not ready", "failed"] };
+// The state of a progress item: running while its phase works, and pending when the run was stopped there.
+const phaseStates = { writing: "running", verifying: "running", done: "passed", failed: "failed", idle: "pending" };
 
 const testTitles = {
   written: "Written",
@@ -40,12 +39,15 @@ function TestItem({ name, file, scenario, state, reason }) {
 }
 
 export function WriteTestsStep() {
-  const { state, open, tests, note } = store.use();
+  const { state, phase, open: opened, tests, note } = store.use();
   testing.use(); // re-render when the "Run test" step changes, which unlocks this one
   const working = state === "writing" || state === "verifying";
+  const open = opened || working; // the active step is always open
   const locked = state === "idle" && !canStart();
-  const hasBody = Boolean(note || tests.length);
-  const toggle = () => store.set({ open: !open });
+  const hasBody = Boolean(phase || note || tests.length);
+  const toggle = () => {
+    if (!working) store.set({ open: !opened });
+  };
   const onClick = () => {
     if (open && String(window.getSelection()).trim()) return;
     toggle();
@@ -73,13 +75,28 @@ export function WriteTestsStep() {
           <svg class="icon-done" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.3l2.4 2.4 4.6-5"/></svg>
           <svg class="icon-failed" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>
         </button>
-        <h2 class=${working ? "dots" : ""}>${titles[state]}</h2>
+        <h2 class=${working ? "dots" : ""}>Write failing tests</h2>
         <svg class="step-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>
       </div>
       ${open && hasBody && html`
         <ul class="suite-list">
-          ${tests.map((t) => html`<${TestItem} key=${t.key} ...${t} />`)}
-          ${note && html`<li class="suite-note">${note}</li>`}
+          ${phase
+            ? html`
+                <${ProgressItem} label="Writing failing tests" state=${phase === "verifying" ? "passed" : phaseStates[state]}>
+                  ${tests.map((t) => html`<${TestItem} key=${t.key} ...${t} state="written" />`)}
+                  ${note && html`<li class="suite-note">${note}</li>`}
+                <//>
+                ${phase === "verifying" && html`
+                  <${ProgressItem} label="Checking that the new tests fail" state=${phaseStates[state]}>
+                    ${tests.map((t) => html`<${TestItem} key=${t.key} ...${t} />`)}
+                  <//>
+                `}
+                ${results[state] && html`<${ProgressItem} label=${results[state][0]} state=${results[state][1]} />`}
+              `
+            : html`
+                ${tests.map((t) => html`<${TestItem} key=${t.key} ...${t} />`)}
+                ${note && html`<li class="suite-note">${note}</li>`}
+              `}
         </ul>
       `}
     </div>

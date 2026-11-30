@@ -12,6 +12,7 @@ export const store = createStore({
   specOpen: false,
   testsOpen: false, // whether the suites are shown under the "Run test" step
   testState: "idle", // idle, running, passed or failed
+  ran: false, // whether the tests were run (or stopped) since the task was opened: shows the "Running tests" item
   suites: [], // [{ key, name, state }], state: pending, running, passed or failed
   suiteNote: null, // a muted line shown instead of the suites, e.g. while they are being found
 });
@@ -79,7 +80,7 @@ async function run() {
   if (shell.get().busy) return;
   setBusy(true);
   // Every suite is waiting again. The suites open while the tests run.
-  store.set({ testState: "running", suiteNote: null, testsOpen: true });
+  store.set({ testState: "running", ran: true, suiteNote: null, testsOpen: true });
   setAllSuites("pending");
   clearMessages();
   say("note", "Test agent started. It runs the configured test suites. Click the stop icon to stop it.");
@@ -127,7 +128,7 @@ export async function open(value) {
   if (busy || (view === "tests" && value === active)) return;
   const data = await api.openTask(value);
   if (data.error) return say("error", "Error: " + data.error);
-  store.set({ title: prettyName(value.split("/")[1]), spec: data.result, specOpen: false, testsOpen: false, testState: "idle" });
+  store.set({ title: prettyName(value.split("/")[1]), spec: data.result, specOpen: false, testsOpen: false, testState: "idle", ran: false });
   shell.set({ active: value });
   clearMessages();
   openedListeners.forEach((fn) => fn(value));
@@ -143,7 +144,7 @@ export function runReady() {}
 onSaved(() => {
   const { view, active } = shell.get();
   if (view === "tests" && store.get().testState !== "running") {
-    store.set({ testState: "idle" });
+    store.set({ testState: "idle", ran: false });
     loadSuites(active);
   }
 });
