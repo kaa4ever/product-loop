@@ -1,6 +1,8 @@
 # product-loop
 
-A desktop app for writing task specifications with Claude Code. Tasks are saved in the project under `.product-loop/tasks/{drafts,ready,completed}/`.
+A desktop app for writing task specifications with Claude Code. Tasks are saved in the project under `.product-loop/tasks/{drafts,ready,completed}/`, and the project's configuration in `.product-loop/config.json`.
+
+The first time a project is opened, the **Project setup** wizard guides you through configuring it. Its only page so far is **Test configuration**: the app scans the project for its test suites and lists each one's name and command, so you can remove, edit or add suites before saving. Open the wizard again with the **Project setup** button at the bottom of the task list.
 
 ## Requirements
 
@@ -37,14 +39,15 @@ The window is built with [Preact](https://preactjs.com) components written with 
 | Path | What it holds |
 |---|---|
 | `app/main.js` | Starts the app and registers the modules |
-| `app/shared/` | Project and task folders (`project.js`), spec files (`spec.js`), the Claude agents (`agents.js`) and the isolated `claude` CLI runs behind them (`claude.js`), the prompt for chat questions (`chat.js`, `prompts/0-chat-question.md`) |
+| `app/shared/` | Project and task folders and the project configuration (`project.js`), spec files (`spec.js`), the Claude agents (`agents.js`) and the isolated `claude` CLI runs behind them (`claude.js`), the prompt for chat questions (`chat.js`, `prompts/0-chat-question.md`) |
 | `prompts/agents/` | One system prompt per agent: its role and standing rules |
 | `app/renderer.js` | Window entry point: renders `App` and loads the project name and task list |
 | `app/ui/components/` | Window shell components, one per file: `App` (layout and content-area views), `Sidebar`, `TaskList`, `Chat`, `Message`, `Thinking`, `ChatInput`, `Markdown` |
 | `app/styles.css` | Window shell styles: layout, task list, chat, buttons, Markdown |
 | `app/ui/shell.js` | What the shell shares with the modules: the `html` tag, `createStore`, and the shell's state and actions (busy flag, chat messages, current view, task list) |
 | `app/modules/writing/` | Writing task specifications: the `writer` agent reviews a submitted spec (`prompts/1-2-specification-review.md`), asks its questions one at a time in the chat, then merges the answers into the spec (`prompts/1-3-specification-merge.md`) |
-| `app/modules/testing/` | Running tests: when the app starts, the `tester` agent finds the project's test suites (`prompts/2-0-find-tests.md`) and saves them in `.product-loop/test-suites.json`; a new `tester` run runs them (`prompts/2-1-run-tests.md`) |
+| `app/modules/setup/` | The project setup wizard, opened by itself when `.product-loop/config.json` does not exist yet. Page "Test configuration": the `tester` agent scans for the project's test suites (`prompts/2-0-find-tests.md`); the user edits the list and saves it in `config.json` |
+| `app/modules/testing/` | Running tests: a `tester` run runs exactly the suites configured in the wizard (`prompts/2-1-run-tests.md`); it does not look for others |
 
 ## Agents
 
@@ -54,7 +57,7 @@ Every call to Claude goes through an agent from `app/shared/agents.js`. An agent
 |---|---|---|---|
 | `chat` | Answers chat questions when no task is open | Read, Glob, Grep | No |
 | `writer` | Reviews task specifications and merges the user's answers into them | Read, Glob, Grep | No |
-| `tester` | Finds and runs the project's test suites | Bash, Read, Glob, Grep | Yes |
+| `tester` | Finds the project's test suites (setup) and runs the configured ones | Bash, Read, Glob, Grep | Yes |
 
 Each call runs its own `claude` process. It does not load CLAUDE.md files, auto memory, settings, skills, plugins, hooks or MCP servers. So an agent knows only its system prompt, the prompt the module sends, the files it reads, and its earlier conversation when the module passes back a `sessionId`. A session belongs to the agent that started it: another agent cannot continue it. A call can narrow an agent's tools (`tools: [...]`) but not add to them.
 

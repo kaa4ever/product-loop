@@ -1,6 +1,7 @@
 // Running tests: state and actions for a ready task's view (components/TestsView.js).
-// Clicking the "Run test" step starts a separate test agent; its progress is shown in the
-// Agent Chat, and the test suites it finds are listed in the step.
+// Clicking the "Run test" step starts a separate test agent that runs the suites configured
+// in Project setup; its progress is shown in the Agent Chat and on each suite in the step.
+import { onSaved } from "../setup/renderer.js";
 import { createStore, shell, askers, say, addMessage, clearMessages, setBusy, show, refreshTasks, prettyName } from "../../ui/shell.js";
 
 const api = window.work.testing;
@@ -41,14 +42,14 @@ function setAllSuites(state, from) {
   store.set(({ suites }) => ({ suites: suites.map((s) => (!from || s.state === from ? { ...s, state } : s)) }));
 }
 
-// Lists the project's suites, all waiting to run. The first time, an agent finds them.
+// Lists the project's configured suites, all waiting to run.
 async function loadSuites(task) {
-  store.set({ suites: [], suiteNote: "Looking for tests…" });
+  store.set({ suites: [], suiteNote: null });
   const data = await api.suites();
   // Ignore the answer if another task is open or a run has started meanwhile.
   if (shell.get().active !== task || store.get().testState !== "idle") return;
-  if (data.error) return store.set({ suiteNote: "Could not find the tests: " + data.error });
-  if (!data.result.length) return store.set({ suiteNote: "No tests found yet. Run the tests to look again." });
+  if (data.error) return store.set({ suiteNote: "Could not read the test suites: " + data.error });
+  if (!data.result.length) return store.set({ suiteNote: "No test suites are configured. Add them in Project setup." });
   store.set({ suiteNote: null, suites: data.result.map((s) => ({ key: s.name.trim().toLowerCase(), name: s.name.trim(), state: "pending" })) });
 }
 
@@ -69,7 +70,7 @@ async function runTests() {
   store.set({ testState: "running", suiteNote: null });
   setAllSuites("pending");
   clearMessages();
-  say("note", "Test agent started. It looks for the project's tests and runs them. Click the card again to stop it.");
+  say("note", "Test agent started. It runs the configured test suites. Click the card again to stop it.");
   try {
     const data = await api.run();
     // A suite that was running when the agent stopped did not finish.
@@ -118,9 +119,14 @@ export async function open(value) {
 // Runs all ready tasks. Not wired up yet.
 export function runReady() {}
 
-// Start finding the project's suites as soon as the app starts, so they are ready
-// when a task is opened.
-api.suites();
+// A saved project setup changes the suites: list them again, unless tests are running.
+onSaved(() => {
+  const { view, active } = shell.get();
+  if (view === "tests" && store.get().testState !== "running") {
+    store.set({ testState: "idle" });
+    loadSuites(active);
+  }
+});
 
 // A question in the chat is about this task and its last test run.
 askers.tests = (question) => api.ask(question);

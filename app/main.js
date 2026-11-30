@@ -13,6 +13,7 @@ const { agent } = require("./shared/agents");
 const { chatPrompt } = require("./shared/chat");
 const writing = require("./modules/writing/main");
 const testing = require("./modules/testing/main");
+const setup = require("./modules/setup/main");
 
 function argValue(name) {
   const args = process.argv.slice(1);
@@ -47,6 +48,7 @@ ipcMain.handle("ask", async (_event, message) => {
 });
 writing.register();
 testing.register();
+setup.register();
 
 // Dev mode (--dev): reload the window when a renderer file (index.html, *.css,
 // renderer.js, ui/**, components/**) changes, and restart the whole app when any other .js file changes.
@@ -98,4 +100,7 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => app.quit());
-app.on("will-quit", () => testing.stop());
+app.on("will-quit", () => {
+  testing.stop();
+  setup.stop();
+});

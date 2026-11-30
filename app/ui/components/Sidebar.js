@@ -1,11 +1,14 @@
 // Task list. Clicking a draft opens it in the editor; clicking a ready task opens its tests.
+// "Project setup" at the bottom opens the setup wizard again once it has been saved.
 import { html, shell } from "../shell.js";
 import * as writing from "../../modules/writing/renderer.js";
 import * as testing from "../../modules/testing/renderer.js";
+import * as setup from "../../modules/setup/renderer.js";
 import { TaskList } from "./TaskList.js";
 
 export function Sidebar() {
   const { tasks } = shell.use();
+  const { configured, open } = setup.store.use();
   return html`
     <aside class="col sidebar">
       <div class="col-head">
@@ -22,6 +25,14 @@ export function Sidebar() {
         </button>
       </div>
       <${TaskList} status="ready" names=${tasks.ready} open=${testing.open} />
+      ${configured && html`
+        <div class="sidebar-foot">
+          <button class="secondary" type="button" disabled=${open} onClick=${setup.start}>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h7M12.5 4h1M2.5 8h2M7.5 8h6M2.5 12h7M12.5 12h1"/><circle cx="11" cy="4" r="1.5"/><circle cx="6" cy="8" r="1.5"/><circle cx="11" cy="12" r="1.5"/></svg>
+            Project setup
+          </button>
+        </div>
+      `}
     </aside>
   `;
 }

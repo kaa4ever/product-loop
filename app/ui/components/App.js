@@ -1,7 +1,9 @@
-// The window: title bar, task list, the content area (one view at a time) and the Agent Chat.
+// The window: title bar, task list, the content area (one view at a time), the Agent Chat,
+// and the project setup dialog on top when it is open.
 import { html, shell } from "../shell.js";
 import { EditorView } from "../../modules/writing/components/EditorView.js";
 import { TestsView } from "../../modules/testing/components/TestsView.js";
+import { SetupModal } from "../../modules/setup/components/SetupModal.js";
 import { Sidebar } from "./Sidebar.js";
 import { Chat } from "./Chat.js";
 
@@ -21,5 +23,6 @@ export function App() {
       <section class="col content"><${View} /></section>
       <${Chat} />
     </div>
+    <${SetupModal} />
   `;
 }

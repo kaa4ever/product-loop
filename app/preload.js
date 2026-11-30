@@ -16,12 +16,19 @@ contextBridge.exposeInMainWorld("work", {
   },
   testing: {
     openTask: (name) => ipcRenderer.invoke("testing:open-task", name),
-    // The project's test suites, [{ name, command }]; found by an agent the first time.
+    // The project's configured test suites, [{ name, command }] (see setup).
     suites: () => ipcRenderer.invoke("testing:suites"),
     ask: (message) => ipcRenderer.invoke("testing:ask", message),
     run: () => ipcRenderer.invoke("testing:run"),
     stop: () => ipcRenderer.invoke("testing:stop"),
     // Calls fn with each progress event of the running test agent.
     onProgress: (fn) => ipcRenderer.on("testing:progress", (_event, progress) => fn(progress)),
+  },
+  setup: {
+    // The saved project configuration ({ testSuites }), or null before the wizard was saved.
+    config: () => ipcRenderer.invoke("setup:config"),
+    // Scans the project for test suites, [{ name, command }], without running them.
+    scanTests: () => ipcRenderer.invoke("setup:scan-tests"),
+    save: (config) => ipcRenderer.invoke("setup:save", config),
   },
 });

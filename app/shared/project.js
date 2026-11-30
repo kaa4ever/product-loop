@@ -1,5 +1,6 @@
 // The open project and its task folders, shared by all modules.
-// Tasks live in <project>/.product-loop/tasks/{drafts,ready,completed}/<N>-<short-name>/.
+// Tasks live in <project>/.product-loop/tasks/{drafts,ready,completed}/<N>-<short-name>/;
+// the project's configuration in <project>/.product-loop/config.json.
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -53,4 +54,39 @@ function ensureTaskFolders() {
   for (const status of statuses) fs.mkdirSync(path.join(tasksDir(), status), { recursive: true });
 }
 
-module.exports = { statuses, setProject, projectDir, dataDir, tasksDir, taskPath, taskExists, taskFolders, listTasks, ensureTaskFolders };
+// --- Project configuration -------------------------------------------------------
+// Set by the project setup wizard (modules/setup/) and kept in .product-loop/config.json:
+//   { testSuites: [{ name, command }] }
+// null until the wizard has been saved once.
+function configFile() {
+  return path.join(dataDir(), "config.json");
+}
+
+function readConfig() {
+  try {
+    const config = JSON.parse(fs.readFileSync(configFile(), "utf8"));
+    if (!config || typeof config !== "object") return null;
+    return { ...config, testSuites: cleanSuites(config.testSuites) };
+  } catch {
+    return null;
+  }
+}
+
+// Keeps suites with a name and a command, both trimmed.
+function cleanSuites(suites) {
+  return (Array.isArray(suites) ? suites : [])
+    .map((s) => ({ name: String(s?.name || "").trim(), command: String(s?.command || "").trim() }))
+    .filter((s) => s.name && s.command);
+}
+
+function saveConfig(config) {
+  const clean = { ...config, testSuites: cleanSuites(config?.testSuites) };
+  fs.mkdirSync(dataDir(), { recursive: true });
+  fs.writeFileSync(configFile(), JSON.stringify(clean, null, 2) + "\n");
+  return clean;
+}
+
+module.exports = {
+  statuses, setProject, projectDir, dataDir, tasksDir, taskPath, taskExists, taskFolders, listTasks, ensureTaskFolders,
+  readConfig, saveConfig, cleanSuites,
+};
