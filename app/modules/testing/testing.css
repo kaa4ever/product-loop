@@ -26,16 +26,17 @@
 #test-step[data-state="passed"] .step-icon svg,
 #test-step[data-state="failed"] .step-icon svg { width: 18px; height: 18px; margin-left: 0; }
 #test-step[data-state="failed"] .step-icon { background: rgba(255, 123, 114, 0.14); color: #ff7b72; }
-#test-step { cursor: pointer; }
-#test-step:hover { border-color: #444; }
-#test-step:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#test-step button.step-icon { border: 0; padding: 0; font: inherit; cursor: pointer; transition: background 0.15s; }
+#test-step button.step-icon:hover { background: rgba(124, 196, 164, 0.26); }
+#test-step button.step-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#test-step[data-state="failed"] button.step-icon:hover { background: rgba(255, 123, 114, 0.24); }
 /* While running, the icon is a red stop button. */
 #test-step[data-state="running"] .step-icon { background: rgba(255, 123, 114, 0.14); color: #ff7b72; }
 #test-step[data-state="running"] .icon-stop { display: block; margin-left: 0; }
-#test-step[data-state="running"]:hover .step-icon { background: rgba(255, 123, 114, 0.24); }
+#test-step[data-state="running"] .step-icon:hover { background: rgba(255, 123, 114, 0.24); }
 
 /* The test suites found by the agent, lined up under the step title. */
-.suite-list { list-style: none; margin: -8px 0 0; padding: 0 24px 20px 84px; display: flex; flex-direction: column; gap: 8px; cursor: default; }
+.suite-list { list-style: none; margin: -8px 0 0; padding: 0 24px 20px 84px; display: flex; flex-direction: column; gap: 8px; }
 .suite { display: flex; align-items: center; gap: 10px; font-size: 15px; }
 .suite-note { color: var(--muted); font-size: 14px; font-style: italic; }
 .suite[data-state="pending"] { color: var(--muted); }

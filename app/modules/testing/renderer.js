@@ -1,5 +1,5 @@
 // Running tests: state and actions for a ready task's view (components/TestsView.js).
-// Clicking the "Run test" step starts a separate test agent that runs the suites configured
+// Clicking the play icon on the "Run test" step starts a separate test agent that runs the suites configured
 // in Project setup; its progress is shown in the Agent Chat and on each suite in the step.
 import { onSaved } from "../setup/renderer.js";
 import { createStore, shell, askers, say, addMessage, clearMessages, setBusy, show, refreshTasks, prettyName } from "../../ui/shell.js";
@@ -10,6 +10,7 @@ export const store = createStore({
   title: "",
   spec: "",
   specOpen: false,
+  testsOpen: false, // whether the suites are shown under the "Run test" step
   testState: "idle", // idle, running, passed or failed
   suites: [], // [{ key, name, state }], state: pending, running, passed or failed
   suiteNote: null, // a muted line shown instead of the suites, e.g. while they are being found
@@ -66,11 +67,11 @@ api.onProgress((p) => {
 async function runTests() {
   if (shell.get().busy) return;
   setBusy(true);
-  // Every suite is waiting again.
-  store.set({ testState: "running", suiteNote: null });
+  // Every suite is waiting again. The suites open while the tests run.
+  store.set({ testState: "running", suiteNote: null, testsOpen: true });
   setAllSuites("pending");
   clearMessages();
-  say("note", "Test agent started. It runs the configured test suites. Click the card again to stop it.");
+  say("note", "Test agent started. It runs the configured test suites. Click the stop icon to stop it.");
   try {
     const data = await api.run();
     // A suite that was running when the agent stopped did not finish.
@@ -86,7 +87,9 @@ async function runTests() {
     // The final answer has the last word on each suite.
     for (const s of data.result.suites || []) setSuite(s.name, s.passed ? "passed" : "failed");
     say("assistant", data.result.summary);
-    store.set({ testState: data.result.passed ? "passed" : "failed" });
+    // Passed tests close the suites again; failed ones stay open to show what failed.
+    const passed = data.result.passed;
+    store.set({ testState: passed ? "passed" : "failed", ...(passed && { testsOpen: false }) });
   } catch (e) {
     setAllSuites("pending", "running");
     say("error", "Error: " + e.message);
@@ -108,7 +111,7 @@ export async function open(value) {
   if (busy || (view === "tests" && value === active)) return;
   const data = await api.openTask(value);
   if (data.error) return say("error", "Error: " + data.error);
-  store.set({ title: prettyName(value.split("/")[1]), spec: data.result, specOpen: false, testState: "idle" });
+  store.set({ title: prettyName(value.split("/")[1]), spec: data.result, specOpen: false, testsOpen: false, testState: "idle" });
   shell.set({ active: value });
   clearMessages();
   show("tests");
