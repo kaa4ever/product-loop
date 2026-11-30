@@ -1,5 +1,5 @@
 // Running tests: state and actions for a ready task's view (components/TestsView.js).
-// Clicking the play icon on the "Run test" step starts a separate test agent that runs the suites configured
+// The loop's play button (modules/loop/) starts the "Run test suite" step: a separate test agent that runs the suites configured
 // in Project setup; its progress is shown in the Agent Chat and on each suite in the step.
 import { onSaved } from "../setup/renderer.js";
 import { createStore, shell, askers, say, addMessage, clearMessages, setBusy, show, refreshTasks, prettyName, isCompleted, readOnly } from "../../ui/shell.js";
@@ -10,7 +10,7 @@ export const store = createStore({
   title: "",
   spec: "",
   specOpen: false,
-  testsOpen: false, // whether the suites are shown under the "Run test" step
+  testsOpen: false, // whether the suites are shown under the "Run test suite" step
   testState: "idle", // idle, running, passed or failed
   ran: false, // whether the tests were run (or stopped) since the task was opened: shows the "Running tests" item
   suites: [], // [{ key, name, state }], state: pending, running, passed or failed
@@ -83,7 +83,7 @@ async function run() {
   store.set({ testState: "running", ran: true, suiteNote: null, testsOpen: true });
   setAllSuites("pending");
   clearMessages();
-  say("note", "Test agent started. It runs the configured test suites. Click the stop icon to stop it.");
+  say("note", "Test agent started. It runs the configured test suites. Click the pause button next to the task title to stop it.");
   try {
     const data = await api.run();
     // A suite that was running when the agent stopped did not finish.
@@ -114,11 +114,6 @@ async function run() {
 // Stops the test agent, if it is running.
 export function stopTests() {
   if (store.get().testState === "running") api.stop();
-}
-
-export function toggleTests() {
-  if (store.get().testState === "running") stopTests();
-  else runTests();
 }
 
 // --- Opening a ready or completed task -----------------------------------------

@@ -1,4 +1,4 @@
-// Writing failing tests: the step after "Run test" for a ready task, the "red" step of
+// Writing failing tests: the step after "Run test suite" for a ready task, the "red" step of
 // test-driven development. It starts when all configured test suites have passed.
 //   1. The "test-writer" agent reads the task's spec, updates (or deletes) the existing tests that check
 //      behaviour the task changes, and writes new tests for what they do not cover, in the configured

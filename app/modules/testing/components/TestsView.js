@@ -1,5 +1,5 @@
 // The content area for a ready task: its title with the loop's play button, its finished spec,
-// the "Run test" step, the "Write failing tests" step and the "Implement" step.
+// the "Run test suite" step, the "Write failing tests" step and the "Implement" step.
 import { html } from "../../../ui/shell.js";
 import { store } from "../renderer.js";
 import { SpecStep } from "./SpecStep.js";

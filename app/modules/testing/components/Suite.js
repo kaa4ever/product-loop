@@ -1,4 +1,4 @@
-// One test suite in the "Run test" step, with an icon for its state.
+// One test suite in the "Run test suite" step, with an icon for its state.
 import { html } from "../../../ui/shell.js";
 
 const suiteTitles = { pending: "Not run", running: "Running", passed: "Passed", failed: "Failed" };

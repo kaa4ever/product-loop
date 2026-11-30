@@ -15,7 +15,7 @@ import { store as implementation, implement, stopImplementing, onImplemented } f
 
 export const steps = [
   {
-    name: "Run test",
+    name: "Run test suite",
     done: () => testing.get().testState === "passed",
     started: () => testing.get().testState !== "idle",
     run: () => runTests(),

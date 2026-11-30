@@ -6,21 +6,15 @@
 #write-tests-step[data-state="failed"] .icon-failed { display: block; }
 #write-tests-step[data-state="done"] .step-icon svg,
 #write-tests-step[data-state="failed"] .step-icon svg { width: 18px; height: 18px; margin-left: 0; }
-#write-tests-step button.step-icon { border: 0; padding: 0; font: inherit; cursor: pointer; transition: background 0.15s; }
-#write-tests-step button.step-icon:not(:disabled):hover { background: rgba(124, 196, 164, 0.26); }
-#write-tests-step button.step-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Locked until the tests have passed. */
 #write-tests-step[data-state="locked"] h2 { color: var(--muted); }
-#write-tests-step[data-state="locked"] .step-icon { background: rgba(255, 255, 255, 0.05); color: var(--muted); cursor: default; }
+#write-tests-step[data-state="locked"] .step-icon { background: rgba(255, 255, 255, 0.05); color: var(--muted); }
 #write-tests-step[data-state="failed"] .step-icon { background: rgba(255, 123, 114, 0.14); color: #ff7b72; }
-#write-tests-step[data-state="failed"] button.step-icon:hover { background: rgba(255, 123, 114, 0.24); }
-/* While working, the icon is a red stop button. */
+/* While working, the icon is a red stop sign. */
 #write-tests-step[data-state="writing"] .step-icon,
 #write-tests-step[data-state="verifying"] .step-icon { background: rgba(255, 123, 114, 0.14); color: #ff7b72; }
 #write-tests-step[data-state="writing"] .icon-stop,
 #write-tests-step[data-state="verifying"] .icon-stop { display: block; margin-left: 0; }
-#write-tests-step[data-state="writing"] button.step-icon:hover,
-#write-tests-step[data-state="verifying"] button.step-icon:hover { background: rgba(255, 123, 114, 0.24); }
 
 /* Each new test: its scenario, with its file and test name below. */
 .new-test { align-items: flex-start; }

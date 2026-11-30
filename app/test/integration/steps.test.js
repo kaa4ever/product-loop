@@ -1,4 +1,4 @@
-// Integration tests for the step cards of a ready task ("Run test", "Write failing tests", "Implement"):
+// Integration tests for the step cards of a ready task ("Run test suite", "Write failing tests", "Implement"):
 // their titles stay the same while they work, and their progress is listed as items below the title.
 // The real window (ui/components/App.js) is rendered into a domino DOM, with a fake window.work
 // whose agent runs are answered by hand (deferred promises) and whose progress is sent by the test.
@@ -130,14 +130,14 @@ const labelsOf = (id) => itemsOf(id).map(labelOf);
 const itemOf = (id, label) => itemsOf(id).find((li) => labelOf(li).startsWith(label));
 const subItemsOf = (li) => [...li.querySelectorAll("li")];
 
-// --- Run test ---------------------------------------------------------------------
+// --- Run test suite ---------------------------------------------------------------------
 
-test("Run test keeps its title while running and lists the suites under a running progress item", async () => {
-  assert.equal(titleOf("test-step"), "Run test");
+test("Run test suite keeps its title while running and lists the suites under a running progress item", async () => {
+  assert.equal(titleOf("test-step"), "Run test suite");
   const run = testing.runTests();
   await settle();
 
-  assert.equal(titleOf("test-step"), "Run test", "the title does not change while the tests run");
+  assert.equal(titleOf("test-step"), "Run test suite", "the title does not change while the tests run");
   assert.ok(isExpanded("test-step"), "the active step is expanded");
   const progress = itemOf("test-step", "Running tests");
   assert.ok(progress, `a "Running tests" item is listed, got: ${JSON.stringify(labelsOf("test-step"))}`);
@@ -149,7 +149,7 @@ test("Run test keeps its title while running and lists the suites under a runnin
   assert.equal(await run, "passed");
   await settle();
 
-  assert.equal(titleOf("test-step"), "Run test", "the title stays the same when done");
+  assert.equal(titleOf("test-step"), "Run test suite", "the title stays the same when done");
   assert.equal(step("test-step").getAttribute("data-state"), "passed", "the step icon shows the result");
   assert.equal(isExpanded("test-step"), false, "a step that succeeded collapses");
 
@@ -160,14 +160,14 @@ test("Run test keeps its title while running and lists the suites under a runnin
   assert.equal(itemOf("test-step", "Running tests").getAttribute("data-state"), "passed", "the progress item is checked when done");
 });
 
-test("a failed Run test adds Test failed as the last item, stays open, and running again clears the earlier items", async () => {
+test("a failed Run test suite adds Test failed as the last item, stays open, and running again clears the earlier items", async () => {
   const first = testing.runTests();
   await settle();
   testingApi.pending({ result: { passed: false, summary: "Unit fails.", suites: [{ name: "Unit", passed: false }, { name: "Integration", passed: true }] } });
   assert.equal(await first, "failed");
   await settle();
 
-  assert.equal(titleOf("test-step"), "Run test");
+  assert.equal(titleOf("test-step"), "Run test suite");
   assert.equal(step("test-step").getAttribute("data-state"), "failed");
   assert.ok(isExpanded("test-step"), "a failed step stays open");
   let labels = labelsOf("test-step");
@@ -178,10 +178,38 @@ test("a failed Run test adds Test failed as the last item, stays open, and runni
   await settle();
   labels = labelsOf("test-step");
   assert.deepEqual(labels, ["Running tests"], "the earlier progress items are cleared on a new run");
-  assert.equal(titleOf("test-step"), "Run test");
+  assert.equal(titleOf("test-step"), "Run test suite");
 
   testingApi.pending({ result: { passed: true, summary: "All pass.", suites: [] } });
   await second;
+  await settle();
+});
+
+test("a step's icon is not a button: clicking it neither starts nor stops the step", async () => {
+  for (const id of ["test-step", "write-tests-step", "implement-step"]) {
+    assert.ok(step(id).querySelector(".step-icon"), `#${id} shows its icon`);
+    assert.equal(step(id).querySelector("button"), null, `#${id} has no button`);
+  }
+
+  testingApi.pending = null;
+  click(step("test-step").querySelector(".step-icon"));
+  await settle();
+  assert.equal(step("test-step").getAttribute("data-state"), "idle", "clicking the icon does not run the tests");
+  assert.equal(testingApi.pending, null, "no test agent was started");
+
+  let stopped = 0;
+  const realStop = testingApi.stop;
+  testingApi.stop = () => stopped++;
+  const run = testing.runTests();
+  await settle();
+  click(step("test-step").querySelector(".step-icon"));
+  await settle();
+  assert.equal(stopped, 0, "clicking the icon of a running step does not stop it");
+  assert.equal(step("test-step").getAttribute("data-state"), "running");
+
+  testingApi.stop = realStop;
+  testingApi.pending({ result: { passed: true, summary: "All pass.", suites: [] } });
+  await run;
   await settle();
 });
 

@@ -1,5 +1,5 @@
 // Writing failing tests: state and actions for the "Write failing tests" step (components/WriteTestsStep.js).
-// It runs as part of the loop (modules/loop/) after the "Run test" step passed, or from its own icon once the tests are green.
+// It runs as part of the loop (modules/loop/) after the "Run test suite" step passed.
 // A test-writer agent writes tests for the task's spec, then a tester agent checks that they fail.
 // Their progress is shown in the Agent Chat, and the tests in the step.
 import { store as testing, onTaskOpened } from "../testing/renderer.js";
@@ -17,7 +17,7 @@ const fresh = () => ({
 
 export const store = createStore(fresh());
 
-// The step can start only after every configured suite passed in the "Run test" step.
+// The step can start only after every configured suite passed in the "Run test suite" step.
 export const canStart = () => testing.get().testState === "passed";
 
 const keyOf = (t) => `${t.file}\n${t.name}`.trim().toLowerCase();
@@ -46,7 +46,7 @@ async function write(task) {
   if (shell.get().busy || readOnly() || !canStart()) return;
   setBusy(true);
   store.set({ ...fresh(), state: "writing", phase: "writing", open: true, note: "The test writer is reading the specification…" });
-  say("note", "Test writer started. It writes tests for this task that should fail until the task is built. Click the stop icon to stop it.");
+  say("note", "Test writer started. It writes tests for this task that should fail until the task is built. Click the pause button next to the task title to stop it.");
   try {
     const data = await api.run(task);
     if (shell.get().active !== task) return;
@@ -74,7 +74,7 @@ async function write(task) {
     if (passed) problems.push(`${passed} new test${passed > 1 ? "s" : ""} already pass${passed > 1 ? "" : "es"}`);
     if (broken) problems.push(`${broken} new test${broken > 1 ? "s fail" : " fails"} for the wrong reason`);
     if (otherFailures.length) problems.push(`other tests fail too: ${otherFailures.join("; ")}`);
-    say("error", `Not ready: ${problems.join(", ")}. Click the icon to try again.`);
+    say("error", `Not ready: ${problems.join(", ")}. Click the play button next to the task title to try again.`);
   } catch (e) {
     say("error", "Error: " + e.message);
     store.set({ state: "failed" });
@@ -87,13 +87,6 @@ async function write(task) {
 export function stopWriting() {
   const { state } = store.get();
   if (state === "writing" || state === "verifying") api.stop();
-}
-
-// The step's icon: starts the test writer, or stops it while it works.
-export function toggleWriting() {
-  const { state } = store.get();
-  if (state === "writing" || state === "verifying") stopWriting();
-  else writeTests(shell.get().active);
 }
 
 // A completed task shows this step as done.

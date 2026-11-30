@@ -22,7 +22,7 @@ export function LoopButton() {
     done: "All steps are done",
     blocked: "Implementation failed",
   }[state];
-  // Something else (a single step started from its own icon) is working.
+  // Something else is working (busy), so the loop cannot start.
   const disabled = readOnly() || state === "pausing" || state === "done" || state === "blocked" || (state === "idle" && busy);
   return html`
     <button type="button" class="loop-button" data-state=${state} title=${label} aria-label=${label} disabled=${disabled} onClick=${toggleLoop}>

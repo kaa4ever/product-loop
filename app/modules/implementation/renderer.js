@@ -1,5 +1,5 @@
 // Implementation: state and actions for the "Implement" step (components/ImplementStep.js).
-// It runs as part of the loop (modules/loop/) after the "Write failing tests" step is done, or from its own icon.
+// It runs as part of the loop (modules/loop/) after the "Write failing tests" step is done.
 // An implementer agent writes the source code, then a tester agent runs all suites; while tests fail,
 // the implementer fixes them and the tests run again, up to 10 rounds.
 // The step lists one line per round ("Writing source code", "Running tests", "Fixing failing tests").
@@ -64,7 +64,7 @@ async function run(task) {
   if (shell.get().busy || readOnly() || !canStart() || state === "failed" || state === "done") return;
   setBusy(true);
   store.set({ ...fresh(), state: "working", open: true });
-  say("note", "Implementer started. It builds the task until all tests pass. Click the stop icon to stop it: the code it wrote is then rolled back.");
+  say("note", "Implementer started. It builds the task until all tests pass. Click the pause button next to the task title to stop it: the code it wrote is then rolled back.");
   try {
     const data = await api.run(task);
     if (shell.get().active !== task) return;
@@ -99,12 +99,6 @@ async function run(task) {
 // Stops the implementer or the tester, if one is working. The code written so far is rolled back.
 export function stopImplementing() {
   if (store.get().state === "working") api.stop();
-}
-
-// The step's icon: starts the implementer, or stops it while it works.
-export function toggleImplementing() {
-  if (store.get().state === "working") stopImplementing();
-  else implement(shell.get().active);
 }
 
 // A completed task shows this step as done.
