@@ -1,0 +1,136 @@
+// Integration tests for shared/agents.js against a fake `claude` CLI.
+const { test, beforeEach, after } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { installFakeClaude, flag } = require("./fake-claude");
+
+const fake = installFakeClaude();
+const project = require("../../shared/project");
+const { agent, agentNames } = require("../../shared/agents");
+
+const promptsDir = path.join(__dirname, "..", "..", "..", "prompts", "agents");
+const projectDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "product-loop-project-")));
+project.setProject(projectDir);
+
+after(() => {
+  fake.cleanup();
+  fs.rmSync(projectDir, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  fs.rmSync(path.join(projectDir, "CLAUDE.md"), { force: true });
+  fs.rmSync(path.join(projectDir, ".claude"), { recursive: true, force: true });
+});
+
+function readPrompt(name) {
+  return fs.readFileSync(path.join(promptsDir, `${name}.md`), "utf8").trim();
+}
+
+test("the app has the chat, writer, tester and test-builder agents", () => {
+  assert.deepEqual(agentNames, ["chat", "writer", "tester", "test-builder"]);
+  assert.throws(() => agent("nobody"), /No agent named nobody/);
+});
+
+test("an agent runs in the project folder with its system prompt and its tools", async () => {
+  fake.respondJson({ result: "hi", session_id: "chat-1" });
+  const answer = await agent("chat").ask("Hello");
+  assert.deepEqual(answer, { result: "hi", sessionId: "chat-1" });
+
+  const { args, cwd } = fake.lastCall();
+  assert.equal(cwd, projectDir);
+  assert.equal(flag(args, "-p"), "Hello");
+  assert.equal(flag(args, "--system-prompt"), `${readPrompt("chat")}\n\nThe project folder, your working directory, is ${projectDir}`);
+  assert.equal(flag(args, "--tools"), "Read,Glob,Grep");
+});
+
+test("each agent gets its own tools", async () => {
+  const expected = {
+    chat: "Read,Glob,Grep",
+    writer: "Read,Glob,Grep",
+    tester: "Bash,Read,Glob,Grep",
+    "test-builder": "Bash,Edit,Write,Read,Glob,Grep",
+  };
+  for (const [name, tools] of Object.entries(expected)) {
+    fake.respondJson({ result: "" });
+    await agent(name).ask("x");
+    assert.equal(flag(fake.lastCall().args, "--tools"), tools, name);
+  }
+});
+
+test("a call can narrow the agent's tools but not add to them", async () => {
+  fake.respondJson({ result: "" });
+  await agent("tester").ask("x", { tools: ["Read"] });
+  assert.equal(flag(fake.lastCall().args, "--tools"), "Read");
+
+  fake.respondJson({ result: "" });
+  await agent("tester").ask("x", { tools: [] });
+  assert.equal(flag(fake.lastCall().args, "--tools"), "");
+
+  await assert.rejects(agent("chat").ask("x", { tools: ["Read", "Bash", "Write"] }), {
+    message: "The chat agent may not use Bash, Write.",
+  });
+  assert.throws(() => agent("writer").start("x", { tools: ["Edit"] }), /The writer agent may not use Edit/);
+});
+
+test("a session started by one agent cannot be continued by another", async () => {
+  fake.respondJson({ result: "", session_id: "writer-session" });
+  await agent("writer").ask("x");
+
+  await assert.rejects(agent("chat").ask("x", { sessionId: "writer-session" }), {
+    message: "Session writer-session belongs to the writer agent, not chat.",
+  });
+
+  fake.respondJson({ result: "", session_id: "writer-session" });
+  await agent("writer").ask("again", { sessionId: "writer-session" });
+  assert.equal(flag(fake.lastCall().args, "--resume"), "writer-session");
+});
+
+test("sessions from start() are owned too, and unknown sessions are trusted", async () => {
+  fake.respondStream([{ type: "result", result: "", session_id: "tester-run" }]);
+  const answer = await agent("tester").start("x").done;
+  assert.equal(answer.sessionId, "tester-run");
+  assert.throws(() => agent("test-builder").start("x", { sessionId: "tester-run" }), /belongs to the tester agent/);
+
+  fake.respondJson({ result: "" });
+  await agent("chat").ask("x", { sessionId: "saved-earlier" });
+  assert.equal(flag(fake.lastCall().args, "--resume"), "saved-earlier");
+});
+
+test("agents with project instructions get the project's CLAUDE.md files", async () => {
+  fs.writeFileSync(path.join(projectDir, "CLAUDE.md"), "  Use tabs.\n");
+  fs.mkdirSync(path.join(projectDir, ".claude"));
+  fs.writeFileSync(path.join(projectDir, ".claude", "CLAUDE.md"), "Run npm ci first.");
+
+  fake.respondJson({ result: "" });
+  await agent("tester").ask("x");
+  const prompt = flag(fake.lastCall().args, "--system-prompt");
+  assert.ok(prompt.startsWith(readPrompt("tester")));
+  assert.ok(prompt.includes(`<project-instructions file="CLAUDE.md">\nUse tabs.\n</project-instructions>`));
+  assert.ok(prompt.includes(`<project-instructions file="${path.join(".claude", "CLAUDE.md")}">\nRun npm ci first.\n</project-instructions>`));
+  assert.ok(prompt.indexOf("Use tabs.") < prompt.indexOf("Run npm ci first."));
+
+  fake.respondJson({ result: "" });
+  await agent("test-builder").ask("x");
+  assert.ok(flag(fake.lastCall().args, "--system-prompt").includes("Use tabs."));
+});
+
+test("agents without project instructions do not get them", async () => {
+  fs.writeFileSync(path.join(projectDir, "CLAUDE.md"), "Use tabs.");
+  for (const name of ["chat", "writer"]) {
+    fake.respondJson({ result: "" });
+    await agent(name).ask("x");
+    assert.ok(!flag(fake.lastCall().args, "--system-prompt").includes("Use tabs."), name);
+  }
+});
+
+test("empty or missing CLAUDE.md files add nothing", async () => {
+  fs.writeFileSync(path.join(projectDir, "CLAUDE.md"), "   \n");
+  fake.respondJson({ result: "" });
+  await agent("tester").ask("x");
+  assert.equal(
+    flag(fake.lastCall().args, "--system-prompt"),
+    `${readPrompt("tester")}\n\nThe project folder, your working directory, is ${projectDir}`,
+  );
+});
