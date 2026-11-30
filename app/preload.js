@@ -3,10 +3,25 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("work", {
   project: () => ipcRenderer.invoke("project"),
   listTasks: () => ipcRenderer.invoke("list-tasks"),
-  openTask: (name) => ipcRenderer.invoke("open-task", name),
-  newTask: () => ipcRenderer.invoke("new-task"),
+  // A question typed in the chat while no task is open.
   ask: (message) => ipcRenderer.invoke("ask", message),
-  submitSpec: (markdown) => ipcRenderer.invoke("submit-spec", markdown),
-  saveImage: (bytes, type) => ipcRenderer.invoke("save-image", bytes, type),
-  pickImages: () => ipcRenderer.invoke("pick-images"),
+  writing: {
+    openTask: (name) => ipcRenderer.invoke("writing:open-task", name),
+    newTask: () => ipcRenderer.invoke("writing:new-task"),
+    ask: (message, markdown) => ipcRenderer.invoke("writing:ask", message, markdown),
+    submitSpec: (markdown) => ipcRenderer.invoke("writing:submit-spec", markdown),
+    mergeAnswers: (items) => ipcRenderer.invoke("writing:merge-answers", items),
+    saveImage: (bytes, type) => ipcRenderer.invoke("writing:save-image", bytes, type),
+    pickImages: () => ipcRenderer.invoke("writing:pick-images"),
+  },
+  testing: {
+    openTask: (name) => ipcRenderer.invoke("testing:open-task", name),
+    // The project's test suites, [{ name, command }]; found by an agent the first time.
+    suites: () => ipcRenderer.invoke("testing:suites"),
+    ask: (message) => ipcRenderer.invoke("testing:ask", message),
+    run: () => ipcRenderer.invoke("testing:run"),
+    stop: () => ipcRenderer.invoke("testing:stop"),
+    // Calls fn with each progress event of the running test agent.
+    onProgress: (fn) => ipcRenderer.on("testing:progress", (_event, progress) => fn(progress)),
+  },
 });

@@ -1,6 +1,6 @@
-# ksf
+# product-loop
 
-A desktop app for writing task specifications with Claude Code. Tasks are saved in the project under `.ksf/tasks/{drafts,ready,completed}/`.
+A desktop app for writing task specifications with Claude Code. Tasks are saved in the project under `.product-loop/tasks/{drafts,ready,completed}/`.
 
 ## Requirements
 
@@ -19,7 +19,7 @@ The first run installs the app's dependencies. The app opens in its own window a
 | Flag | What it does |
 |---|---|
 | `--project <path>` | The project to work on. Must be an absolute path. Defaults to the current folder. |
-| `--dev` | Development mode: the window reloads when `app/index.html` changes, and the app restarts when `app/main.js` or `app/preload.js` changes. Unsubmitted editor content is lost on reload. |
+| `--dev` | Development mode: the window reloads when `index.html`, a `.css` file or a `renderer.js` changes, and the app restarts when any other `.js` file in `app/` changes. Unsubmitted editor content is lost on reload. |
 
 Examples:
 
@@ -28,15 +28,27 @@ Examples:
 ./run --project /Users/me/www/my-app --dev
 ```
 
+## Code layout
+
+Each step of the product loop is a module in `app/modules/<name>/` with a `main.js` (main process), a `renderer.js` (window) and a stylesheet.
+
+| Path | What it holds |
+|---|---|
+| `app/main.js` | Starts the app and registers the modules |
+| `app/shared/` | Project and task folders (`project.js`), spec files (`spec.js`), the `claude` CLI (`claude.js`), the prompt for chat questions (`chat.js`, `prompts/0-chat-question.md`) |
+| `app/renderer.js`, `app/styles.css` | Window shell: task list, chat and its input, content-area views |
+| `app/modules/writing/` | Writing task specifications: Claude reviews a submitted spec (`prompts/1-2-specification-review.md`), asks its questions one at a time in the chat, then merges the answers into the spec (`prompts/1-3-specification-merge.md`) |
+| `app/modules/testing/` | Running tests: when the app starts, an agent finds the project's test suites (`prompts/2-0-find-tests.md`) and saves them in `.product-loop/test-suites.json`; a separate agent runs them (`prompts/2-1-run-tests.md`) |
+
 ## Install as a command (optional)
 
 ```sh
 ./init
 ```
 
-This links `run` to `~/.local/bin/ksf`, so you can run `ksf` from any project folder:
+This links `run` to `~/.local/bin/product-loop`, so you can run `product-loop` from any project folder:
 
 ```sh
 cd /Users/me/www/my-app
-ksf --dev
+product-loop --dev
 ```

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Opens the ksf app for a project. ./init installs it as the "ksf" command.
+# Opens the product-loop app for a project. ./init installs it as the "product-loop" command.
 # Usage: run [--project /absolute/path/to/project] [--dev]
 #   --project  defaults to the current folder
 #   --dev      reloads the app when its files change
@@ -80,4 +80,4 @@ fi
 # Start the app detached, so the terminal is free again straight away.
 nohup "$electron" "$app_dir" --project "$project" ${dev[@]+"${dev[@]}"} >/dev/null 2>&1 &
 disown
-echo "Opened ksf for $project${dev:+ (dev mode: reloads on file changes)}"
+echo "Opened product-loop for $project${dev:+ (dev mode: reloads on file changes)}"

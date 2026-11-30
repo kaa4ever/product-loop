@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the "ksf" command by linking it into ~/.local/bin (macOS only).
+# Installs the "product-loop" command by linking it into ~/.local/bin (macOS only).
 set -euo pipefail
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -10,7 +10,7 @@ fi
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source_file="$script_dir/run"
 bin_dir="$HOME/.local/bin"
-target="$bin_dir/ksf"
+target="$bin_dir/product-loop"
 
 if [[ ! -f "$source_file" ]]; then
   echo "Could not find $source_file" >&2
@@ -27,15 +27,18 @@ echo "Installing the app..."
 (cd "$script_dir/app" && npm install --silent)
 mkdir -p "$bin_dir"
 ln -sfn "$source_file" "$target"
-# Remove the old "task" link from before the rename.
+# Remove the old "task" and "ksf" links from before the renames.
 if [[ -L "$bin_dir/task" && "$(readlink "$bin_dir/task")" == "$script_dir/task" ]]; then
   rm "$bin_dir/task"
+fi
+if [[ -L "$bin_dir/ksf" && "$(readlink "$bin_dir/ksf")" == "$source_file" ]]; then
+  rm "$bin_dir/ksf"
 fi
 echo "Linked $target -> $source_file"
 
 case ":$PATH:" in
   *":$bin_dir:"*)
-    echo "Done. You can now run: ksf"
+    echo "Done. You can now run: product-loop"
     ;;
   *)
     rc_file="$HOME/.zshrc"
@@ -44,6 +47,6 @@ case ":$PATH:" in
       echo "$line" >> "$rc_file"
       echo "Added ~/.local/bin to PATH in $rc_file"
     fi
-    echo "Done. Open a new terminal (or run: source $rc_file), then run: ksf"
+    echo "Done. Open a new terminal (or run: source $rc_file), then run: product-loop"
     ;;
 esac
