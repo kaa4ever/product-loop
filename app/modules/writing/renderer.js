@@ -3,7 +3,7 @@
 import { createRef } from "preact";
 import {
   createStore, shell, askers, say, addMessage, removeMessage, clearMessages,
-  startThinking, setBusy, setInputMode, show, refreshTasks, prettyName,
+  startThinking, setBusy, setInputMode, show, refreshTasks, prettyName, park, clearStatus,
 } from "../../ui/shell.js";
 
 const api = window.work.writing;
@@ -22,6 +22,7 @@ export const store = createStore({
 export const editor = createRef();
 
 function showInEditor(title, markdown) {
+  park(); // a running task keeps running in the background
   endQA();
   store.set((s) => ({ title, doc: { markdown: markdown || "", version: s.doc.version + 1, focus: true } }));
   clearMessages();
@@ -36,6 +37,7 @@ export async function open(value) {
   showInEditor(prettyName(value.split("/")[1]), data.result);
   store.set({ current: data.task, accepted: data.task.startsWith("ready/") });
   shell.set({ active: data.task });
+  clearStatus(data.task);
   refreshTasks();
 }
 

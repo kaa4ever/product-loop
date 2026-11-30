@@ -8,32 +8,40 @@
 // To add a step: add it to `steps`, with run(task) resolving with the step's state afterwards.
 // When the last step passes, the task moves to the completed folder at once, and stays open there,
 // read-only (nothing runs from a completed task). A new last step must call completeTask when it passes.
-import { createStore, shell, say, refreshTasks, readOnly } from "../../ui/shell.js";
+// One loop runs at a time. While it runs, the user can open other tasks: the loop keeps going in the
+// background (see park() in ui/shell.js), and the task list shows its state at the right of the task:
+// running, failed (until the task is opened) or completed.
+// The step checks take `at`, which reads a store: the open task's state by default (view),
+// or the running task's state (ofRun).
+import { createStore, shell, runChat, refreshTasks, readOnly, dropParked, setStatus, clearStatus } from "../../ui/shell.js";
 import { store as testing, runTests, stopTests, onTaskOpened } from "../testing/renderer.js";
 import { store as writing, writeTests, stopWriting } from "../test-writing/renderer.js";
 import { store as implementation, implement, stopImplementing, onImplemented } from "../implementation/renderer.js";
 
+const view = (s) => s.get();
+const ofRun = (s) => s.run.get();
+
 export const steps = [
   {
     name: "Run test suite",
-    done: () => testing.get().testState === "passed",
-    started: () => testing.get().testState !== "idle",
+    done: (at = view) => at(testing).testState === "passed",
+    started: (at = view) => at(testing).testState !== "idle",
     run: () => runTests(),
     stop: stopTests,
   },
   {
     name: "Write failing tests",
-    done: () => writing.get().state === "done",
-    started: () => writing.get().state !== "idle",
+    done: (at = view) => at(writing).state === "done",
+    started: (at = view) => at(writing).state !== "idle",
     run: (task) => writeTests(task),
     stop: stopWriting,
   },
   {
     name: "Implement",
-    done: () => implementation.get().state === "done",
-    started: () => implementation.get().state !== "idle",
+    done: (at = view) => at(implementation).state === "done",
+    started: (at = view) => at(implementation).state !== "idle",
     // What the user can do after a failed implementation is not decided yet: until then the loop stops here.
-    failed: () => implementation.get().state === "failed",
+    failed: (at = view) => at(implementation).state === "failed",
     run: (task) => implement(task),
     stop: stopImplementing,
   },
@@ -42,32 +50,43 @@ export const steps = [
 export const store = createStore({
   running: false, // the loop is working through the steps
   pausing: false, // pause was clicked: the running step is being stopped
-});
+}, { run: true });
 
 let current = null; // the step that is running
 
-export const allDone = () => steps.every((s) => s.done());
+export const allDone = (at = view) => steps.every((s) => s.done(at));
 // The loop has been started before: some step has run.
-export const started = () => steps.some((s) => s.started());
+export const started = (at = view) => steps.some((s) => s.started(at));
 // A step has failed in a way the loop cannot continue from.
-export const blocked = () => steps.some((s) => s.failed?.());
+export const blocked = (at = view) => steps.some((s) => s.failed?.(at));
 
-// Runs the steps that are not done yet, in order, until one does not finish (it failed or was paused).
+// Runs the open task's steps that are not done yet, in order, until one does not finish (it failed
+// or was paused). Nothing starts while another task's loop runs.
 export async function startLoop() {
-  if (store.get().running || shell.get().busy || readOnly() || allDone() || blocked()) return;
+  if (store.get().running || shell.get().running || shell.get().busy || readOnly() || allDone() || blocked()) return;
   const task = shell.get().active;
-  store.set({ running: true, pausing: false });
+  dropParked(); // the state of an earlier run that is not open is let go
+  clearStatus(task);
+  shell.set({ running: task });
+  store.run.set({ running: true, pausing: false });
+  let failed = false;
   try {
     for (const step of steps) {
-      if (step.done()) continue;
-      if (store.get().pausing || shell.get().active !== task) break;
+      if (step.done(ofRun)) continue;
+      if (store.run.get().pausing) break;
       current = step;
-      await step.run(task);
-      if (!step.done()) break;
+      const state = await step.run(task);
+      if (!step.done(ofRun)) {
+        failed = state === "failed";
+        break;
+      }
     }
   } finally {
     current = null;
-    store.set({ running: false, pausing: false });
+    store.run.set({ running: false, pausing: false });
+    shell.set({ running: null });
+    // A task that failed while the user was elsewhere shows an X until it is opened.
+    if (failed && shell.get().active !== task) setStatus(task, "failed");
   }
 }
 
@@ -83,17 +102,20 @@ export function toggleLoop() {
   else startLoop();
 }
 
-// Moves the open ready task ("ready/name") to the completed folder once all its steps are done.
-// It stays open, with its steps as they are, under its new name.
+// Moves the running ready task ("ready/name") to the completed folder once all its steps are done,
+// and shows a completed icon on it in the task list. If it is open, it stays open, with its steps
+// as they are, under its new name.
 export async function completeTask(task) {
-  if (!String(task).startsWith("ready/") || shell.get().active !== task || !allDone()) return;
+  if (!String(task).startsWith("ready/") || !allDone(ofRun)) return;
   try {
     const data = await window.work.completeTask(task);
-    if (data?.error) return say("error", "Could not move the task to Completed: " + data.error);
+    if (data?.error) return runChat.say("error", "Could not move the task to Completed: " + data.error);
+    runChat.say("note", "All steps passed. The task was moved to Completed.");
     if (shell.get().active === task) shell.set({ active: data.task });
-    say("note", "All steps passed. The task was moved to Completed.");
+    dropParked(task); // a completed task opens read-only, with all its steps passed
+    setStatus(data.task, "completed");
   } catch (e) {
-    say("error", "Could not move the task to Completed: " + e.message);
+    runChat.say("error", "Could not move the task to Completed: " + e.message);
   }
   await refreshTasks();
 }

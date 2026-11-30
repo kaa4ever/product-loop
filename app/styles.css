@@ -43,6 +43,11 @@ body {
 .task-delete:hover { color: #e5534b; background: var(--hover); }
 .task-delete:disabled { visibility: hidden; }
 .task-delete svg { width: 14px; height: 14px; }
+.task-status { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--accent); }
+.task-status svg { width: 11px; height: 11px; }
+.task-status[data-state="running"] svg { animation: task-running 1.2s ease-in-out infinite; }
+.task-status[data-state="failed"] { color: #e5534b; }
+@keyframes task-running { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.8); } }
 .task-list li.empty { color: var(--muted); cursor: default; font-style: italic; }
 .task-list li.empty:hover { background: none; }
 .icon-btn {

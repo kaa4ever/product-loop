@@ -1,21 +1,33 @@
 // The tasks with one status ("drafts", "ready" or "completed"). open("status/name") is called on click,
 // remove("status/name") when the trash can at the right of a row is clicked. Without remove, there is no trash can.
+// The task whose loop runs shows an animated play icon at the right of its row; a task whose loop failed
+// while the user was elsewhere shows an X, and a task that was just completed a check, until it is opened.
+// The icon only shows the state: clicking it opens the task like the rest of the row.
 import { html, shell, prettyName } from "../shell.js";
 
+const statusIcons = {
+  running: html`<svg viewBox="0 0 12 12" fill="currentColor"><path d="M3.5 1.8v8.4L10 6z"/></svg>`,
+  failed: html`<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>`,
+  completed: html`<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.3l2.4 2.4 4.6-5"/></svg>`,
+};
+const statusTitles = { running: "Running", failed: "Failed", completed: "Completed" };
+
 export function TaskList({ status, names, open, remove }) {
-  const { active, busy } = shell.use();
+  const { active, busy, running, statuses } = shell.use();
   if (!names.length) return html`<ul class="task-list"><li class="empty">None</li></ul>`;
   return html`
     <ul class="task-list">
       ${names.map((name) => {
         const value = `${status}/${name}`;
+        const state = value === running ? "running" : statuses[value];
         return html`
           <li key=${value} class=${value === active ? "active" : ""} title=${name} onClick=${() => open(value)}>
             <span class="task-name">${prettyName(name)}</span>
-            ${remove && html`<button class="task-delete" type="button" title="Delete task" aria-label="Delete task" disabled=${busy}
+            ${remove && html`<button class="task-delete" type="button" title="Delete task" aria-label="Delete task" disabled=${busy || value === running}
               onClick=${(e) => { e.stopPropagation(); remove(value); }}>
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9.5h6.6L12 4M6.75 6.5v4.5M9.25 6.5v4.5"/></svg>
             </button>`}
+            ${state && html`<span class="task-status" data-state=${state} title=${statusTitles[state]} aria-label=${statusTitles[state]}>${statusIcons[state]}</span>`}
           </li>
         `;
       })}

@@ -2,7 +2,7 @@
 // The loop's play button (modules/loop/) starts the "Run test suite" step: a separate test agent that runs the suites configured
 // in Project setup; its progress is shown in the Agent Chat and on each suite in the step.
 import { onSaved } from "../setup/renderer.js";
-import { createStore, shell, askers, say, addMessage, clearMessages, setBusy, show, refreshTasks, prettyName, isCompleted, readOnly } from "../../ui/shell.js";
+import { createStore, shell, askers, say, runChat, clearMessages, show, refreshTasks, prettyName, isCompleted, park, unpark, clearStatus } from "../../ui/shell.js";
 
 const api = window.work.testing;
 
@@ -15,7 +15,10 @@ export const store = createStore({
   ran: false, // whether the tests were run (or stopped) since the task was opened: shows the "Running tests" item
   suites: [], // [{ key, name, state }], state: pending, running, passed or failed
   suiteNote: null, // a muted line shown instead of the suites, e.g. while they are being found
-});
+}, { run: true });
+
+// The running task's state (see createStore in ui/shell.js): the run and its progress write here.
+const run = store.run;
 
 // The next steps of the loop reset themselves when a task is opened (fn gets "status/name").
 const openedListeners = new Set();
@@ -34,7 +37,7 @@ export const onKey = (fn) => (e) => {
 // Suites are matched by name, ignoring case and surrounding spaces.
 function setSuite(name, state) {
   const key = name.trim().toLowerCase();
-  store.set(({ suites }) => {
+  run.set(({ suites }) => {
     const found = suites.some((s) => s.key === key);
     return {
       suiteNote: null,
@@ -45,7 +48,7 @@ function setSuite(name, state) {
 
 // Sets the state of every suite that is in `from` (all of them when `from` is omitted).
 function setAllSuites(state, from) {
-  store.set(({ suites }) => ({ suites: suites.map((s) => (!from || s.state === from ? { ...s, state } : s)) }));
+  run.set(({ suites }) => ({ suites: suites.map((s) => (!from || s.state === from ? { ...s, state } : s)) }));
 }
 
 // Lists the project's configured suites, all waiting to run.
@@ -61,59 +64,56 @@ async function loadSuites(task) {
 
 // Shows the test agent's progress in the step and in the Agent Chat.
 api.onProgress((p) => {
-  if (store.get().testState !== "running") return;
+  if (run.get().testState !== "running") return;
   if (p.kind === "suites") return p.names.forEach((name) => setSuite(name));
   if (p.kind === "suite") return setSuite(p.name, p.state);
-  if (p.kind === "text") return say("assistant", p.text);
-  if (p.kind === "tool") return addMessage("tool", { name: p.name, detail: p.detail });
-  if (p.kind === "output" && p.text.trim()) addMessage("output", { text: p.text, isError: p.isError });
+  if (p.kind === "text") return runChat.say("assistant", p.text);
+  if (p.kind === "tool") return runChat.addMessage("tool", { name: p.name, detail: p.detail });
+  if (p.kind === "output" && p.text.trim()) runChat.addMessage("output", { text: p.text, isError: p.isError });
 });
 
-// Runs the configured suites. Resolves with the step's state afterwards: passed, failed,
-// or idle when it was stopped (or did not start because something else is running).
+// Runs the configured suites for the running task (the loop checks that it can run).
+// Resolves with the step's state afterwards: passed, failed, or idle when it was stopped.
 export async function runTests() {
-  await run();
-  return store.get().testState;
+  await runSuites();
+  return run.get().testState;
 }
 
-async function run() {
-  if (shell.get().busy || readOnly()) return;
-  setBusy(true);
+async function runSuites() {
+  if (run.get().testState === "running") return;
   // Every suite is waiting again. The suites open while the tests run.
-  store.set({ testState: "running", ran: true, suiteNote: null, testsOpen: true });
+  run.set({ testState: "running", ran: true, suiteNote: null, testsOpen: true });
   setAllSuites("pending");
-  clearMessages();
-  say("note", "Test agent started. It runs the configured test suites. Click the pause button next to the task title to stop it.");
+  runChat.clear();
+  runChat.say("note", "Test agent started. It runs the configured test suites. Click the pause button next to the task title to stop it.");
   try {
     const data = await api.run();
     // A suite that was running when the agent stopped did not finish.
     setAllSuites("pending", "running");
     if (data.stopped) {
-      say("note", "Test agent stopped.");
-      return store.set({ testState: "idle" });
+      runChat.say("note", "Test agent stopped.");
+      return run.set({ testState: "idle" });
     }
     if (data.error) {
-      say("error", "Error: " + data.error);
-      return store.set({ testState: "failed" });
+      runChat.say("error", "Error: " + data.error);
+      return run.set({ testState: "failed" });
     }
     // The final answer has the last word on each suite.
     for (const s of data.result.suites || []) setSuite(s.name, s.passed ? "passed" : "failed");
-    say("assistant", data.result.summary);
+    runChat.say("assistant", data.result.summary);
     // Passed tests close the suites again; failed ones stay open to show what failed.
     const passed = data.result.passed;
-    store.set({ testState: passed ? "passed" : "failed", ...(passed && { testsOpen: false }) });
+    run.set({ testState: passed ? "passed" : "failed", ...(passed && { testsOpen: false }) });
   } catch (e) {
     setAllSuites("pending", "running");
-    say("error", "Error: " + e.message);
-    store.set({ testState: "failed" });
-  } finally {
-    setBusy(false);
+    runChat.say("error", "Error: " + e.message);
+    run.set({ testState: "failed" });
   }
 }
 
 // Stops the test agent, if it is running.
 export function stopTests() {
-  if (store.get().testState === "running") api.stop();
+  if (run.get().testState === "running") api.stop();
 }
 
 // --- Opening a ready or completed task -----------------------------------------
@@ -122,8 +122,15 @@ export function stopTests() {
 export async function open(value) {
   const { busy, view, active } = shell.get();
   if (busy || (view === "tests" && value === active)) return;
+  // The running task (or one whose loop ended while the user was elsewhere) opens as it is.
+  if (unpark(value)) {
+    show("tests");
+    return refreshTasks();
+  }
   const data = await api.openTask(value);
   if (data.error) return say("error", "Error: " + data.error);
+  park(); // the running task, if it is open, keeps running in the background
+  clearStatus(value);
   const completed = isCompleted(value);
   store.set({ title: prettyName(value.split("/")[1]), spec: data.result, specOpen: false, testsOpen: false, testState: completed ? "passed" : "idle", ran: false, suites: [], suiteNote: null });
   shell.set({ active: value });

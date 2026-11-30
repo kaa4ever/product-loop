@@ -10,7 +10,7 @@ import { TaskList } from "./TaskList.js";
 // Deletes a task after the main process has asked the user to confirm. If it was open,
 // the content area goes back to empty.
 async function removeTask(value) {
-  if (shell.get().busy) return;
+  if (shell.get().busy || shell.get().running === value) return;
   const data = await window.work.deleteTask(value);
   if (data.error) return say("error", "Error: " + data.error);
   if (data.cancelled) return;

@@ -34,10 +34,14 @@ if (doc?.querySelector && doc.querySelector("#__no-such-element__") === undefine
 // A store holds plain state. set() merges a patch (or the result of fn(state)) and
 // re-renders every component that called use(). Stores live outside components, so
 // async code (Claude answers, agent progress) can update them at any time.
-export function createStore(initial) {
+//
+// A store made with { run: true } holds the state of the task whose loop runs, when it is open.
+// Its `run` view (store.run.get / store.run.set) always reaches the running task's state: the open
+// state while the running task is open, the parked state while the user is elsewhere (see park()).
+export function createStore(initial, { run = false } = {}) {
   let state = initial;
   const listeners = new Set();
-  return {
+  const store = {
     get: () => state,
     set(patch) {
       state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
@@ -57,12 +61,26 @@ export function createStore(initial) {
       return state;
     },
   };
+  if (run) {
+    runStores.add(store);
+    store.run = {
+      get: () => (parked ? parked.states.get(store) : state),
+      set(patch) {
+        if (!parked) return store.set(patch);
+        const old = parked.states.get(store);
+        parked.states.set(store, { ...old, ...(typeof patch === "function" ? patch(old) : patch) });
+      },
+    };
+  }
+  return store;
 }
 
 // --- Shell state --------------------------------------------------------------------
 export const shell = createStore({
   project: "product-loop", // project folder name, shown in the title bar
-  busy: false, // Claude or an agent is working; blocks switching tasks and the chat input
+  busy: false, // Claude is working on what is open; blocks switching tasks and the chat input
+  running: null, // the ready task ("ready/name") whose loop runs, in the background or open; only one at a time
+  statuses: {}, // "status/name" -> "failed" or "completed": the icon at the right of a task in the list, until it is opened
   active: null, // task highlighted in the list ("status/name")
   view: "empty", // what fills the content area: "empty", "editor" or "tests"
   tasks: { drafts: [], ready: [], completed: [] },
@@ -104,6 +122,54 @@ export async function refreshTasks() {
   shell.set({ tasks: await window.work.listTasks() });
 }
 
+// --- The running task ----------------------------------------------------------------
+// While a task's loop runs, the user can open other tasks. The running task's state (the run stores)
+// and its chat are then parked here, and its progress keeps going into them. Opening the task again
+// brings them back. The parked state stays after the loop ends, until the task is opened again,
+// another loop starts or the task moves to Completed.
+const runStores = new Set();
+let parked = null; // { task, states: Map(store -> state), messages }
+
+export const runningElsewhere = () => {
+  const { running, active } = shell.get();
+  return Boolean(running) && running !== active;
+};
+
+// Called before another task (or a new one) is opened: parks the running task if it is open.
+export function park() {
+  const { running, active, messages } = shell.get();
+  if (parked || !running || running !== active) return;
+  parked = { task: running, states: new Map([...runStores].map((s) => [s, s.get()])), messages };
+}
+
+// Opens the parked task again ("status/name"), as it is now. False if that task is not parked.
+export function unpark(task) {
+  if (!parked || parked.task !== task) return false;
+  const { states, messages } = parked;
+  parked = null;
+  for (const [store, state] of states) store.set(state);
+  shell.set({ active: task, messages, inputMode: null });
+  clearStatus(task);
+  return true;
+}
+
+// Forgets the parked task, e.g. when another loop starts or the parked task was completed.
+export function dropParked(task) {
+  if (!task || parked?.task === task) parked = null;
+}
+
+export function setStatus(task, status) {
+  shell.set((s) => ({ statuses: { ...s.statuses, [task]: status } }));
+}
+
+export function clearStatus(task) {
+  if (!(task in shell.get().statuses)) return;
+  shell.set((s) => {
+    const { [task]: _, ...rest } = s.statuses;
+    return { statuses: rest };
+  });
+}
+
 // --- Chat messages --------------------------------------------------------------------
 // A message is { id, kind, ...fields }. Kinds:
 //   assistant { text, meta? }   Markdown; meta is a small line above it
@@ -120,6 +186,21 @@ export function addMessage(kind, fields = {}) {
 
 // Shorthand for the common kinds that only have text.
 export const say = (kind, text) => addMessage(kind, { text });
+
+// The running task's chat: the open chat while it is open, its parked chat while the user is elsewhere.
+export const runChat = {
+  addMessage(kind, fields = {}) {
+    if (!parked) return addMessage(kind, fields);
+    const id = nextId++;
+    parked.messages = [...parked.messages, { id, kind, ...fields }];
+    return id;
+  },
+  say: (kind, text) => runChat.addMessage(kind, { text }),
+  clear() {
+    if (parked) parked.messages = [];
+    else clearMessages();
+  },
+};
 
 export function removeMessage(id) {
   shell.set((s) => ({ messages: s.messages.filter((m) => m.id !== id) }));

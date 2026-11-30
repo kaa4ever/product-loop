@@ -23,4 +23,5 @@
 .loop-button[data-state="running"]:hover { background: rgba(124, 196, 164, 0.3); }
 .loop-button[data-state="pausing"] { opacity: 1; }
 .loop-button[data-state="pausing"] .icon-pausing { animation: spin 0.9s linear infinite; }
+.loop-note { color: var(--muted); font-size: 13px; }
 .loop-button[data-state="done"] { background: rgba(124, 196, 164, 0.14); color: var(--accent); opacity: 1; }

@@ -3,7 +3,7 @@
 // A test-writer agent writes tests for the task's spec, then a tester agent checks that they fail.
 // Their progress is shown in the Agent Chat, and the tests in the step.
 import { store as testing, onTaskOpened } from "../testing/renderer.js";
-import { createStore, shell, say, addMessage, setBusy, isCompleted, readOnly } from "../../ui/shell.js";
+import { createStore, runChat, isCompleted } from "../../ui/shell.js";
 
 const api = window.work.testWriting;
 
@@ -15,58 +15,61 @@ const fresh = () => ({
   note: null, // a muted line shown instead of the tests
 });
 
-export const store = createStore(fresh());
+export const store = createStore(fresh(), { run: true });
+
+// The running task's state (see createStore in ui/shell.js): the run and its progress write here.
+const run = store.run;
 
 // The step can start only after every configured suite passed in the "Run test suite" step.
-export const canStart = () => testing.get().testState === "passed";
+// `at` reads a store: the open task's state by default, or the running task's with (s) => s.run.get().
+export const canStart = (at = (s) => s.get()) => at(testing).testState === "passed";
 
 const keyOf = (t) => `${t.file}\n${t.name}`.trim().toLowerCase();
 
 api.onProgress((p) => {
-  const { state } = store.get();
+  const { state } = run.get();
   if (state !== "writing" && state !== "verifying") return;
   if (p.kind === "phase" && p.phase === "verifying") {
-    store.set(({ tests }) => ({ state: "verifying", phase: "verifying", tests: tests.map((t) => ({ ...t, state: "running" })) }));
-    return say("note", "Tests written. A test agent now runs the suites to check that the new tests fail.");
+    run.set(({ tests }) => ({ state: "verifying", phase: "verifying", tests: tests.map((t) => ({ ...t, state: "running" })) }));
+    return runChat.say("note", "Tests written. A test agent now runs the suites to check that the new tests fail.");
   }
-  if (p.kind === "tests") return store.set({ note: null, tests: p.tests.map((t) => ({ ...t, key: keyOf(t), state: "written" })) });
-  if (p.kind === "text") return say("assistant", p.text);
-  if (p.kind === "tool") return addMessage("tool", { name: p.name, detail: p.detail });
-  if (p.kind === "output" && p.text.trim()) addMessage("output", { text: p.text, isError: p.isError });
+  if (p.kind === "tests") return run.set({ note: null, tests: p.tests.map((t) => ({ ...t, key: keyOf(t), state: "written" })) });
+  if (p.kind === "text") return runChat.say("assistant", p.text);
+  if (p.kind === "tool") return runChat.addMessage("tool", { name: p.name, detail: p.detail });
+  if (p.kind === "output" && p.text.trim()) runChat.addMessage("output", { text: p.text, isError: p.isError });
 });
 
 // Writes failing tests and checks them. Resolves with the step's state afterwards: done, failed,
 // or idle when it was stopped (or did not start).
 export async function writeTests(task) {
   await write(task);
-  return store.get().state;
+  return run.get().state;
 }
 
 async function write(task) {
-  if (shell.get().busy || readOnly() || !canStart()) return;
-  setBusy(true);
-  store.set({ ...fresh(), state: "writing", phase: "writing", open: true, note: "The test writer is reading the specification…" });
-  say("note", "Test writer started. It writes tests for this task that should fail until the task is built. Click the pause button next to the task title to stop it.");
+  const { state } = run.get();
+  if (state === "writing" || state === "verifying" || !canStart((s) => s.run.get())) return;
+  run.set({ ...fresh(), state: "writing", phase: "writing", open: true, note: "The test writer is reading the specification…" });
+  runChat.say("note", "Test writer started. It writes tests for this task that should fail until the task is built. Click the pause button next to the task title to stop it.");
   try {
     const data = await api.run(task);
-    if (shell.get().active !== task) return;
     if (data.stopped) {
-      say("note", "Stopped. Tests that were already written stay in the project.");
-      return store.set(({ tests }) => ({ state: "idle", tests: tests.map((t) => ({ ...t, state: "written" })) }));
+      runChat.say("note", "Stopped. Tests that were already written stay in the project.");
+      return run.set(({ tests }) => ({ state: "idle", tests: tests.map((t) => ({ ...t, state: "written" })) }));
     }
     if (data.error) {
-      say("error", "Error: " + data.error);
-      return store.set({ state: "failed", note: null });
+      runChat.say("error", "Error: " + data.error);
+      return run.set({ state: "failed", note: null });
     }
     const { ok, summary, tests, otherFailures } = data.result;
-    store.set({
+    run.set({
       state: ok ? "done" : "failed",
       ...(ok && { open: false }), // a step that succeeded closes; a failed one stays open
       tests: tests.map((t) => ({ ...t, key: keyOf(t) })),
       note: tests.length ? null : "No tests were written.",
     });
-    say("assistant", summary);
-    if (ok) return say("note", "Every new and updated test fails because the task is not built yet. Ready for the next step.");
+    runChat.say("assistant", summary);
+    if (ok) return runChat.say("note", "Every new and updated test fails because the task is not built yet. Ready for the next step.");
     const problems = [];
     const passed = tests.filter((t) => t.state === "passed").length;
     const broken = tests.filter((t) => t.state === "broken").length;
@@ -74,18 +77,16 @@ async function write(task) {
     if (passed) problems.push(`${passed} new test${passed > 1 ? "s" : ""} already pass${passed > 1 ? "" : "es"}`);
     if (broken) problems.push(`${broken} new test${broken > 1 ? "s fail" : " fails"} for the wrong reason`);
     if (otherFailures.length) problems.push(`other tests fail too: ${otherFailures.join("; ")}`);
-    say("error", `Not ready: ${problems.join(", ")}. Click the play button next to the task title to try again.`);
+    runChat.say("error", `Not ready: ${problems.join(", ")}. Click the play button next to the task title to try again.`);
   } catch (e) {
-    say("error", "Error: " + e.message);
-    store.set({ state: "failed" });
-  } finally {
-    setBusy(false);
+    runChat.say("error", "Error: " + e.message);
+    run.set({ state: "failed" });
   }
 }
 
 // Stops the test writer or the tester checking its tests, if one is working.
 export function stopWriting() {
-  const { state } = store.get();
+  const { state } = run.get();
   if (state === "writing" || state === "verifying") api.stop();
 }
 
