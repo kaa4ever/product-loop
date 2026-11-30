@@ -2,7 +2,7 @@
 
 A desktop app for writing task specifications with Claude Code. Tasks are saved in the project under `.product-loop/tasks/{drafts,ready,completed}/`, and the project's configuration in `.product-loop/config.json`.
 
-The first time a project is opened, the **Project setup** wizard guides you through configuring it. Its only page so far is **Test configuration**: the app scans the project for its test suites and lists each one's name and command, so you can remove, edit or add suites before saving. Open the wizard again with the **Project setup** button at the bottom of the task list.
+The first time a project is opened, the **Project setup** wizard guides you through configuring it. Its only page so far is **Test configuration**: the app scans the project for its test suites and lists each one's name and command, so you can remove, edit or add suites before saving. Product Loop only works with automated tests, so the wizard cannot be saved without at least one suite. When none are found, **Create test suite** lets an agent analyze the code, suggest suites, and, once you accept them, create them directly in the project (it does not commit). Open the wizard again with the **Project setup** button at the bottom of the task list.
 
 ## Requirements
 
@@ -46,7 +46,7 @@ The window is built with [Preact](https://preactjs.com) components written with 
 | `app/styles.css` | Window shell styles: layout, task list, chat, buttons, Markdown |
 | `app/ui/shell.js` | What the shell shares with the modules: the `html` tag, `createStore`, and the shell's state and actions (busy flag, chat messages, current view, task list) |
 | `app/modules/writing/` | Writing task specifications: the `writer` agent reviews a submitted spec (`prompts/1-2-specification-review.md`), asks its questions one at a time in the chat, then merges the answers into the spec (`prompts/1-3-specification-merge.md`) |
-| `app/modules/setup/` | The project setup wizard, opened by itself when `.product-loop/config.json` does not exist yet. Page "Test configuration": the `tester` agent scans for the project's test suites (`prompts/2-0-find-tests.md`); the user edits the list and saves it in `config.json` |
+| `app/modules/setup/` | The project setup wizard, opened by itself when `.product-loop/config.json` does not exist yet. Page "Test configuration": the `tester` agent scans for the project's test suites (`prompts/2-0-find-tests.md`); the user edits the list and saves it in `config.json`. Without suites, "Create test suite": the `test-builder` agent suggests suites (`prompts/2-0-1-suggest-test-suites.md`) and creates the accepted ones in the project (`prompts/2-0-2-create-test-suites.md`) |
 | `app/modules/testing/` | Running tests: a `tester` run runs exactly the suites configured in the wizard (`prompts/2-1-run-tests.md`); it does not look for others |
 
 ## Agents
@@ -58,6 +58,7 @@ Every call to Claude goes through an agent from `app/shared/agents.js`. An agent
 | `chat` | Answers chat questions when no task is open | Read, Glob, Grep | No |
 | `writer` | Reviews task specifications and merges the user's answers into them | Read, Glob, Grep | No |
 | `tester` | Finds the project's test suites (setup) and runs the configured ones | Bash, Read, Glob, Grep | Yes |
+| `test-builder` | Suggests test suites for a project without tests and creates the accepted ones in the project code. The only agent that changes project files | Bash, Edit, Write, Read, Glob, Grep | Yes |
 
 Each call runs its own `claude` process. It does not load CLAUDE.md files, auto memory, settings, skills, plugins, hooks or MCP servers. So an agent knows only its system prompt, the prompt the module sends, the files it reads, and its earlier conversation when the module passes back a `sessionId`. A session belongs to the agent that started it: another agent cannot continue it. A call can narrow an agent's tools (`tools: [...]`) but not add to them.
 

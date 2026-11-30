@@ -1,15 +1,17 @@
 // The project setup wizard, as a dialog over the app: which page is open, that page,
 // and Back / Next / Save. Escape and a click on the backdrop close it, once the project
-// has a saved configuration (the first time it must be saved).
+// has a saved configuration (the first time it must be saved). The Test configuration page
+// can switch to "Create test suite" (CreateSuitePage), which cannot be saved itself.
 import { useEffect, useRef } from "preact/hooks";
 import { html } from "../../../ui/shell.js";
 import { store, pages, back, next, cancel, save, suitesProblem } from "../renderer.js";
 import { TestConfigPage } from "./TestConfigPage.js";
+import { CreateSuitePage } from "./CreateSuitePage.js";
 
 const pageComponents = { tests: TestConfigPage };
 
 export function SetupModal() {
-  const { open, page, configured, suites, scanning, saving, saveError } = store.use();
+  const { open, page, configured, suites, scanning, saving, saveError, view } = store.use();
   const dialog = useRef(null);
 
   useEffect(() => {
@@ -21,7 +23,8 @@ export function SetupModal() {
   }, [open, configured]);
 
   if (!open) return null;
-  const Page = pageComponents[pages[page].key];
+  const creating = view === "create";
+  const Page = creating ? CreateSuitePage : pageComponents[pages[page].key];
   const last = page === pages.length - 1;
   const problem = suitesProblem(suites);
   return html`
@@ -44,11 +47,11 @@ export function SetupModal() {
         </ol>
         <div class="wizard-body"><${Page} /></div>
         <div class="wizard-foot">
-          <span class="wizard-hint">${saveError ? "Could not save: " + saveError : !scanning && problem}</span>
+          <span class="wizard-hint">${saveError ? "Could not save: " + saveError : !scanning && !creating && problem}</span>
           ${configured && html`<button class="secondary" type="button" onClick=${cancel}>Cancel</button>`}
-          ${page > 0 && html`<button class="secondary" type="button" onClick=${back}>Back</button>`}
+          ${page > 0 && !creating && html`<button class="secondary" type="button" onClick=${back}>Back</button>`}
           ${last
-            ? html`<button class="primary" type="button" disabled=${scanning || saving || !!problem} onClick=${save}>Save</button>`
+            ? html`<button class="primary" type="button" disabled=${scanning || saving || creating || !!problem} onClick=${save}>Save</button>`
             : html`<button class="primary" type="button" onClick=${next}>Next</button>`}
         </div>
       </div>

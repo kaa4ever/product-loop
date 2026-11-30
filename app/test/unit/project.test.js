@@ -1,0 +1,132 @@
+// Unit tests for shared/project.js, run against a temporary project folder.
+const { test, beforeEach, afterEach } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const project = require("../../shared/project");
+
+let dir;
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "product-loop-unit-"));
+  project.setProject(dir);
+});
+
+afterEach(() => {
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function makeTask(task) {
+  fs.mkdirSync(path.join(dir, ".product-loop", "tasks", task), { recursive: true });
+}
+
+test("paths are built from the project folder", () => {
+  assert.equal(project.projectDir(), dir);
+  assert.equal(project.dataDir(), path.join(dir, ".product-loop"));
+  assert.equal(project.tasksDir(), path.join(dir, ".product-loop", "tasks"));
+  assert.equal(project.taskPath("drafts/1-a"), path.join(dir, ".product-loop", "tasks", "drafts", "1-a"));
+});
+
+test("ensureTaskFolders creates one folder per status", () => {
+  project.ensureTaskFolders();
+  for (const status of ["drafts", "ready", "completed"]) {
+    assert.ok(fs.statSync(path.join(dir, ".product-loop", "tasks", status)).isDirectory());
+  }
+  project.ensureTaskFolders(); // a second call does not fail
+});
+
+test("listTasks is empty for each status when there are no task folders", () => {
+  assert.deepEqual(project.listTasks(), { drafts: [], ready: [], completed: [] });
+});
+
+test("listTasks sorts by task number, then by name, and skips files", () => {
+  makeTask("drafts/10-ten");
+  makeTask("drafts/2-two");
+  makeTask("drafts/1-b");
+  makeTask("drafts/1-a");
+  makeTask("ready/3-three");
+  fs.writeFileSync(path.join(dir, ".product-loop", "tasks", "drafts", "99-file.md"), "");
+
+  assert.deepEqual(project.listTasks(), {
+    drafts: ["1-a", "1-b", "2-two", "10-ten"],
+    ready: ["3-three"],
+    completed: [],
+  });
+});
+
+test("taskFolders returns only folders", () => {
+  makeTask("completed/4-done");
+  fs.writeFileSync(path.join(dir, ".product-loop", "tasks", "completed", "note.txt"), "");
+  assert.deepEqual(project.taskFolders("completed"), ["4-done"]);
+  assert.deepEqual(project.taskFolders("ready"), []);
+});
+
+test("taskExists needs a known status and an existing folder", () => {
+  makeTask("drafts/1-a");
+  makeTask("other/1-a");
+  assert.equal(project.taskExists("drafts/1-a"), true);
+  assert.equal(project.taskExists("drafts/2-missing"), false);
+  assert.equal(project.taskExists("other/1-a"), false);
+});
+
+test("readConfig is null without a config file", () => {
+  assert.equal(project.readConfig(), null);
+});
+
+test("readConfig is null for invalid JSON or a non-object", () => {
+  fs.mkdirSync(path.join(dir, ".product-loop"), { recursive: true });
+  const file = path.join(dir, ".product-loop", "config.json");
+  fs.writeFileSync(file, "{ not json");
+  assert.equal(project.readConfig(), null);
+  fs.writeFileSync(file, "null");
+  assert.equal(project.readConfig(), null);
+  fs.writeFileSync(file, "42");
+  assert.equal(project.readConfig(), null);
+});
+
+test("readConfig keeps other keys and cleans the suites", () => {
+  fs.mkdirSync(path.join(dir, ".product-loop"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, ".product-loop", "config.json"),
+    JSON.stringify({ other: 1, testSuites: [{ name: " Unit ", command: " npm test " }, { name: "", command: "x" }] }),
+  );
+  assert.deepEqual(project.readConfig(), { other: 1, testSuites: [{ name: "Unit", command: "npm test" }] });
+});
+
+test("readConfig gives an empty suite list when testSuites is missing", () => {
+  fs.mkdirSync(path.join(dir, ".product-loop"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".product-loop", "config.json"), "{}");
+  assert.deepEqual(project.readConfig(), { testSuites: [] });
+});
+
+test("cleanSuites trims and drops suites without a name or a command", () => {
+  assert.deepEqual(
+    project.cleanSuites([
+      { name: "  Unit ", command: " npm test  " },
+      { name: "   ", command: "npm test" },
+      { name: "E2E", command: "" },
+      { name: "Extra", command: "x", other: true },
+      null,
+      "text",
+      { name: 5, command: 6 },
+    ]),
+    [
+      { name: "Unit", command: "npm test" },
+      { name: "Extra", command: "x" },
+      { name: "5", command: "6" },
+    ],
+  );
+  assert.deepEqual(project.cleanSuites(undefined), []);
+  assert.deepEqual(project.cleanSuites({ name: "a", command: "b" }), []);
+});
+
+test("saveConfig creates the folder, writes clean JSON and returns it", () => {
+  const saved = project.saveConfig({ other: "kept", testSuites: [{ name: " Unit ", command: "npm test" }, { name: "x" }] });
+  const expected = { other: "kept", testSuites: [{ name: "Unit", command: "npm test" }] };
+  assert.deepEqual(saved, expected);
+
+  const text = fs.readFileSync(path.join(dir, ".product-loop", "config.json"), "utf8");
+  assert.equal(text, JSON.stringify(expected, null, 2) + "\n");
+  assert.deepEqual(project.readConfig(), expected);
+});

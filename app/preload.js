@@ -30,5 +30,13 @@ contextBridge.exposeInMainWorld("work", {
     // Scans the project for test suites, [{ name, command }], without running them.
     scanTests: () => ipcRenderer.invoke("setup:scan-tests"),
     save: (config) => ipcRenderer.invoke("setup:save", config),
+    // The test-builder agent, for a project without tests. suggestSuites() reads the project and
+    // resolves with { summary, suites: [{ name, framework, command, covers }] }; createSuites(suites)
+    // creates the accepted ones in the project code and resolves with { summary, suites: [{ name, command, passed }] }.
+    suggestSuites: () => ipcRenderer.invoke("setup:suggest-suites"),
+    createSuites: (suites) => ipcRenderer.invoke("setup:create-suites", suites),
+    stopBuilder: () => ipcRenderer.invoke("setup:stop-builder"),
+    // Calls fn with each progress event of the test-builder agent.
+    onBuilderProgress: (fn) => ipcRenderer.on("setup:builder-progress", (_event, progress) => fn(progress)),
   },
 });

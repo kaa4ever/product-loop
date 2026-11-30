@@ -19,7 +19,21 @@ export const store = createStore({
   scanError: "",
   saving: false,
   saveError: "",
+  view: "suites", // "suites" (the Test configuration page) or "create" (Create test suite)
+  ...freshCreate(),
 });
+
+// State of the "Create test suite" page.
+function freshCreate() {
+  return {
+    createStep: "intro", // intro, suggesting, proposals, creating, done, failed
+    createSummary: "", // the agent's summary of its suggestions, then its report
+    proposals: [], // [{ id, name, framework, command, covers, selected }]
+    created: [], // [{ name, command, passed }]
+    createLog: [], // [{ id, kind: "text" | "tool", text }], what the agent is doing
+    createError: "",
+  };
+}
 
 // --- Test suites ---------------------------------------------------------------
 let scanToken = 0; // ignores a scan answer when the wizard was closed or rescanned meanwhile
@@ -48,10 +62,86 @@ export function updateSuite(id, field, value) {
 
 // Why the suites cannot be saved yet, or "". The test run tells suites apart by name.
 export function suitesProblem(suites) {
+  if (!suites.length) return "Product Loop needs at least one test suite.";
   if (suites.some((s) => !s.name.trim() || !s.command.trim())) return "Every suite needs a name and a command.";
   const names = suites.map((s) => s.name.trim().toLowerCase());
   if (new Set(names).size !== names.length) return "Two suites have the same name.";
   return "";
+}
+
+// --- Create test suite ---------------------------------------------------------
+// For a project without tests: the "test-builder" agent suggests suites, and creates the
+// ones the user accepts directly in the project code.
+const maxLog = 200;
+let logId = 1;
+let builderToken = 0; // ignores an answer when the user left the page meanwhile
+
+api.onBuilderProgress((p) => {
+  const { createStep } = store.get();
+  if (createStep !== "suggesting" && createStep !== "creating") return;
+  const text = p.kind === "text" ? p.text.trim() : p.kind === "tool" ? `${p.name} ${p.detail}`.trim() : "";
+  if (!text) return;
+  store.set(({ createLog }) => ({ createLog: [...createLog, { id: logId++, kind: p.kind, text }].slice(-maxLog) }));
+});
+
+export function openCreate() {
+  builderToken++;
+  store.set({ view: "create", ...freshCreate() });
+}
+
+// Back to the Test configuration page. Stops the agent if it is working.
+export function closeCreate() {
+  stopBuilder();
+  store.set({ view: "suites", ...freshCreate() });
+}
+
+function stopBuilder() {
+  builderToken++;
+  const { createStep } = store.get();
+  if (createStep === "suggesting" || createStep === "creating") api.stopBuilder();
+}
+
+export async function suggestSuites() {
+  const token = ++builderToken;
+  store.set({ ...freshCreate(), createStep: "suggesting" });
+  const data = await api.suggestSuites().catch((e) => ({ error: e.message }));
+  if (token !== builderToken) return;
+  if (data.stopped) return store.set({ createStep: "intro" });
+  if (data.error) return store.set({ createStep: "failed", createError: data.error });
+  const proposals = data.result.suites.map((s) => ({ ...s, id: nextId++, selected: true }));
+  if (!proposals.length) return store.set({ createStep: "failed", createError: data.result.summary || "The agent did not suggest any test suites." });
+  store.set({ createStep: "proposals", createSummary: data.result.summary, proposals });
+}
+
+export function toggleProposal(id) {
+  store.set(({ proposals }) => ({ proposals: proposals.map((p) => (p.id === id ? { ...p, selected: !p.selected } : p)) }));
+}
+
+export async function createSuites() {
+  const accepted = store.get().proposals.filter((p) => p.selected);
+  if (!accepted.length) return;
+  const token = ++builderToken;
+  store.set({ createStep: "creating", createLog: [], createError: "" });
+  const data = await api.createSuites(accepted.map(({ name, framework, command, covers }) => ({ name, framework, command, covers }))).catch((e) => ({ error: e.message }));
+  if (token !== builderToken) return;
+  if (data.stopped) return store.set({ createStep: "failed", createError: "Stopped. The agent may already have changed files in the project: check them before you try again." });
+  if (data.error) return store.set({ createStep: "failed", createError: data.error });
+  const created = data.result.suites.filter((s) => s.name.trim() && s.command.trim());
+  // The new suites join the list on the Test configuration page, after any suite already there.
+  store.set(({ suites }) => {
+    const names = new Set(suites.map((s) => s.name.trim().toLowerCase()));
+    return {
+      createStep: "done",
+      createSummary: data.result.summary,
+      created,
+      suites: [...suites, ...created.filter((s) => !names.has(s.name.trim().toLowerCase())).map(row)],
+    };
+  });
+}
+
+// Leaves "Create test suite" for the Test configuration page, where the new suites are listed.
+export function finishCreate() {
+  store.set({ view: "suites", ...freshCreate() });
 }
 
 // --- The wizard ----------------------------------------------------------------
@@ -77,6 +167,8 @@ export async function start() {
     scanError: "",
     saving: false,
     saveError: "",
+    view: "suites",
+    ...freshCreate(),
   });
   if (!config) scanTests();
 }
@@ -92,12 +184,13 @@ export function next() {
 // Closes the wizard without saving. Only offered once the project has a configuration.
 export function cancel() {
   scanToken++;
-  store.set({ open: false, scanning: false });
+  stopBuilder();
+  store.set({ open: false, scanning: false, view: "suites", ...freshCreate() });
 }
 
 export async function save() {
-  const { suites, scanning } = store.get();
-  if (scanning || suitesProblem(suites)) return;
+  const { suites, scanning, view } = store.get();
+  if (scanning || view !== "suites" || suitesProblem(suites)) return;
   store.set({ saving: true, saveError: "" });
   const data = await api.save({ testSuites: suites.map(({ name, command }) => ({ name, command })) });
   if (data.error) return store.set({ saving: false, saveError: data.error });

@@ -1,7 +1,8 @@
 // Wizard page "Test configuration": the project's test suites, found by a scan, which
-// the user can remove, edit and add to. Test runs run exactly these suites.
+// the user can remove, edit and add to. Test runs run exactly these suites. A project
+// without suites cannot be saved: "Create test suite" lets an agent set them up.
 import { html } from "../../../ui/shell.js";
-import { store, scanTests, addSuite, removeSuite, updateSuite } from "../renderer.js";
+import { store, scanTests, addSuite, removeSuite, updateSuite, openCreate } from "../renderer.js";
 
 export function TestConfigPage() {
   const { suites, scanning, scanError } = store.use();
@@ -30,10 +31,16 @@ export function TestConfigPage() {
                     `)}
                   </div>
                 `
-              : html`<p class="suite-note">No test suites${scanError ? "" : " found"}. Add one, or scan again.</p>`}
+              : html`
+                  <div class="wizard-notice">
+                    <p><strong>No test suites${scanError ? "" : " found"}.</strong> Product Loop only works with projects that have automated tests: it runs them before work on a task starts, to know the project is in a good state.</p>
+                    <p>Add a suite you know of, scan again, or let an agent create a test suite for this project.</p>
+                  </div>
+                `}
             <div class="wizard-actions">
               <button class="secondary" type="button" onClick=${addSuite}>Add suite</button>
               <button class="secondary" type="button" onClick=${scanTests}>Scan again</button>
+              ${!suites.length && html`<button class="secondary" type="button" onClick=${openCreate}>Create test suite</button>`}
             </div>
           `}
     </section>
