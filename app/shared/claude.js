@@ -1,14 +1,34 @@
-// Runs the `claude` CLI in the project folder.
+// Runs the `claude` CLI in the project folder. Modules do not call this directly:
+// they use an agent from shared/agents.js, which sets the system prompt and tools.
+//
+// Every run is isolated: Claude sees only the system prompt, the prompt and, when a
+// sessionId is passed, that conversation. It does not load CLAUDE.md files, auto memory,
+// user or project settings, skills, plugins, hooks or MCP servers.
 const { spawn } = require("node:child_process");
+
+const isolationArgs = ["--safe-mode", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands"];
+const isolationEnv = { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" };
+
+// tools: the built-in tools Claude may use, all allowed without asking. [] for none.
+function cliArgs(prompt, outputFormat, { systemPrompt, tools = [], sessionId = "", schema }) {
+  if (!systemPrompt) throw new Error("Every Claude run needs a system prompt.");
+  const args = ["-p", prompt, "--output-format", outputFormat, "--system-prompt", systemPrompt, ...isolationArgs];
+  args.push("--tools", tools.join(","));
+  if (tools.length) args.push("--allowedTools", tools.join(","));
+  if (sessionId) args.push("--resume", sessionId);
+  if (schema) args.push("--json-schema", JSON.stringify(schema));
+  return args;
+}
+
+function spawnClaude(args, cwd, detached = false) {
+  return spawn("claude", args, { cwd, env: isolationEnv, stdio: ["ignore", "pipe", "pipe"], detached });
+}
 
 // Resolves with { result, sessionId }. result is Claude's text answer, or the parsed
 // object when a JSON schema is given. Pass sessionId to continue a conversation.
-function askClaude(prompt, { cwd, sessionId = "", schema } = {}) {
+function askClaude(prompt, { cwd, ...options } = {}) {
   return new Promise((resolve, reject) => {
-    const cliArgs = ["-p", prompt, "--output-format", "json"];
-    if (sessionId) cliArgs.push("--resume", sessionId);
-    if (schema) cliArgs.push("--json-schema", JSON.stringify(schema));
-    const child = spawn("claude", cliArgs, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawnClaude(cliArgs(prompt, "json", options), cwd);
     let out = "";
     let err = "";
     child.stdout.on("data", (d) => (out += d));
@@ -22,14 +42,13 @@ function askClaude(prompt, { cwd, sessionId = "", schema } = {}) {
         return reject(new Error(err.trim() || `claude exited with code ${code}`));
       }
       if (data.is_error) return reject(new Error(data.result || "Claude returned an error."));
-      if (schema && !data.structured_output) return reject(new Error("Claude did not return the expected answer."));
-      resolve({ result: schema ? data.structured_output : data.result || "", sessionId: data.session_id || sessionId });
+      if (options.schema && !data.structured_output) return reject(new Error("Claude did not return the expected answer."));
+      resolve({ result: options.schema ? data.structured_output : data.result || "", sessionId: data.session_id || options.sessionId || "" });
     });
   });
 }
 
-// Starts a new, separate Claude agent and reports its progress while it works.
-// tools: the built-in tools it may use, all allowed without asking.
+// Starts Claude and reports its progress while it works.
 // onEvent gets simple progress events:
 //   { kind: "text", text }               something Claude wrote
 //   { kind: "tool", name, detail }       a tool call, e.g. Bash with its command
@@ -49,11 +68,11 @@ function resultText(content) {
   return text.length > maxOutput ? "…" + text.slice(-maxOutput) : text;
 }
 
-function startAgent(prompt, { cwd, schema, tools = [], onEvent = () => {} } = {}) {
-  const cliArgs = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--tools", ...tools, "--allowedTools", ...tools];
-  if (schema) cliArgs.push("--json-schema", JSON.stringify(schema));
+function startClaude(prompt, { cwd, onEvent = () => {}, ...options } = {}) {
+  const args = cliArgs(prompt, "stream-json", options);
+  args.push("--verbose");
   // Its own process group, so stop() also ends the commands it started (e.g. a test run).
-  const child = spawn("claude", cliArgs, { cwd, stdio: ["ignore", "pipe", "pipe"], detached: true });
+  const child = spawnClaude(args, cwd, true);
   const hidden = new Set(); // ids of StructuredOutput calls; their results are not shown
 
   const done = new Promise((resolve, reject) => {
@@ -94,8 +113,8 @@ function startAgent(prompt, { cwd, schema, tools = [], onEvent = () => {} } = {}
       if (signal) return reject(new Error("The agent was stopped."));
       if (!final) return reject(new Error(err.trim() || `claude exited with code ${code}`));
       if (final.is_error) return reject(new Error(final.result || "Claude returned an error."));
-      if (schema && !final.structured_output) return reject(new Error("Claude did not return the expected answer."));
-      resolve({ result: schema ? final.structured_output : final.result || "", sessionId: final.session_id || "" });
+      if (options.schema && !final.structured_output) return reject(new Error("Claude did not return the expected answer."));
+      resolve({ result: options.schema ? final.structured_output : final.result || "", sessionId: final.session_id || "" });
     });
   });
 
@@ -110,4 +129,4 @@ function startAgent(prompt, { cwd, schema, tools = [], onEvent = () => {} } = {}
   return { done, stop };
 }
 
-module.exports = { askClaude, startAgent };
+module.exports = { askClaude, startClaude };

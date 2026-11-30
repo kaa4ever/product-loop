@@ -1,14 +1,15 @@
 // Writing tasks: the specification editor, images, Claude's review of a submitted spec,
 // and merging the user's answers to Claude's questions into the spec.
-// Each task's spec is saved as <task folder>/1-specification.md, its Claude session id in .session.
+// Claude's part is done by the "writer" agent (shared/agents.js). Each task has its own
+// writer conversation: the spec is saved as <task folder>/1-specification.md, the session id in .session.
 const { ipcMain, dialog, BrowserWindow } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
-const { askClaude } = require("../../shared/claude");
+const { agent } = require("../../shared/agents");
 const { chatPrompt } = require("../../shared/chat");
-const { statuses, projectDir, dataDir, tasksDir, taskPath, taskExists, taskFolders } = require("../../shared/project");
+const { statuses, dataDir, tasksDir, taskPath, taskExists, taskFolders } = require("../../shared/project");
 const { specFileName, readSpec } = require("../../shared/spec");
 
 const rootDir = path.join(__dirname, "..", "..", "..");
@@ -16,6 +17,7 @@ const rootDir = path.join(__dirname, "..", "..", "..");
 const newTaskTemplate = path.join(rootDir, "templates", "deliverable.md");
 const reviewPromptFile = path.join(rootDir, "prompts", "1-2-specification-review.md");
 const mergePromptFile = path.join(rootDir, "prompts", "1-3-specification-merge.md");
+const writer = agent("writer");
 
 // Shape of Claude's answer when it reviews a submitted specification.
 const reviewSchema = {
@@ -58,7 +60,7 @@ async function run(prompt, schema) {
   if (busy) return { error: "Claude is still answering." };
   busy = true;
   try {
-    const answer = await askClaude(prompt, { cwd: projectDir(), sessionId, schema });
+    const answer = await writer.ask(prompt, { sessionId, schema });
     sessionId = answer.sessionId;
     return { result: answer.result };
   } catch (e) {

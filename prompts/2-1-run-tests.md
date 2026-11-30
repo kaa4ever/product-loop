@@ -16,10 +16,8 @@ The app shows each suite with an icon that changes as you work. It reads these s
 Name each suite by its type: Unit, Integration, E2E, Component, API, Lint, and so on. If two suites have the same type, add what makes them different, for example "Unit (backend)" and "Unit (frontend)". Use the same names in every status line. If the project has no automated tests, do not write any status lines.
 
 Rules:
-- Do not change any files in the project. Do not fix failing tests. Do not install, upgrade or remove dependencies.
 - If a suite cannot run (for example a dependency, service or browser is missing), count it as failed and say why.
 - If the project has no automated tests, count that as failed and say so.
-- Keep your messages short. The user follows along while you work, in a narrow chat panel: use short paragraphs and bullet lists, no tables.
 
 Your answer:
 - Set "passed" to true only if you found at least one test suite and every suite you ran passed. Otherwise set it to false.

@@ -1,7 +1,7 @@
 // Running tests: the first step of the product loop for a ready task.
-// A new Claude agent, separate from the one that wrote the spec, finds every test
-// suite in the project (unit, integration, E2E, ...) and runs it. Its progress is
-// sent to the window as "testing:progress" events.
+// The "tester" agent (shared/agents.js), separate from the writer agent that wrote the
+// spec, finds every test suite in the project (unit, integration, E2E, ...) and runs it.
+// Its progress is sent to the window as "testing:progress" events.
 // The agent writes status lines (SUITES:, RUNNING:, RESULT:, see prompts/2-1-run-tests.md).
 // They are taken out of its messages and sent as their own events:
 //   { kind: "suites", names }        the suites it found, in order
@@ -9,18 +9,17 @@
 const { ipcMain } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
-const { askClaude, startAgent } = require("../../shared/claude");
+const { agent } = require("../../shared/agents");
 const { chatPrompt } = require("../../shared/chat");
-const { projectDir, dataDir, taskExists } = require("../../shared/project");
+const { dataDir, taskExists } = require("../../shared/project");
 const { readSpec } = require("../../shared/spec");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const findTestsPromptFile = path.join(promptsDir, "2-0-find-tests.md");
 const runTestsPromptFile = path.join(promptsDir, "2-1-run-tests.md");
-// Reading and running commands only: no Edit or Write, so it cannot change project files by itself.
-const agentTools = ["Bash", "Read", "Glob", "Grep"];
-// Finding the suites only reads files.
-const findTools = ["Read", "Glob", "Grep"];
+const tester = agent("tester");
+// Finding the suites and answering chat questions only read files: no Bash.
+const readTools = ["Read", "Glob", "Grep"];
 
 const suiteSchema = {
   type: "object",
@@ -75,9 +74,9 @@ function sendText(text, send) {
   if (remaining) send({ kind: "text", text: remaining });
 }
 
-let agent = null; // the running test agent, if any
+let testRun = null; // the running test agent, if any
 let finder = null; // the agent finding the suites, if any: { run, done }
-// Chat about the open ready task: it continues the last test run's conversation, if any.
+// Chat about the open ready task: it continues the tester's last test run conversation, if any.
 let openTask = ""; // "ready/name"
 let chatSession = "";
 let chatHasSpec = false; // the spec was already given in chatSession
@@ -113,7 +112,7 @@ function findSuites() {
   const saved = readSuites();
   if (saved) return Promise.resolve(saved);
   if (finder) return finder.done;
-  const run = startAgent(fs.readFileSync(findTestsPromptFile, "utf8"), { cwd: projectDir(), schema: findSchema, tools: findTools });
+  const run = tester.start(fs.readFileSync(findTestsPromptFile, "utf8"), { schema: findSchema, tools: readTools });
   const done = run.done.then((answer) => saveSuites(answer.result.suites)).finally(() => (finder = null));
   finder = { run, done };
   return done;
@@ -141,18 +140,16 @@ function register() {
   // Runs all of the project's tests. Resolves with { result: { passed, summary, suites } },
   // { stopped: true } when the user stopped it, or { error }.
   ipcMain.handle("testing:run", async (event) => {
-    if (agent) return { error: "Tests are already running." };
+    if (testRun) return { error: "Tests are already running." };
     const send = (progress) => !event.sender.isDestroyed() && event.sender.send("testing:progress", progress);
     const known = readSuites() || [];
     const list = known.length ? known.map((s) => `- ${s.name}: ${s.command}`).join("\n") : "(none found yet)";
     const prompt = fs.readFileSync(runTestsPromptFile, "utf8").replace("{{suites}}", () => list);
-    const run = startAgent(prompt, {
-      cwd: projectDir(),
+    const run = tester.start(prompt, {
       schema: testSchema,
-      tools: agentTools,
       onEvent: (progress) => (progress.kind === "text" ? sendText(progress.text, send) : send(progress)),
     });
-    agent = run;
+    testRun = run;
     try {
       const answer = await run.done;
       if (answer.sessionId) chatSession = answer.sessionId;
@@ -167,7 +164,7 @@ function register() {
     } catch (e) {
       return run.stopped ? { stopped: true } : { error: e.message };
     } finally {
-      agent = null;
+      testRun = null;
     }
   });
 
@@ -175,13 +172,13 @@ function register() {
   ipcMain.handle("testing:ask", async (_event, message) => {
     const question = String(message || "").trim();
     if (!question) return { error: "Empty message." };
-    if (agent) return { error: "Wait for the tests to finish, or stop them." };
+    if (testRun) return { error: "Wait for the tests to finish, or stop them." };
     if (chatBusy) return { error: "Claude is still answering." };
     if (!openTask) return { error: "No task is open." };
     const context = chatHasSpec ? "" : `The task specification:\n\n${readSpec(openTask).trim() || "(none)"}`;
     chatBusy = true;
     try {
-      const answer = await askClaude(chatPrompt(question, context), { cwd: projectDir(), sessionId: chatSession });
+      const answer = await tester.ask(chatPrompt(question, context), { sessionId: chatSession, tools: readTools });
       chatSession = answer.sessionId;
       chatHasSpec = true;
       return { result: answer.result };
@@ -200,9 +197,9 @@ function register() {
 
 // Stops the running test agent and the commands it started, if any.
 function stop() {
-  if (!agent) return;
-  agent.stopped = true;
-  agent.stop();
+  if (!testRun) return;
+  testRun.stopped = true;
+  testRun.stop();
 }
 
 // Stops every agent of this module (when the app quits).

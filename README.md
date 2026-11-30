@@ -37,13 +37,37 @@ The window is built with [Preact](https://preactjs.com) components written with 
 | Path | What it holds |
 |---|---|
 | `app/main.js` | Starts the app and registers the modules |
-| `app/shared/` | Project and task folders (`project.js`), spec files (`spec.js`), the `claude` CLI (`claude.js`), the prompt for chat questions (`chat.js`, `prompts/0-chat-question.md`) |
+| `app/shared/` | Project and task folders (`project.js`), spec files (`spec.js`), the Claude agents (`agents.js`) and the isolated `claude` CLI runs behind them (`claude.js`), the prompt for chat questions (`chat.js`, `prompts/0-chat-question.md`) |
+| `prompts/agents/` | One system prompt per agent: its role and standing rules |
 | `app/renderer.js` | Window entry point: renders `App` and loads the project name and task list |
 | `app/ui/components/` | Window shell components, one per file: `App` (layout and content-area views), `Sidebar`, `TaskList`, `Chat`, `Message`, `Thinking`, `ChatInput`, `Markdown` |
 | `app/styles.css` | Window shell styles: layout, task list, chat, buttons, Markdown |
 | `app/ui/shell.js` | What the shell shares with the modules: the `html` tag, `createStore`, and the shell's state and actions (busy flag, chat messages, current view, task list) |
-| `app/modules/writing/` | Writing task specifications: Claude reviews a submitted spec (`prompts/1-2-specification-review.md`), asks its questions one at a time in the chat, then merges the answers into the spec (`prompts/1-3-specification-merge.md`) |
-| `app/modules/testing/` | Running tests: when the app starts, an agent finds the project's test suites (`prompts/2-0-find-tests.md`) and saves them in `.product-loop/test-suites.json`; a separate agent runs them (`prompts/2-1-run-tests.md`) |
+| `app/modules/writing/` | Writing task specifications: the `writer` agent reviews a submitted spec (`prompts/1-2-specification-review.md`), asks its questions one at a time in the chat, then merges the answers into the spec (`prompts/1-3-specification-merge.md`) |
+| `app/modules/testing/` | Running tests: when the app starts, the `tester` agent finds the project's test suites (`prompts/2-0-find-tests.md`) and saves them in `.product-loop/test-suites.json`; a new `tester` run runs them (`prompts/2-1-run-tests.md`) |
+
+## Agents
+
+Every call to Claude goes through an agent from `app/shared/agents.js`. An agent is a system prompt (`prompts/agents/<name>.md`) and the built-in tools it may use:
+
+| Agent | Role | Tools | Project instructions |
+|---|---|---|---|
+| `chat` | Answers chat questions when no task is open | Read, Glob, Grep | No |
+| `writer` | Reviews task specifications and merges the user's answers into them | Read, Glob, Grep | No |
+| `tester` | Finds and runs the project's test suites | Bash, Read, Glob, Grep | Yes |
+
+Each call runs its own `claude` process. It does not load CLAUDE.md files, auto memory, settings, skills, plugins, hooks or MCP servers. So an agent knows only its system prompt, the prompt the module sends, the files it reads, and its earlier conversation when the module passes back a `sessionId`. A session belongs to the agent that started it: another agent cannot continue it. A call can narrow an agent's tools (`tools: [...]`) but not add to them.
+
+An agent with `projectInstructions: true` also gets the project's own `CLAUDE.md` and `.claude/CLAUDE.md`, which the app reads and adds to its system prompt. Your personal `~/.claude/CLAUDE.md` is never added, and `@file` imports in those files are not followed.
+
+To add an agent, write `prompts/agents/<name>.md` and add `<name>: { tools: [...], projectInstructions: false }` to `definitions` in `agents.js`. Then use it from a module:
+
+```js
+const { agent } = require("../../shared/agents");
+const reviewer = agent("reviewer");
+const { result, sessionId } = await reviewer.ask(prompt, { schema });  // one answer
+const run = reviewer.start(prompt, { onEvent });                       // progress events; run.done, run.stop()
+```
 
 ## Install as a command (optional)
 

@@ -9,7 +9,7 @@ const { app, BrowserWindow, ipcMain, dialog } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const project = require("./shared/project");
-const { askClaude } = require("./shared/claude");
+const { agent } = require("./shared/agents");
 const { chatPrompt } = require("./shared/chat");
 const writing = require("./modules/writing/main");
 const testing = require("./modules/testing/main");
@@ -26,7 +26,8 @@ function argValue(name) {
 ipcMain.handle("project", () => ({ path: project.projectDir(), name: path.basename(project.projectDir()) }));
 ipcMain.handle("list-tasks", () => project.listTasks());
 
-// A question typed in the chat while no task is open. One conversation for the whole app.
+// A question typed in the chat while no task is open: the "chat" agent, one conversation for the whole app.
+const chat = agent("chat");
 let chatSession = "";
 let chatBusy = false;
 ipcMain.handle("ask", async (_event, message) => {
@@ -35,7 +36,7 @@ ipcMain.handle("ask", async (_event, message) => {
   if (chatBusy) return { error: "Claude is still answering." };
   chatBusy = true;
   try {
-    const answer = await askClaude(chatPrompt(question), { cwd: project.projectDir(), sessionId: chatSession });
+    const answer = await chat.ask(chatPrompt(question), { sessionId: chatSession });
     chatSession = answer.sessionId;
     return { result: answer.result };
   } catch (e) {
