@@ -3,7 +3,7 @@
 // The title stays the same. Its progress items ("Writing failing tests", "Checking that the new tests fail")
 // both list the tests, and the result is the last item.
 // The step is locked until the "Run test" step has passed. The CSS shows only the icon for the current data-state.
-import { html } from "../../../ui/shell.js";
+import { html, shell, readOnly } from "../../../ui/shell.js";
 import { onKey, store as testing } from "../../testing/renderer.js";
 import { ProgressItem } from "../../testing/components/ProgressItem.js";
 import { store, toggleWriting, canStart } from "../renderer.js";
@@ -41,6 +41,7 @@ function TestItem({ name, file, scenario, state, reason }) {
 export function WriteTestsStep() {
   const { state, phase, open: opened, tests, note } = store.use();
   testing.use(); // re-render when the "Run test" step changes, which unlocks this one
+  shell.use();
   const working = state === "writing" || state === "verifying";
   const open = opened || working; // the active step is always open
   const locked = state === "idle" && !canStart();
@@ -69,7 +70,7 @@ export function WriteTestsStep() {
       onKeyDown=${onKey(toggle)}
     >
       <div class="step-head">
-        <button type="button" class="step-icon" title=${iconLabel} aria-label=${iconLabel} disabled=${locked} onClick=${onIconClick}>
+        <button type="button" class="step-icon" title=${iconLabel} aria-label=${iconLabel} disabled=${locked || readOnly()} onClick=${onIconClick}>
           <svg class="icon-idle" viewBox="0 0 12 12" fill="currentColor"><path d="M3.5 1.8v8.4L10 6z"/></svg>
           <svg class="icon-stop" viewBox="0 0 12 12" fill="currentColor"><rect x="2.5" y="2.5" width="7" height="7" rx="1.2"/></svg>
           <svg class="icon-done" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.3l2.4 2.4 4.6-5"/></svg>

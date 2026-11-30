@@ -6,7 +6,7 @@
 // The Agent Chat shows only high-level progress: the implementer's short messages and the app's notes.
 import { onTaskOpened } from "../testing/renderer.js";
 import { store as testWriting } from "../test-writing/renderer.js";
-import { createStore, shell, say, setBusy } from "../../ui/shell.js";
+import { createStore, shell, say, setBusy, isCompleted, readOnly } from "../../ui/shell.js";
 
 const api = window.work.implementation;
 export const maxFixRounds = 10;
@@ -43,16 +43,25 @@ api.onProgress((p) => {
   if (p.kind === "note") say("note", p.text);
 });
 
+// Called with the task ("ready/name") right after it was implemented, while it is still open.
+const doneListeners = new Set();
+export const onImplemented = (fn) => doneListeners.add(fn);
+
 // Implements the task. Resolves with the step's state afterwards: done, failed,
 // or idle when it was stopped (or did not start).
 export async function implement(task) {
+  const before = store.get().state;
   await run(task);
+  const { state } = store.get();
+  if (before !== "done" && state === "done" && shell.get().active === task) {
+    for (const fn of doneListeners) await fn(task);
+  }
   return store.get().state;
 }
 
 async function run(task) {
   const { state } = store.get();
-  if (shell.get().busy || !canStart() || state === "failed" || state === "done") return;
+  if (shell.get().busy || readOnly() || !canStart() || state === "failed" || state === "done") return;
   setBusy(true);
   store.set({ ...fresh(), state: "working", open: true });
   say("note", "Implementer started. It builds the task until all tests pass. Click the stop icon to stop it: the code it wrote is then rolled back.");
@@ -98,4 +107,5 @@ export function toggleImplementing() {
   else implement(shell.get().active);
 }
 
-onTaskOpened(() => store.set(fresh()));
+// A completed task shows this step as done.
+onTaskOpened((task) => store.set({ ...fresh(), ...(isCompleted(task) && { state: "done" }) }));

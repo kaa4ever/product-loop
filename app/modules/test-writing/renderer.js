@@ -3,7 +3,7 @@
 // A test-writer agent writes tests for the task's spec, then a tester agent checks that they fail.
 // Their progress is shown in the Agent Chat, and the tests in the step.
 import { store as testing, onTaskOpened } from "../testing/renderer.js";
-import { createStore, shell, say, addMessage, setBusy } from "../../ui/shell.js";
+import { createStore, shell, say, addMessage, setBusy, isCompleted, readOnly } from "../../ui/shell.js";
 
 const api = window.work.testWriting;
 
@@ -43,7 +43,7 @@ export async function writeTests(task) {
 }
 
 async function write(task) {
-  if (shell.get().busy || !canStart()) return;
+  if (shell.get().busy || readOnly() || !canStart()) return;
   setBusy(true);
   store.set({ ...fresh(), state: "writing", phase: "writing", open: true, note: "The test writer is reading the specification…" });
   say("note", "Test writer started. It writes tests for this task that should fail until the task is built. Click the stop icon to stop it.");
@@ -96,4 +96,5 @@ export function toggleWriting() {
   else writeTests(shell.get().active);
 }
 
-onTaskOpened(() => store.set(fresh()));
+// A completed task shows this step as done.
+onTaskOpened((task) => store.set({ ...fresh(), ...(isCompleted(task) && { state: "done" }) }));

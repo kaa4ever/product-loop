@@ -1,4 +1,5 @@
 // Task list. Clicking a draft opens it in the editor; clicking a ready task opens its tests.
+// Completed tasks open read-only, and cannot be deleted.
 // "Project setup" at the bottom opens the setup wizard again once it has been saved.
 import { html, shell, show, say, clearMessages, refreshTasks } from "../shell.js";
 import * as writing from "../../modules/writing/renderer.js";
@@ -41,6 +42,10 @@ export function Sidebar() {
         </button>
       </div>
       <${TaskList} status="ready" names=${tasks.ready} open=${testing.open} remove=${removeTask} />
+      <div class="col-head ready completed">
+        <span>Completed</span>
+      </div>
+      <${TaskList} status="completed" names=${tasks.completed || []} open=${testing.open} />
       ${configured && html`
         <div class="sidebar-foot">
           <button class="secondary" type="button" disabled=${open} onClick=${setup.start}>

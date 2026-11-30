@@ -29,6 +29,16 @@ function argValue(name) {
 ipcMain.handle("project", () => ({ path: project.projectDir(), name: path.basename(project.projectDir()) }));
 ipcMain.handle("list-tasks", () => project.listTasks());
 
+// Moves a ready task ("ready/name") whose last step passed to the completed folder, without asking.
+// Resolves with { task: "completed/name" } or { error }.
+ipcMain.handle("complete-task", (_event, task) => {
+  try {
+    return { task: project.completeTask(task) };
+  } catch (e) {
+    return { error: e.message };
+  }
+});
+
 // Deletes a draft or ready task ("status/name") and its folder, after a warning dialog.
 // Resolves with { deleted: true }, { cancelled: true } or { error }.
 ipcMain.handle("delete-task", async (event, task) => {

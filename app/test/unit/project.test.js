@@ -130,3 +130,36 @@ test("saveConfig creates the folder, writes clean JSON and returns it", () => {
   assert.equal(text, JSON.stringify(expected, null, 2) + "\n");
   assert.deepEqual(project.readConfig(), expected);
 });
+
+// --- Completed tasks ---------------------------------------------------------------
+// completeTask("ready/name") moves a task whose last step passed to tasks/completed/ and
+// returns its new value ("completed/name").
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("completeTask moves a ready task with its files to the completed folder", () => {
+  makeTask("ready/2-greet");
+  fs.writeFileSync(path.join(dir, ".product-loop", "tasks", "ready", "2-greet", "1-specification.md"), "# Greet\n");
+
+  assert.equal(project.completeTask("ready/2-greet"), "completed/2-greet");
+
+  assert.equal(fs.existsSync(path.join(dir, ".product-loop", "tasks", "ready", "2-greet")), false, "the task is no longer in ready");
+  const spec = path.join(dir, ".product-loop", "tasks", "completed", "2-greet", "1-specification.md");
+  assert.equal(fs.readFileSync(spec, "utf8"), "# Greet\n", "the task's files move with it");
+  assert.deepEqual(project.listTasks().ready, []);
+  assert.deepEqual(project.listTasks().completed, ["2-greet"]);
+});
+
+test("listTasks lists completed tasks with the newest completed first", async () => {
+  makeTask("ready/1-first");
+  makeTask("ready/2-second");
+  makeTask("ready/3-third");
+
+  project.completeTask("ready/1-first");
+  await wait(20);
+  project.completeTask("ready/3-third");
+  await wait(20);
+  project.completeTask("ready/2-second");
+
+  assert.deepEqual(project.listTasks().completed, ["2-second", "3-third", "1-first"]);
+});

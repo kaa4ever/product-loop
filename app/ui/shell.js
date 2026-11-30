@@ -14,6 +14,21 @@ if (byTag && !byTag[Symbol.iterator]) {
     for (let i = 0; i < this.length; i++) yield this.item(i);
   };
 }
+// querySelector finds nothing: null in every browser, undefined in domino. Domino's prototypes cannot
+// be changed, so the document and each element it creates get their own querySelector that gives null.
+const doc = globalThis.document;
+if (doc?.querySelector && doc.querySelector("#__no-such-element__") === undefined) {
+  const nullOnMiss = (node) => {
+    const original = node.querySelector;
+    Object.defineProperty(node, "querySelector", { value: (selector) => original.call(node, selector) ?? null, configurable: true });
+    return node;
+  };
+  nullOnMiss(doc);
+  for (const create of ["createElement", "createElementNS"]) {
+    const original = doc[create];
+    Object.defineProperty(doc, create, { value: (...args) => nullOnMiss(original.apply(doc, args)), configurable: true });
+  }
+}
 
 // --- Stores -------------------------------------------------------------------------
 // A store holds plain state. set() merges a patch (or the result of fn(state)) and
@@ -50,7 +65,7 @@ export const shell = createStore({
   busy: false, // Claude or an agent is working; blocks switching tasks and the chat input
   active: null, // task highlighted in the list ("status/name")
   view: "empty", // what fills the content area: "empty", "editor" or "tests"
-  tasks: { drafts: [], ready: [] },
+  tasks: { drafts: [], ready: [], completed: [] },
   messages: [], // chat messages, see addMessage
   inputMode: null, // { placeholder, send(text), skip() } while a module uses the chat input for something else
   chatInput: true, // false hides the chat input (after Save and close), until another view is shown
@@ -62,6 +77,10 @@ export const shell = createStore({
 export const askers = {
   empty: (question) => window.work.ask(question),
 };
+
+// A completed task ("completed/name") is read-only: its steps can be browsed, but nothing runs.
+export const isCompleted = (task) => String(task || "").startsWith("completed/");
+export const readOnly = () => isCompleted(shell.get().active);
 
 export function setBusy(on) {
   shell.set({ busy: on });

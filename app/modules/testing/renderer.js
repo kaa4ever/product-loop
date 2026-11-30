@@ -2,7 +2,7 @@
 // Clicking the play icon on the "Run test" step starts a separate test agent that runs the suites configured
 // in Project setup; its progress is shown in the Agent Chat and on each suite in the step.
 import { onSaved } from "../setup/renderer.js";
-import { createStore, shell, askers, say, addMessage, clearMessages, setBusy, show, refreshTasks, prettyName } from "../../ui/shell.js";
+import { createStore, shell, askers, say, addMessage, clearMessages, setBusy, show, refreshTasks, prettyName, isCompleted, readOnly } from "../../ui/shell.js";
 
 const api = window.work.testing;
 
@@ -17,7 +17,7 @@ export const store = createStore({
   suiteNote: null, // a muted line shown instead of the suites, e.g. while they are being found
 });
 
-// The next steps of the loop reset themselves when a ready task is opened.
+// The next steps of the loop reset themselves when a task is opened (fn gets "status/name").
 const openedListeners = new Set();
 export const onTaskOpened = (fn) => openedListeners.add(fn);
 
@@ -77,7 +77,7 @@ export async function runTests() {
 }
 
 async function run() {
-  if (shell.get().busy) return;
+  if (shell.get().busy || readOnly()) return;
   setBusy(true);
   // Every suite is waiting again. The suites open while the tests run.
   store.set({ testState: "running", ran: true, suiteNote: null, testsOpen: true });
@@ -121,20 +121,22 @@ export function toggleTests() {
   else runTests();
 }
 
-// --- Opening a ready task -----------------------------------------------------
-// Called when a ready task ("ready/name") is clicked in the task list.
+// --- Opening a ready or completed task -----------------------------------------
+// Called when a ready or completed task ("ready/name", "completed/name") is clicked in the task list.
+// A completed task opens read-only, with all its steps shown as passed.
 export async function open(value) {
   const { busy, view, active } = shell.get();
   if (busy || (view === "tests" && value === active)) return;
   const data = await api.openTask(value);
   if (data.error) return say("error", "Error: " + data.error);
-  store.set({ title: prettyName(value.split("/")[1]), spec: data.result, specOpen: false, testsOpen: false, testState: "idle", ran: false });
+  const completed = isCompleted(value);
+  store.set({ title: prettyName(value.split("/")[1]), spec: data.result, specOpen: false, testsOpen: false, testState: completed ? "passed" : "idle", ran: false, suites: [], suiteNote: null });
   shell.set({ active: value });
   clearMessages();
   openedListeners.forEach((fn) => fn(value));
   show("tests");
   refreshTasks();
-  loadSuites(value);
+  if (!completed) loadSuites(value);
 }
 
 // Runs all ready tasks. Not wired up yet.

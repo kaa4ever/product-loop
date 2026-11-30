@@ -6,10 +6,12 @@
 // already did stays; the step runs again from its start when the loop continues.
 // A step with failed() true blocks the loop: it does not continue past it, and the play button is disabled.
 // To add a step: add it to `steps`, with run(task) resolving with the step's state afterwards.
-import { createStore, shell } from "../../ui/shell.js";
+// When the last step passes, the task moves to the completed folder at once, and stays open there,
+// read-only (nothing runs from a completed task). A new last step must call completeTask when it passes.
+import { createStore, shell, say, refreshTasks, readOnly } from "../../ui/shell.js";
 import { store as testing, runTests, stopTests, onTaskOpened } from "../testing/renderer.js";
 import { store as writing, writeTests, stopWriting } from "../test-writing/renderer.js";
-import { store as implementation, implement, stopImplementing } from "../implementation/renderer.js";
+import { store as implementation, implement, stopImplementing, onImplemented } from "../implementation/renderer.js";
 
 export const steps = [
   {
@@ -52,7 +54,7 @@ export const blocked = () => steps.some((s) => s.failed?.());
 
 // Runs the steps that are not done yet, in order, until one does not finish (it failed or was paused).
 export async function startLoop() {
-  if (store.get().running || shell.get().busy || allDone() || blocked()) return;
+  if (store.get().running || shell.get().busy || readOnly() || allDone() || blocked()) return;
   const task = shell.get().active;
   store.set({ running: true, pausing: false });
   try {
@@ -80,5 +82,23 @@ export function toggleLoop() {
   if (store.get().running) pauseLoop();
   else startLoop();
 }
+
+// Moves the open ready task ("ready/name") to the completed folder once all its steps are done.
+// It stays open, with its steps as they are, under its new name.
+export async function completeTask(task) {
+  if (!String(task).startsWith("ready/") || shell.get().active !== task || !allDone()) return;
+  try {
+    const data = await window.work.completeTask(task);
+    if (data?.error) return say("error", "Could not move the task to Completed: " + data.error);
+    if (shell.get().active === task) shell.set({ active: data.task });
+    say("note", "All steps passed. The task was moved to Completed.");
+  } catch (e) {
+    say("error", "Could not move the task to Completed: " + e.message);
+  }
+  await refreshTasks();
+}
+
+// Implement is the last step.
+onImplemented(completeTask);
 
 onTaskOpened(() => store.set({ running: false, pausing: false }));

@@ -62,7 +62,7 @@ function sendText(text, send) {
 
 let testRun = null; // the running test agent, if any
 // Chat about the open ready task: it continues the tester's last test run conversation, if any.
-let openTask = ""; // "ready/name"
+let openTask = ""; // "ready/name" or "completed/name"
 let chatSession = "";
 let chatHasSpec = false; // the spec was already given in chatSession
 let chatBusy = false;
@@ -74,9 +74,9 @@ function configuredSuites() {
 }
 
 function register() {
-  // Opens a ready task ("ready/name") and returns its spec as Markdown.
+  // Opens a ready or completed task ("ready/name", "completed/name") and returns its spec as Markdown.
   ipcMain.handle("testing:open-task", (_event, name) => {
-    if (!String(name).startsWith("ready/") || !taskExists(name)) return { error: `No ready task named ${name}` };
+    if (!/^(ready|completed)\//.test(String(name)) || !taskExists(name)) return { error: `No ready or completed task named ${name}` };
     openTask = name;
     chatSession = "";
     chatHasSpec = false;

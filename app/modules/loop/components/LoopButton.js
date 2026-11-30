@@ -1,6 +1,6 @@
 // The play button just right of a ready task's title. It runs the task's steps in order, or
 // continues from the first step that is not done. While the steps run, it is a pause button.
-import { html, shell } from "../../../ui/shell.js";
+import { html, shell, readOnly } from "../../../ui/shell.js";
 import { store as testing } from "../../testing/renderer.js";
 import { store as writing } from "../../test-writing/renderer.js";
 import { store as implementation } from "../../implementation/renderer.js";
@@ -23,7 +23,7 @@ export function LoopButton() {
     blocked: "Implementation failed",
   }[state];
   // Something else (a single step started from its own icon) is working.
-  const disabled = state === "pausing" || state === "done" || state === "blocked" || (state === "idle" && busy);
+  const disabled = readOnly() || state === "pausing" || state === "done" || state === "blocked" || (state === "idle" && busy);
   return html`
     <button type="button" class="loop-button" data-state=${state} title=${label} aria-label=${label} disabled=${disabled} onClick=${toggleLoop}>
       <svg class="icon-play" viewBox="0 0 12 12" fill="currentColor"><path d="M3.5 1.8v8.4L10 6z"/></svg>

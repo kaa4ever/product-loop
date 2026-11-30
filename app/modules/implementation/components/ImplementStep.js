@@ -4,7 +4,7 @@
 // The title stays the same, and the step stays open while it works.
 // The step is locked until the failing tests are written. Once it has failed, its icon does nothing.
 // The CSS shows only the icon for the current data-state.
-import { html } from "../../../ui/shell.js";
+import { html, shell, readOnly } from "../../../ui/shell.js";
 import { onKey } from "../../testing/renderer.js";
 import { Suite } from "../../testing/components/Suite.js";
 import { store as testWriting } from "../../test-writing/renderer.js";
@@ -16,6 +16,7 @@ const itemNames = { writing: "Writing source code", testing: "Running tests", fi
 export function ImplementStep() {
   const { state, open: opened, items } = store.use();
   testWriting.use(); // re-render when the "Write failing tests" step changes, which unlocks this one
+  shell.use();
   const working = state === "working";
   const open = opened || working; // the active step is always open
   const locked = state === "idle" && !canStart();
@@ -54,7 +55,7 @@ export function ImplementStep() {
           class="step-icon"
           title=${iconLabel}
           aria-label=${iconLabel}
-          disabled=${locked || state === "done" || state === "failed"}
+          disabled=${locked || readOnly() || state === "done" || state === "failed"}
           onClick=${onIconClick}
         >
           <svg class="icon-idle" viewBox="0 0 12 12" fill="currentColor"><path d="M3.5 1.8v8.4L10 6z"/></svg>

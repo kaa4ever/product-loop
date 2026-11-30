@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("work", {
   project: () => ipcRenderer.invoke("project"),
   listTasks: () => ipcRenderer.invoke("list-tasks"),
+  // Moves a ready task whose last step passed to the completed folder. Resolves with { task: "completed/name" }.
+  completeTask: (task) => ipcRenderer.invoke("complete-task", task),
   // Asks for confirmation, then deletes a draft or ready task ("status/name").
   deleteTask: (task) => ipcRenderer.invoke("delete-task", task),
   // A question typed in the chat while no task is open.

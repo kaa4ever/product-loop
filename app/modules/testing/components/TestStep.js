@@ -2,7 +2,7 @@
 // Clicking the rest of the card shows or hides the items listed below it; while the tests run, the step stays open.
 // The title stays the same. Once the tests were run, a "Running tests" item lists the suites, and the result is the last item.
 // The CSS shows only the icon for the current data-state.
-import { html } from "../../../ui/shell.js";
+import { html, shell, readOnly } from "../../../ui/shell.js";
 import { store, onKey, toggleTests } from "../renderer.js";
 import { Suite } from "./Suite.js";
 import { ProgressItem } from "./ProgressItem.js";
@@ -12,6 +12,8 @@ const progressStates = { idle: "pending", running: "running", passed: "passed", 
 
 export function TestStep() {
   const { testState, suites, suiteNote, testsOpen, ran } = store.use();
+  shell.use();
+  const locked = readOnly(); // a completed task: nothing runs
   const running = testState === "running";
   const open = testsOpen || running; // the active step is always open
   const hasSuites = Boolean(suiteNote || suites.length > 0);
@@ -48,6 +50,7 @@ export function TestStep() {
           class="step-icon"
           title=${testState === "running" ? "Stop tests" : "Run tests"}
           aria-label=${testState === "running" ? "Stop tests" : "Run tests"}
+          disabled=${locked}
           onClick=${onIconClick}
         >
           <svg class="icon-idle" viewBox="0 0 12 12" fill="currentColor"><path d="M3.5 1.8v8.4L10 6z"/></svg>
