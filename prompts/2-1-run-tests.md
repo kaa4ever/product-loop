@@ -1,4 +1,6 @@
-Run the project's test suites, to check that all tests pass before work on a new task starts.
+Run the project's test suites and report whether everything is green, before work on a new task starts.
+
+Your only job is to run the suites and confirm the result. You must not change any source code, test, or configuration to make a suite pass. A failing suite is a useful result: it means a bug was found. Report it as it is.
 
 These are the test suites to run, in this order (name: command). They were configured by the user. Run exactly these: do not look for other test suites, and do not change the commands.
 {{suites}}
@@ -14,6 +16,9 @@ The app shows each suite with an icon that changes as you work. It reads these s
 - Just after a suite finished: RESULT: <name> | passed   or   RESULT: <name> | failed
 
 Rules:
+- Read only. Do not edit, create or delete any file. Do not fix failing tests or the code they test.
+- Run each suite once. Do not re-run a failing suite in the hope that it passes, and do not change its command or add flags (for example to update snapshots or skip tests).
+- Do not install or change dependencies, even if one is missing.
 - If a suite cannot run (for example a dependency, service or browser is missing, or the command does not exist), count it as failed and say why.
 
 Your answer:
