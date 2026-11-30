@@ -1,8 +1,10 @@
 // Writing failing tests: the step after "Run test" for a ready task, the "red" step of
 // test-driven development. It starts when all configured test suites have passed.
-//   1. The "test-writer" agent reads the task's spec and writes a few tests for it in the
-//      configured suites (prompts/3-1-write-failing-tests.md). It changes test files only.
-//   2. A separate "tester" agent runs the suites and checks that each new test fails, and fails
+//   1. The "test-writer" agent reads the task's spec, updates (or deletes) the existing tests that check
+//      behaviour the task changes, and writes new tests for what they do not cover, in the configured
+//      suites (prompts/3-1-write-failing-tests.md). It changes test files only. The implementer may not
+//      change tests, so an existing test that checks the old behaviour must be updated here.
+//   2. A separate "tester" agent runs the suites and checks that each new and updated test fails, and fails
 //      because the behaviour is missing, and that no other test fails (prompts/3-2-verify-failing-tests.md).
 // The step succeeds when both hold. The tests are then listed in <task folder>/2-failing-tests.md,
 // for the next step of the loop.
@@ -31,10 +33,15 @@ const writeSchema = {
     summary: { type: "string" },
     tests: {
       type: "array",
-      items: { type: "object", properties: { ...testFields, scenario: { type: "string" } }, required: ["suite", "file", "name", "scenario"] },
+      items: {
+        type: "object",
+        properties: { ...testFields, scenario: { type: "string" }, change: { type: "string", enum: ["new", "updated"] } },
+        required: ["suite", "file", "name", "scenario", "change"],
+      },
     },
+    removed: { type: "array", items: { type: "string" } },
   },
-  required: ["summary", "tests"],
+  required: ["summary", "tests", "removed"],
 };
 
 const verifySchema = {
@@ -84,14 +91,15 @@ function combine(written, verified) {
   });
 }
 
-function saveTests(task, tests, summary) {
+function saveTests(task, tests, removed, summary) {
   const lines = [
     "# Failing tests",
     "",
-    "Written before the task was built. Each one fails now and must pass once the task is done.",
+    "Written or updated before the task was built. Each one fails now and must pass once the task is done.",
     "",
-    ...tests.map((t) => `- ${t.suite} | \`${t.file}\` | ${t.name}: ${t.scenario}`),
+    ...tests.map((t) => `- ${t.suite} | \`${t.file}\` | ${t.name}: ${t.change === "updated" ? "(updated) " : ""}${t.scenario}`),
     "",
+    ...(removed.length ? ["## Removed tests", "", "Existing tests deleted because the task removes the behaviour they checked.", "", ...removed.map((r) => `- ${r}`), ""] : []),
     "## Summary",
     "",
     summary.trim(),
@@ -102,7 +110,7 @@ function saveTests(task, tests, summary) {
 
 function register() {
   // Writes failing tests for a ready task ("ready/name") and checks that they fail.
-  // Resolves with { result: { ok, summary, tests: [{ suite, file, name, scenario, state, reason }], otherFailures } },
+  // Resolves with { result: { ok, summary, tests: [{ suite, file, name, scenario, change, state, reason }], removed, otherFailures } },
   // { stopped: true } or { error }.
   ipcMain.handle("test-writing:run", async (event, task) => {
     if (current) return { error: "Failing tests are already being written." };
@@ -119,7 +127,8 @@ function register() {
       const writePrompt = fs.readFileSync(writePromptFile, "utf8").replace("{{spec}}", () => spec).replace("{{suites}}", () => suiteList);
       const written = await runAgent(writer, writePrompt, { schema: writeSchema, onEvent: send });
       const tests = written.tests || [];
-      if (!tests.length) return { result: { ok: false, summary: written.summary, tests: [], otherFailures: [] } };
+      const removed = written.removed || [];
+      if (!tests.length) return { result: { ok: false, summary: written.summary, tests: [], removed, otherFailures: [] } };
       send({ kind: "tests", tests });
 
       send({ kind: "phase", phase: "verifying" });
@@ -131,8 +140,8 @@ function register() {
       const otherFailures = verified.otherFailures || [];
       const ok = result.every((t) => t.state === "red") && !otherFailures.length;
       const summary = `${written.summary.trim()}\n\n${verified.summary.trim()}`;
-      if (ok) saveTests(task, tests, summary);
-      return { result: { ok, summary, tests: result, otherFailures } };
+      if (ok) saveTests(task, tests, removed, summary);
+      return { result: { ok, summary, tests: result, removed, otherFailures } };
     } catch (e) {
       return e?.stopped ? { stopped: true } : { error: e.message };
     }

@@ -9,21 +9,30 @@ The task specification:
 The project's configured test suites (name: command). Put your tests in these suites, so they run with these commands. Do not add a new suite.
 {{suites}}
 
-Steps:
-1. Read the specification and work out the behaviour it asks for, including its edge cases and error cases.
-2. Read the code the task touches and the existing tests in the suites above, to learn how tests are written here.
-3. Pick a few test scenarios (usually 2 to 6) that together show whether the task is done. Prefer scenarios a user would notice. Pick the suite that fits each one best. Before you write any code, list the scenarios in one short message.
-4. Write the tests.
-5. Run the suites you changed, to check that your tests load and run, and that each one fails because the behaviour is missing. If a test fails for another reason (a syntax error, a wrong import, a typo in the test), fix the test. If a test passes, the behaviour already exists: change or drop that test, and say so.
+Why existing tests matter: once you are done, the implementer builds the task and must make every test pass, but it may not change any test file. So an existing test that checks the old behaviour, which the task changes, would block the task for good. You are the only one who can update it.
 
-Earlier attempts: this task may already have tests from an earlier attempt that were not committed (check `git status` and `git diff`). Build on them and fix them instead of adding the same tests again.
+Steps:
+1. Read the specification and work out the behaviour it asks for, including its edge cases and error cases. Note what it changes or removes in the current behaviour: labels, messages, defaults, flows, options, return values, errors.
+2. Read the code the task touches and the existing tests in the suites above, to learn how tests are written here.
+3. Find the existing tests that check behaviour the task changes or removes. Search the tests for the code, labels, messages and names the task touches, not only the files you expect. For each one, decide:
+   - It checks behaviour the task changes: update it so it checks the new behaviour. It then fails now, and passes once the task is built.
+   - It checks behaviour the task removes: delete it.
+   - It still holds after the task is built: leave it as it is.
+4. Decide which new tests are still needed. The updated tests may already cover parts of the task: do not repeat them. Pick new test scenarios only for the behaviour that no updated test covers (usually 0 to 6). Prefer scenarios a user would notice. Pick the suite that fits each one best.
+5. Before you write any code, list in one short message: the existing tests you will update or delete, and why, and the new scenarios.
+6. Update and delete the existing tests, then write the new ones.
+7. Run the suites you changed, to check that your tests load and run, and that each updated and new test fails because the behaviour is missing. If a test fails for another reason (a syntax error, a wrong import, a typo in the test), fix the test. If a test passes, the behaviour already exists: change or drop that test (for an updated test, put it back as it was), and say so.
+
+Earlier attempts: this task may already have tests from an earlier attempt that were not committed (check `git status` and `git diff`). Build on them and fix them instead of adding the same tests again. An earlier implementation attempt may have failed because an existing test checked the old behaviour: look for that case in step 3.
 
 If the specification asks for nothing that can be tested automatically with the suites above, write no tests and explain why in "summary".
 
 Your answer:
-- "summary": a short Markdown report for the user: the scenarios you covered, the files you added or changed, and anything in the specification that you could not test, and why.
-- "tests": each test you wrote, with:
+- "summary": a short Markdown report for the user: the existing tests you updated or deleted, the new scenarios you covered, the files you added or changed, and anything in the specification that you could not test, and why.
+- "tests": each test you updated or wrote, with:
   - "suite": the name of its suite, exactly as in the list above.
   - "file": the test file, relative to the project folder.
-  - "name": the test's name, exactly as it is in the code, so it can be found in the test output.
+  - "name": the test's name, exactly as it is in the code now, so it can be found in the test output.
   - "scenario": one short sentence on what it checks.
+  - "change": "updated" for an existing test you changed, "new" for a test you added.
+- "removed": each existing test you deleted, as "<file>: <test name>: <why>". Empty if none.

@@ -1,11 +1,11 @@
-Another agent has just written new tests for a task that has not been built yet. Run the project's test suites and check that the new tests fail, and that they fail for the right reason.
+Another agent has just written new tests, and updated some existing tests, for a task that has not been built yet. Run the project's test suites and check that these tests fail, and that they fail for the right reason. In this prompt, "new tests" means both the new and the updated tests.
 
-Your only job is to run the suites and report what happened. You must not change any file. A failing new test is the result we want here.
+Your only job is to run the suites and report what happened. You must not change any file. A failing new or updated test is the result we want here.
 
 These are the test suites to run, in this order (name: command). Run exactly these, with the commands exactly as written:
 {{suites}}
 
-These are the new tests (suite | file | name):
+These are the new and updated tests (suite | file | name):
 {{tests}}
 
 Steps:

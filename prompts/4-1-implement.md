@@ -6,7 +6,7 @@ The task specification:
 {{spec}}
 </specification>
 
-The failing tests written for the task:
+The failing tests written for the task. Those marked "(updated)" are existing tests that were changed to check the new behaviour:
 
 <failing-tests>
 {{tests}}

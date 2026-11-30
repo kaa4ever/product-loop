@@ -164,7 +164,7 @@ test("when Claude accepts the submitted spec, Submit becomes Save and close", as
   assert.equal(buttonText(), "Save and close");
 });
 
-test("after Claude's questions are answered and the updated spec is accepted, the button is Save and close", async () => {
+test("after Claude's questions are answered, an edited and resubmitted spec that is accepted shows Save and close", async () => {
   await writingModule.newTask();
   await settle();
 
@@ -176,6 +176,11 @@ test("after Claude's questions are answered and the updated spec is accepted, th
   // The user answers the question in the chat; Claude merges the answers.
   shell.get().inputMode.send("Then say hello.");
   await settle();
+
+  // The user edits Claude's updated spec, so it must be submitted again.
+  typeInEditor("<h1>Greet by name</h1><p>The greeting says the user's nickname.</p>");
+  await settle();
+  assert.equal(buttonText(), "Submit", "the edited spec must be submitted again");
 
   reviews.push(accepted);
   click(footButton());
@@ -240,4 +245,51 @@ test("reopening a ready task shows Save and close and the chat input, and an edi
   await settle();
 
   assert.equal(buttonText(), "Submit");
+});
+
+// Claude's updated spec after the user answered its questions: Claude wrote it, so it is accepted.
+async function newTaskMerged() {
+  await writingModule.newTask();
+  await settle();
+  reviews.push(withQuestions);
+  click(footButton());
+  await settle();
+  assert.equal(buttonText(), "Submit", "Claude still has questions");
+  // The user answers the question in the chat; Claude merges the answers into the spec.
+  shell.get().inputMode.send("Then say hello.");
+  await settle();
+  assert.ok(chatTexts().some((t) => t.includes("Merged your answers.")), "Claude merged the answers");
+}
+
+test("when Claude updates the spec with the answers, the button is Save and close", async () => {
+  await newTaskMerged();
+
+  assert.equal(buttonText(), "Save and close");
+});
+
+test("editing the spec Claude updated with the answers turns the button back into Submit", async () => {
+  await newTaskMerged();
+  assert.equal(buttonText(), "Save and close");
+
+  typeInEditor("<h1>Greet by name</h1><p>The greeting says the user's nickname.</p>");
+  await settle();
+
+  assert.equal(buttonText(), "Submit");
+});
+
+test("Save and close after Claude updated the spec saves it without Claude and closes the editor", async () => {
+  await newTaskMerged();
+  assert.equal(buttonText(), "Save and close");
+
+  const before = calls.length;
+  click(footButton());
+  await settle();
+
+  const saves = calls.slice(before).filter((c) => !Object.keys(knownWriting).includes(c.name));
+  assert.ok(
+    saves.some((c) => c.args.some((a) => typeof a === "string" && a.includes("The greeting says the user's name."))),
+    "Claude's updated specification was sent to the main process to be saved",
+  );
+  assert.equal(calls.slice(before).filter((c) => c.name === "submitSpec").length, 0, "it is not submitted to Claude again");
+  assert.ok(!$("#editor"), "the editor is closed");
 });

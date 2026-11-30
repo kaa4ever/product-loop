@@ -220,7 +220,7 @@ function answer(text) {
 }
 
 // Sends all answers to Claude, which merges them into the spec. The updated spec
-// replaces the editor content and the task moves to Ready.
+// replaces the editor content and the task moves to Ready, with the button on Save and close.
 async function merge(items) {
   say("note", "All questions answered. Claude is updating the specification.");
   setBusy(true);
@@ -230,7 +230,11 @@ async function merge(items) {
     thinking.stop();
     if (data.error) return mergeFailed(items, data.error);
     setTask(data.task);
-    store.set((s) => ({ doc: { markdown: data.result.specification, version: s.doc.version + 1, focus: false } }));
+    // Claude wrote this spec, so it is accepted as it is: Save and close until the user edits it.
+    store.set((s) => ({
+      doc: { markdown: data.result.specification, version: s.doc.version + 1, focus: false },
+      accepted: true,
+    }));
     say("assistant", data.result.message || "The specification is updated.");
     say("note", "Ready: saved to " + data.file);
   } catch (e) {

@@ -11,7 +11,7 @@ const fresh = () => ({
   state: "idle", // idle, writing, verifying, done or failed
   phase: null, // the last phase reached in the last run: null, writing or verifying (shows the step's progress items)
   open: false, // whether the tests are shown under the step
-  tests: [], // [{ key, suite, file, name, scenario, state, reason }], state: written, running, red, passed or broken
+  tests: [], // [{ key, suite, file, name, scenario, change, state, reason }], change: new or updated (an existing test), state: written, running, red, passed or broken
   note: null, // a muted line shown instead of the tests
 });
 
@@ -66,7 +66,7 @@ async function write(task) {
       note: tests.length ? null : "No tests were written.",
     });
     say("assistant", summary);
-    if (ok) return say("note", "Every new test fails because the task is not built yet. Ready for the next step.");
+    if (ok) return say("note", "Every new and updated test fails because the task is not built yet. Ready for the next step.");
     const problems = [];
     const passed = tests.filter((t) => t.state === "passed").length;
     const broken = tests.filter((t) => t.state === "broken").length;

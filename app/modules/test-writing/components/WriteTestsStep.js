@@ -20,7 +20,7 @@ const testTitles = {
   broken: "Fails for the wrong reason",
 };
 
-function TestItem({ name, file, scenario, state, reason }) {
+function TestItem({ name, file, scenario, change, state, reason }) {
   return html`
     <li class="suite new-test" data-state=${state} title=${testTitles[state]}>
       <span class="suite-icon">
@@ -32,7 +32,7 @@ function TestItem({ name, file, scenario, state, reason }) {
       </span>
       <span class="new-test-text">
         <span>${scenario || name}</span>
-        <span class="new-test-meta">${file} · ${name}${reason && state !== "red" ? html` — ${reason}` : ""}</span>
+        <span class="new-test-meta">${change === "updated" ? "Updated · " : ""}${file} · ${name}${reason && state !== "red" ? html` — ${reason}` : ""}</span>
       </span>
     </li>
   `;
