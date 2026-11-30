@@ -5,7 +5,7 @@ import { Message } from "./Message.js";
 import { ChatInput } from "./ChatInput.js";
 
 export function Chat() {
-  const { messages } = shell.use();
+  const { messages, chatInput } = shell.use();
   const list = useRef(null);
   useEffect(() => {
     list.current.scrollTop = list.current.scrollHeight;
@@ -16,7 +16,7 @@ export function Chat() {
       <div id="messages" ref=${list}>
         ${messages.map((m) => html`<${Message} key=${m.id} ...${m} />`)}
       </div>
-      <${ChatInput} />
+      ${chatInput && html`<${ChatInput} />`}
     </aside>
   `;
 }

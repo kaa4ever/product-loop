@@ -12,6 +12,7 @@ export const store = createStore({
   current: null, // "status/name", "" for a new unsaved task, null when the editor is not shown
   title: "",
   qa: null, // { questions, answers } while the user answers Claude's questions
+  accepted: false, // Claude accepted the spec as it is in the editor; the button is Save and close
   // What to load into the editor. Bumping `version` replaces the editor's content.
   doc: { markdown: "", version: 0, focus: false },
 });
@@ -33,7 +34,7 @@ export async function open(value) {
   const data = await api.openTask(value);
   if (data.error) return say("error", "Error: " + data.error);
   showInEditor(prettyName(value.split("/")[1]), data.result);
-  store.set({ current: data.task });
+  store.set({ current: data.task, accepted: data.task.startsWith("ready/") });
   shell.set({ active: data.task });
   refreshTasks();
 }
@@ -43,7 +44,7 @@ export async function newTask() {
   const data = await api.newTask();
   if (data.error) return say("error", "Error: " + data.error);
   showInEditor("New task", data.result);
-  store.set({ current: "" });
+  store.set({ current: "", accepted: false });
   shell.set({ active: null });
   say("note", "Fill out the template and click Submit when ready.");
   refreshTasks();
@@ -153,6 +154,7 @@ export async function submit() {
     } else {
       say("assistant", review.message || "The specification is complete.");
       say("note", "Ready: saved to " + data.file);
+      if (editorMarkdown() === markdown) store.set({ accepted: true });
     }
   } catch (e) {
     thinking.stop();
@@ -161,6 +163,25 @@ export async function submit() {
     setBusy(false);
     refreshTasks();
   }
+}
+
+// Any edit means Claude has not seen the spec as it is now, so the button goes back to Submit.
+export function onEdit() {
+  if (store.get().accepted) store.set({ accepted: false });
+}
+
+// After Claude accepted the spec: saves what is in the editor now and closes the editor.
+// The chat history stays, but its input is hidden until an editor is opened again.
+export async function saveAndClose() {
+  const { accepted, current } = store.get();
+  if (!accepted || !current || shell.get().busy) return;
+  const data = await api.saveSpec(editorMarkdown());
+  if (data?.error) return say("error", "Error: " + data.error);
+  endQA();
+  store.set({ current: null, accepted: false });
+  shell.set({ active: null, inputMode: null, chatInput: false });
+  show("empty");
+  refreshTasks();
 }
 
 // --- Questions and answers ---------------------------------------------------

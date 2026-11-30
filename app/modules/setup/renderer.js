@@ -45,7 +45,7 @@ export async function scanTests() {
   const data = await api.scanTests().catch((e) => ({ error: e.message }));
   if (token !== scanToken) return;
   if (data.error) return store.set({ scanning: false, scanError: data.error });
-  store.set({ scanning: false, suites: data.result.map(row) });
+  store.set({ scanning: false, suites: (data.result || []).map(row) });
 }
 
 export function addSuite() {

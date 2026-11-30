@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld("work", {
     newTask: () => ipcRenderer.invoke("writing:new-task"),
     ask: (message, markdown) => ipcRenderer.invoke("writing:ask", message, markdown),
     submitSpec: (markdown) => ipcRenderer.invoke("writing:submit-spec", markdown),
+    // Saves the spec as it is in the editor to the open task, without asking Claude.
+    saveSpec: (markdown) => ipcRenderer.invoke("writing:save-spec", markdown),
     mergeAnswers: (items) => ipcRenderer.invoke("writing:merge-answers", items),
     saveImage: (bytes, type) => ipcRenderer.invoke("writing:save-image", bytes, type),
     pickImages: () => ipcRenderer.invoke("writing:pick-images"),

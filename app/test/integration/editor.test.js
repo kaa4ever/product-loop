@@ -1,0 +1,243 @@
+// Integration tests for the specification editor's bottom button (modules/writing) and the
+// Agent Chat input. The real window (ui/components/App.js) is rendered into a domino DOM,
+// with a fake window.work in place of the main process.
+const { test, before, beforeEach } = require("node:test");
+const assert = require("node:assert/strict");
+const domino = require("@mixmark-io/domino");
+const { marked } = require("marked");
+const TurndownService = require("turndown");
+
+const readySpec = "# Greet by name\n\nThe greeting says the user's name.";
+const draftSpec = "# Something new\n\nFill this out.";
+
+let calls; // every call to window.work.writing: { name, args }
+let reviews; // what the next submitSpec calls answer, in turn
+
+// The main process side of the writing module. Methods the window may add for this task
+// (e.g. one that saves the editor's spec) are recorded and answer with the open task.
+let currentTask = "";
+const knownWriting = {
+  openTask: async (name) => {
+    currentTask = name;
+    return { result: name.startsWith("ready/") ? readySpec : draftSpec, task: name };
+  },
+  newTask: async () => {
+    currentTask = "";
+    return { result: draftSpec };
+  },
+  ask: async () => ({ result: "An answer." }),
+  submitSpec: async () => {
+    const review = reviews.shift();
+    currentTask = review.needs_more_info ? "drafts/1-greet-by-name" : "ready/1-greet-by-name";
+    return { result: review, task: currentTask, file: `.product-loop/tasks/${currentTask}/1-specification.md` };
+  },
+  mergeAnswers: async () => {
+    currentTask = "ready/1-greet-by-name";
+    return {
+      result: { specification: readySpec, message: "Merged your answers." },
+      task: currentTask,
+      file: `.product-loop/tasks/${currentTask}/1-specification.md`,
+    };
+  },
+  saveImage: async () => ({ error: "not in tests" }),
+  pickImages: async () => [],
+};
+
+const writing = new Proxy(knownWriting, {
+  get(target, name) {
+    if (typeof name !== "string") return undefined;
+    return (...args) => {
+      calls.push({ name, args });
+      if (target[name]) return target[name](...args);
+      return Promise.resolve({
+        result: "",
+        task: currentTask,
+        file: `.product-loop/tasks/${currentTask}/1-specification.md`,
+      });
+    };
+  },
+});
+
+// Everything else the window asks the main process for.
+const anything = (overrides = {}) =>
+  new Proxy(overrides, {
+    get(target, name) {
+      if (name in target) return target[name];
+      if (typeof name !== "string" || name === "then") return undefined;
+      if (name.startsWith("on")) return () => {};
+      return async () => ({});
+    },
+  });
+
+let shell;
+let writingModule;
+
+before(async () => {
+  const window = domino.createWindow('<!doctype html><html><body><div id="app"></div></body></html>');
+  const document = window.document;
+  window.getSelection = () => ({ rangeCount: 0, removeAllRanges() {}, addRange() {}, toString: () => "" });
+  window.work = anything({
+    project: async () => ({ name: "demo" }),
+    listTasks: async () => ({ drafts: [], ready: [] }),
+    writing,
+    testing: anything({ suites: async () => [] }),
+    testWriting: anything(),
+    implementation: anything(),
+    setup: anything({ config: async () => ({ testSuites: [{ name: "Unit", command: "npm test" }] }) }),
+  });
+  globalThis.window = window;
+  globalThis.document = document;
+  globalThis.marked = marked;
+  globalThis.DOMPurify = { sanitize: (s) => s };
+  globalThis.TurndownService = TurndownService;
+  // Preact runs effects on the next frame (or only after 100 ms without one).
+  globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+
+  const preact = await import("preact");
+  ({ shell } = await import("../../ui/shell.js"));
+  const { App } = await import("../../ui/components/App.js");
+  writingModule = await import("../../modules/writing/renderer.js");
+  const { html } = await import("../../ui/shell.js");
+  preact.render(html`<${App} />`, document.getElementById("app"));
+  await settle();
+});
+
+beforeEach(async () => {
+  calls = [];
+  reviews = [];
+  // Back to the empty window, as when the app has just opened.
+  writingModule.endQA();
+  writingModule.store.set({ current: null });
+  shell.set({ view: "empty", active: null, messages: [], busy: false, inputMode: null });
+  await settle();
+});
+
+// Lets Preact render and effects run.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+const $ = (selector) => document.querySelector(selector);
+const footButton = () => $(".editor-foot button");
+const buttonText = () => footButton()?.textContent.trim();
+const chatInput = () => $(".chat #chat-input");
+const sendButton = () => [...document.querySelectorAll(".chat button")].find((b) => b.textContent.trim() === "Send");
+const chatTexts = () => [...document.querySelectorAll("#messages > *")].map((m) => m.textContent);
+
+function click(el) {
+  assert.ok(el, "the element to click is in the window");
+  el.dispatchEvent(new window.Event("click", { bubbles: true, cancelable: true }));
+}
+
+// The user types in the editor: its content changes and an input event fires.
+function typeInEditor(markdownHtml) {
+  const el = $("#editor");
+  el.innerHTML = markdownHtml;
+  el.dispatchEvent(new window.Event("input", { bubbles: true }));
+}
+
+const accepted = { needs_more_info: false, questions: [], message: "The specification is complete.", short_name: "greet-by-name" };
+const withQuestions = {
+  needs_more_info: true,
+  questions: [{ section: "Edge Cases", question: "What if the name is empty?" }],
+  message: "A question first.",
+  short_name: "greet-by-name",
+};
+
+async function newTaskAccepted() {
+  await writingModule.newTask();
+  await settle();
+  reviews.push(accepted);
+  click(footButton());
+  await settle();
+}
+
+test("when Claude accepts the submitted spec, Submit becomes Save and close", async () => {
+  await writingModule.newTask();
+  await settle();
+  assert.equal(buttonText(), "Submit");
+
+  reviews.push(accepted);
+  click(footButton());
+  await settle();
+
+  assert.ok(chatTexts().some((t) => t.includes("Ready: saved to")), "the spec was accepted");
+  assert.equal(buttonText(), "Save and close");
+});
+
+test("after Claude's questions are answered and the updated spec is accepted, the button is Save and close", async () => {
+  await writingModule.newTask();
+  await settle();
+
+  reviews.push(withQuestions);
+  click(footButton());
+  await settle();
+  assert.equal(buttonText(), "Submit", "Claude still has questions");
+
+  // The user answers the question in the chat; Claude merges the answers.
+  shell.get().inputMode.send("Then say hello.");
+  await settle();
+
+  reviews.push(accepted);
+  click(footButton());
+  await settle();
+
+  assert.equal(buttonText(), "Save and close");
+});
+
+test("Save and close saves the latest edits, closes the editor and shows the empty window", async () => {
+  await newTaskAccepted();
+  assert.equal(buttonText(), "Save and close");
+
+  // What is in the editor now must reach the main process to be saved.
+  const before = calls.length;
+  click(footButton());
+  await settle();
+
+  const saves = calls.slice(before).filter((c) => !Object.keys(knownWriting).includes(c.name));
+  assert.ok(
+    saves.some((c) => c.args.some((a) => typeof a === "string" && a.includes("# Something new") && a.includes("Fill this out."))),
+    "the editor's specification was sent to the main process to be saved",
+  );
+  assert.equal(calls.slice(before).filter((c) => c.name === "submitSpec").length, 0, "Save and close does not submit to Claude again");
+  assert.ok(!$("#editor"), "the editor is closed");
+  assert.ok(Boolean($(".empty-state")), "the empty window is shown");
+});
+
+test("Save and close hides the chat input and Send but keeps the chat history", async () => {
+  await newTaskAccepted();
+  assert.equal(buttonText(), "Save and close");
+  assert.ok(chatInput(), "the chat input is shown while the editor is open");
+  assert.ok(sendButton(), "Send is shown while the editor is open");
+
+  click(footButton());
+  await settle();
+
+  assert.ok(!chatInput(), "the chat input is gone");
+  assert.ok(!sendButton(), "Send is gone");
+  assert.ok(chatTexts().some((t) => t.includes("The specification is complete.")), "Claude's messages are still shown");
+});
+
+test("editing the spec after Claude accepted it turns the button back into Submit", async () => {
+  await newTaskAccepted();
+  assert.equal(buttonText(), "Save and close");
+
+  typeInEditor("<h1>Greet by name</h1><p>The greeting says the user's full name.</p>");
+  await settle();
+
+  assert.equal(buttonText(), "Submit");
+});
+
+test("reopening a ready task shows Save and close and the chat input, and an edit turns it back into Submit", async () => {
+  await writingModule.open("ready/1-greet-by-name");
+  await settle();
+
+  assert.ok($("#editor"), "the editor is open");
+  assert.equal(buttonText(), "Save and close");
+  assert.ok(chatInput(), "the chat input is shown");
+  assert.ok(sendButton(), "Send is shown");
+
+  typeInEditor("<h1>Greet by name</h1><p>Changed.</p>");
+  await settle();
+
+  assert.equal(buttonText(), "Submit");
+});

@@ -213,6 +213,20 @@ function register() {
     return { ...answer, task, file: specFile() };
   });
 
+  // Saves the spec as it is in the editor to the open task (Save and close), without Claude.
+  ipcMain.handle("writing:save-spec", (_event, markdown) => {
+    if (busy) return { error: "Claude is still answering." };
+    if (!task) return { error: "Submit the specification first." };
+    const spec = String(markdown || "").trim();
+    if (!spec) return { error: "The specification is empty." };
+    try {
+      saveTask(spec);
+    } catch (e) {
+      return { error: `Could not save the specification: ${e.message}` };
+    }
+    return { task, file: specFile() };
+  });
+
   // Has Claude merge the answers ([{ section, question, answer }], "" for a skipped
   // question) into the saved spec. The updated spec is saved and the task moves to ready.
   ipcMain.handle("writing:merge-answers", async (_event, items) => {
