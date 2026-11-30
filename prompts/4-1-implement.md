@@ -24,7 +24,7 @@ Steps:
 
 Earlier attempts: the project may already have uncommitted changes from an earlier attempt (check `git status` and `git diff`). Build on them.
 
-Remember: change source code only. Never change a test file.
+Remember: change source code only. Never change a test file. Build only what the specification asks for and do not go outside its boundaries.
 
 Your answer:
 - "summary": a short Markdown report for the user: what you built and which files you changed, in a few bullets.

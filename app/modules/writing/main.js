@@ -14,7 +14,7 @@ const { specFileName, readSpec } = require("../../shared/spec");
 
 const rootDir = path.join(__dirname, "..", "..", "..");
 // "Something new" opens this template in the editor (based on the Confluence page "Deliverable Template").
-const newTaskTemplate = path.join(rootDir, "templates", "deliverable.md");
+const newTaskTemplate = path.join(rootDir, "templates", "task-template.md");
 const reviewPromptFile = path.join(rootDir, "prompts", "1-2-specification-review.md");
 const mergePromptFile = path.join(rootDir, "prompts", "1-3-specification-merge.md");
 const writer = agent("writer");

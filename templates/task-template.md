@@ -39,7 +39,3 @@ Empty states, error states, loading states, permissions — anything the develop
 Is this replacing an existing flow, a workaround, or something new entirely?
 
 > *"Currently users request exports via support. This replaces that manual process entirely."*
-
-## 7. Out of Scope
-
-A short lists that define the boundary of this deliverable explicitly - what it explicitly does *not* cover (now or ever)
