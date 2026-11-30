@@ -47,7 +47,7 @@ writing.register();
 testing.register();
 
 // Dev mode (--dev): reload the window when a renderer file (index.html, *.css,
-// renderer.js) changes, and restart the whole app when any other .js file changes.
+// renderer.js, ui/*.js) changes, and restart the whole app when any other .js file changes.
 // Whatever is in the editor is lost.
 function watchForChanges(win) {
   let timer = null;
@@ -55,7 +55,7 @@ function watchForChanges(win) {
     if (!file || file.startsWith("node_modules") || !/\.(html|css|js)$/.test(file)) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
-      const renderer = /\.(html|css)$/.test(file) || path.basename(file) === "renderer.js";
+      const renderer = /\.(html|css)$/.test(file) || path.basename(file) === "renderer.js" || file.startsWith("ui" + path.sep);
       if (!renderer) {
         app.relaunch();
         app.exit(0);

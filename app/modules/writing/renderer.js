@@ -1,253 +1,280 @@
 // Writing tasks: the specification editor with its Submit row in the content area,
 // and the question-and-answer session with Claude in the chat.
-(() => {
-  const api = window.work.writing;
-  const editor = document.getElementById("editor");
-  const submit = document.getElementById("submit");
-  const taskTitle = document.getElementById("task-title");
+import { createRef } from "preact";
+import { useEffect } from "preact/hooks";
+import {
+  html, createStore, shell, askers, say, addMessage, removeMessage, clearMessages,
+  startThinking, setBusy, setInputMode, show, refreshTasks, prettyName, renderMarkdown,
+} from "../../ui/shell.js";
 
-  let current = null; // "status/name", "" for a new unsaved task, null when the editor is not shown
-  let qa = null; // { questions, answers } while the user answers Claude's questions
+const api = window.work.writing;
 
-  // The editor and Submit are locked while Claude works and while questions are being answered.
-  function updateSubmit() {
-    const locked = productLoop.busy || qa !== null;
-    submit.disabled = locked || current === null;
-    editor.contentEditable = locked ? "false" : "true";
-  }
+const store = createStore({
+  current: null, // "status/name", "" for a new unsaved task, null when the editor is not shown
+  title: "",
+  qa: null, // { questions, answers } while the user answers Claude's questions
+  // What to load into the editor. Bumping `version` replaces the editor's content.
+  doc: { markdown: "", version: 0, focus: false },
+});
 
-  function setBusy(on) {
-    productLoop.setBusy(on);
-  }
+// The editor is a contenteditable element that the user edits directly, so Preact only
+// renders the empty element; its content is set and read through this ref.
+const editor = createRef();
 
-  // Also when the chat is waiting on an answer to a question.
-  document.addEventListener("product-loop:busy", updateSubmit);
+// The editor and Submit are locked while Claude works and while questions are being answered.
+export function EditorView() {
+  const { busy } = shell.use();
+  const { current, title, qa, doc } = store.use();
+  const locked = busy || qa !== null;
+
+  useEffect(() => {
+    const el = editor.current;
+    el.innerHTML = renderMarkdown(doc.markdown);
+    el.scrollTop = 0;
+    if (doc.focus) el.focus();
+  }, [doc.version]);
 
   // Another module took over the content area.
-  document.addEventListener("product-loop:view", (e) => {
-    if (e.detail === "editor") return;
-    current = null;
+  useEffect(() => () => {
+    store.set({ current: null });
     endQA();
-    updateSubmit();
-  });
+  }, []);
 
-  function showInEditor(title, markdown) {
-    endQA();
-    taskTitle.textContent = title;
-    editor.innerHTML = productLoop.renderMarkdown(markdown || "");
-    productLoop.clearMessages();
-    productLoop.show("editor");
-    updateSubmit();
-    editor.focus();
+  return html`
+    <div class="view">
+      <div class="content-head">
+        <h1>${title}</h1>
+        <button class="secondary" type="button" onClick=${pickImages}>Insert image</button>
+      </div>
+      <div
+        id="editor"
+        class="md"
+        ref=${editor}
+        contenteditable=${locked ? "false" : "true"}
+        spellcheck="true"
+        onPaste=${onPaste}
+        onDrop=${onDrop}
+      />
+      <div class="editor-foot">
+        <button id="submit" type="button" disabled=${locked || current === null} onClick=${submit}>Submit</button>
+      </div>
+    </div>
+  `;
+}
+
+function showInEditor(title, markdown) {
+  endQA();
+  store.set((s) => ({ title, doc: { markdown: markdown || "", version: s.doc.version + 1, focus: true } }));
+  clearMessages();
+  show("editor");
+}
+
+// Opens a task ("status/name") in the editor.
+export async function open(value) {
+  if (shell.get().busy || value === store.get().current) return;
+  const data = await api.openTask(value);
+  if (data.error) return say("error", "Error: " + data.error);
+  showInEditor(prettyName(value.split("/")[1]), data.result);
+  store.set({ current: data.task });
+  shell.set({ active: data.task });
+  refreshTasks();
+}
+
+export async function newTask() {
+  if (shell.get().busy) return;
+  const data = await api.newTask();
+  if (data.error) return say("error", "Error: " + data.error);
+  showInEditor("New task", data.result);
+  store.set({ current: "" });
+  shell.set({ active: null });
+  say("note", "Fill out the template and click Submit when ready.");
+  refreshTasks();
+}
+
+// --- Images in the editor -------------------------------------------------
+// Each image is saved to <project>/.product-loop/images and shown inline. The <img> keeps
+// the file's path in data-path, so Submit can later hand Claude the path.
+let savedRange = null;
+document.addEventListener("selectionchange", () => {
+  const sel = window.getSelection();
+  if (sel.rangeCount && editor.current?.contains(sel.anchorNode)) savedRange = sel.getRangeAt(0).cloneRange();
+});
+
+function insertImage(image, range) {
+  if (image.error) return say("error", "Error: " + image.error);
+  const el = editor.current;
+  const img = document.createElement("img");
+  img.src = image.url;
+  img.dataset.path = image.path;
+  img.alt = "";
+  if (!range || !el.contains(range.startContainer)) {
+    range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
   }
+  range.deleteContents();
+  range.insertNode(img);
+  range.setStartAfter(img);
+  range.collapse(true);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  savedRange = range.cloneRange();
+}
 
-  // Opens a task ("status/name") in the editor.
-  async function open(value) {
-    if (productLoop.busy || value === current) return;
-    const data = await api.openTask(value);
-    if (data.error) return productLoop.add("error", "Error: " + data.error);
-    showInEditor(productLoop.prettyName(value.split("/")[1]), data.result);
-    current = productLoop.active = data.task;
-    updateSubmit();
-    productLoop.refreshTasks();
+async function insertFiles(files, range) {
+  for (const file of files) {
+    insertImage(await api.saveImage(await file.arrayBuffer(), file.type), range);
+    range = savedRange;
   }
+}
 
-  document.getElementById("new-task").addEventListener("click", async () => {
-    if (productLoop.busy) return;
-    const data = await api.newTask();
-    if (data.error) return productLoop.add("error", "Error: " + data.error);
-    showInEditor("New task", data.result);
-    current = "";
-    productLoop.active = null;
-    updateSubmit();
-    productLoop.add("note", "Fill out the template and click Submit when ready.");
-    productLoop.refreshTasks();
-  });
+const imageFiles = (list) => [...list].filter((f) => f.type.startsWith("image/"));
 
-  // --- Images in the editor -------------------------------------------------
-  // Each image is saved to <project>/.product-loop/images and shown inline. The <img> keeps
-  // the file's path in data-path, so Submit can later hand Claude the path.
-  let savedRange = null;
-  document.addEventListener("selectionchange", () => {
-    const sel = window.getSelection();
-    if (sel.rangeCount && editor.contains(sel.anchorNode)) savedRange = sel.getRangeAt(0).cloneRange();
-  });
+function onPaste(e) {
+  const files = imageFiles(e.clipboardData.files);
+  if (!files.length) return;
+  e.preventDefault();
+  insertFiles(files, window.getSelection().getRangeAt(0));
+}
 
-  function insertImage(image, range) {
-    if (image.error) return productLoop.add("error", "Error: " + image.error);
-    const img = document.createElement("img");
-    img.src = image.url;
-    img.dataset.path = image.path;
-    img.alt = "";
-    if (!range || !editor.contains(range.startContainer)) {
-      range = document.createRange();
-      range.selectNodeContents(editor);
-      range.collapse(false);
-    }
-    range.deleteContents();
-    range.insertNode(img);
-    range.setStartAfter(img);
-    range.collapse(true);
-    const sel = window.getSelection();
-    sel.removeAllRanges();
-    sel.addRange(range);
-    savedRange = range.cloneRange();
-  }
+function onDrop(e) {
+  const files = imageFiles(e.dataTransfer.files);
+  if (!files.length) return;
+  e.preventDefault();
+  insertFiles(files, document.caretRangeFromPoint(e.clientX, e.clientY));
+}
 
-  async function insertFiles(files, range) {
-    for (const file of files) {
-      if (!file.type.startsWith("image/")) continue;
-      insertImage(await api.saveImage(await file.arrayBuffer(), file.type), range);
-      range = savedRange;
-    }
-  }
+// Stop Electron from opening a dropped file in place of the app.
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", (e) => e.preventDefault());
 
-  editor.addEventListener("paste", (e) => {
-    const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
-    if (!files.length) return;
-    e.preventDefault();
-    insertFiles(files, window.getSelection().getRangeAt(0));
-  });
+async function pickImages() {
+  for (const image of await api.pickImages()) insertImage(image, savedRange);
+  editor.current?.focus();
+}
 
-  // Stop Electron from opening a dropped file in place of the app.
-  document.addEventListener("dragover", (e) => e.preventDefault());
-  document.addEventListener("drop", (e) => e.preventDefault());
-  editor.addEventListener("drop", (e) => {
-    const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"));
-    if (!files.length) return;
-    e.preventDefault();
-    insertFiles(files, document.caretRangeFromPoint(e.clientX, e.clientY));
-  });
+// --- Submit -----------------------------------------------------------------
+// Turns the editor back into Markdown. Images become ![](/path/on/disk) so Claude can open them.
+const turndown = new TurndownService({ headingStyle: "atx", bulletListMarker: "-" });
+turndown.addRule("image", {
+  filter: "img",
+  replacement: (_content, node) => {
+    const src = node.dataset.path || node.getAttribute("src");
+    return src ? `![](${src})` : "";
+  },
+});
 
-  document.getElementById("insert-image").addEventListener("click", async () => {
-    for (const image of await api.pickImages()) insertImage(image, savedRange);
-    editor.focus();
-  });
+const editorMarkdown = () => turndown.turndown(editor.current.innerHTML).trim();
 
-  // --- Submit -----------------------------------------------------------------
-  // Turns the editor back into Markdown. Images become ![](/path/on/disk) so Claude can open them.
-  const turndown = new TurndownService({ headingStyle: "atx", bulletListMarker: "-" });
-  turndown.addRule("image", {
-    filter: "img",
-    replacement: (_content, node) => (node.dataset.path || node.getAttribute("src")) ? `![](${node.dataset.path || node.getAttribute("src")})` : "",
-  });
+// The task was saved under a new name (it moves between drafts and ready).
+function setTask(task) {
+  store.set({ current: task, title: prettyName(task.split("/")[1]) });
+  shell.set({ active: task });
+}
 
-  // Sends the editor to Claude. If Claude has questions, they are asked one at a time
-  // in the chat (task in drafts); a complete spec moves the task to Ready.
-  submit.addEventListener("click", async () => {
-    const markdown = turndown.turndown(editor.innerHTML).trim();
-    if (!markdown || productLoop.busy || qa || current === null) return;
-    productLoop.add("note", "Specification submitted.");
-    setBusy(true);
-    const thinking = productLoop.startThinking();
-    try {
-      const data = await api.submitSpec(markdown);
-      thinking.stop();
-      if (data.error) return productLoop.add("error", "Error: " + data.error);
-      const review = data.result;
-      current = productLoop.active = data.task;
-      taskTitle.textContent = productLoop.prettyName(current.split("/")[1]);
-      if (review.needs_more_info) {
-        productLoop.add("note", "Draft saved to " + data.file);
-        if (review.message) productLoop.add("assistant", review.message);
-        startQA(review.questions);
-      } else {
-        productLoop.add("assistant", review.message || "The specification is complete.");
-        productLoop.add("note", "Ready: saved to " + data.file);
-      }
-    } catch (e) {
-      thinking.stop();
-      productLoop.add("error", "Error: " + e.message);
-    } finally {
-      setBusy(false);
-      productLoop.refreshTasks();
-    }
-  });
-
-  // --- Questions and answers ---------------------------------------------------
-  // Claude's questions are asked one at a time in the chat, and the chat input takes
-  // the answers. When the last one is answered (or skipped), Claude merges the
-  // answers into the spec.
-  function startQA(questions) {
-    qa = { questions, answers: [] };
-    productLoop.setInputMode({ placeholder: "Your answer", send: answer, skip: () => answer("") });
-    updateSubmit();
-    askNext();
-  }
-
-  function endQA() {
-    if (!qa) return;
-    qa = null;
-    productLoop.setInputMode(null);
-    updateSubmit();
-  }
-
-  function askNext() {
-    const n = qa.answers.length;
-    const q = qa.questions[n];
-    const el = productLoop.add("assistant", q.question);
-    const meta = document.createElement("span");
-    meta.className = "qa-meta";
-    meta.textContent = `Question ${n + 1} of ${qa.questions.length}` + (q.section ? ` · ${q.section}` : "");
-    el.prepend(meta);
-  }
-
-  function answer(text) {
-    if (!qa || productLoop.busy) return;
-    const el = productLoop.add("user", text || "Skipped");
-    el.classList.toggle("skipped", !text);
-    qa.answers.push(text);
-    if (qa.answers.length < qa.questions.length) {
-      askNext();
+// Sends the editor to Claude. If Claude has questions, they are asked one at a time
+// in the chat (task in drafts); a complete spec moves the task to Ready.
+async function submit() {
+  const markdown = editorMarkdown();
+  const { qa, current } = store.get();
+  if (!markdown || shell.get().busy || qa || current === null) return;
+  say("note", "Specification submitted.");
+  setBusy(true);
+  const thinking = startThinking();
+  try {
+    const data = await api.submitSpec(markdown);
+    thinking.stop();
+    if (data.error) return say("error", "Error: " + data.error);
+    const review = data.result;
+    setTask(data.task);
+    if (review.needs_more_info) {
+      say("note", "Draft saved to " + data.file);
+      if (review.message) say("assistant", review.message);
+      startQA(review.questions);
     } else {
-      const items = qa.questions.map((q, i) => ({ section: q.section, question: q.question, answer: qa.answers[i] }));
-      endQA();
-      merge(items);
+      say("assistant", review.message || "The specification is complete.");
+      say("note", "Ready: saved to " + data.file);
     }
+  } catch (e) {
+    thinking.stop();
+    say("error", "Error: " + e.message);
+  } finally {
+    setBusy(false);
+    refreshTasks();
   }
+}
 
-  // Sends all answers to Claude, which merges them into the spec. The updated spec
-  // replaces the editor content and the task moves to Ready.
-  async function merge(items) {
-    productLoop.add("note", "All questions answered. Claude is updating the specification.");
-    setBusy(true);
-    const thinking = productLoop.startThinking();
-    try {
-      const data = await api.mergeAnswers(items);
-      thinking.stop();
-      if (data.error) return mergeFailed(items, data.error);
-      current = productLoop.active = data.task;
-      taskTitle.textContent = productLoop.prettyName(current.split("/")[1]);
-      editor.innerHTML = productLoop.renderMarkdown(data.result.specification);
-      editor.scrollTop = 0;
-      productLoop.add("assistant", data.result.message || "The specification is updated.");
-      productLoop.add("note", "Ready: saved to " + data.file);
-    } catch (e) {
-      thinking.stop();
-      mergeFailed(items, e.message);
-    } finally {
-      setBusy(false);
-      productLoop.refreshTasks();
-    }
+// --- Questions and answers ---------------------------------------------------
+// Claude's questions are asked one at a time in the chat, and the chat input takes
+// the answers. When the last one is answered (or skipped), Claude merges the
+// answers into the spec.
+function startQA(questions) {
+  store.set({ qa: { questions, answers: [] } });
+  setInputMode({ placeholder: "Your answer", send: answer, skip: () => answer("") });
+  askNext();
+}
+
+function endQA() {
+  if (!store.get().qa) return;
+  store.set({ qa: null });
+  setInputMode(null);
+}
+
+function askNext() {
+  const { questions, answers } = store.get().qa;
+  const q = questions[answers.length];
+  const meta = `Question ${answers.length + 1} of ${questions.length}` + (q.section ? ` · ${q.section}` : "");
+  addMessage("assistant", { text: q.question, meta });
+}
+
+function answer(text) {
+  const { qa } = store.get();
+  if (!qa || shell.get().busy) return;
+  addMessage("user", { text: text || "Skipped", skipped: !text });
+  const answers = [...qa.answers, text];
+  store.set({ qa: { ...qa, answers } });
+  if (answers.length < qa.questions.length) return askNext();
+  const items = qa.questions.map((q, i) => ({ section: q.section, question: q.question, answer: answers[i] }));
+  endQA();
+  merge(items);
+}
+
+// Sends all answers to Claude, which merges them into the spec. The updated spec
+// replaces the editor content and the task moves to Ready.
+async function merge(items) {
+  say("note", "All questions answered. Claude is updating the specification.");
+  setBusy(true);
+  const thinking = startThinking();
+  try {
+    const data = await api.mergeAnswers(items);
+    thinking.stop();
+    if (data.error) return mergeFailed(items, data.error);
+    setTask(data.task);
+    store.set((s) => ({ doc: { markdown: data.result.specification, version: s.doc.version + 1, focus: false } }));
+    say("assistant", data.result.message || "The specification is updated.");
+    say("note", "Ready: saved to " + data.file);
+  } catch (e) {
+    thinking.stop();
+    mergeFailed(items, e.message);
+  } finally {
+    setBusy(false);
+    refreshTasks();
   }
+}
 
-  // Keeps the answers so the merge can be tried again without answering everything anew.
-  function mergeFailed(items, message) {
-    productLoop.add("error", "Error: " + message);
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.className = "secondary msg";
-    retry.textContent = "Try again";
-    retry.addEventListener("click", () => {
-      if (productLoop.busy) return;
-      retry.remove();
+// Keeps the answers so the merge can be tried again without answering everything anew.
+function mergeFailed(items, message) {
+  say("error", "Error: " + message);
+  const id = addMessage("action", {
+    label: "Try again",
+    onClick: () => {
+      if (shell.get().busy) return;
+      removeMessage(id);
       merge(items);
-    });
-    productLoop.append(retry);
-  }
+    },
+  });
+}
 
-  // A question in the chat goes to the task's Claude conversation, with the editor's spec.
-  productLoop.askers.editor = (question) => api.ask(question, turndown.turndown(editor.innerHTML).trim());
-
-  productLoop.writing = { open };
-})();
+// A question in the chat goes to the task's Claude conversation, with the editor's spec.
+askers.editor = (question) => api.ask(question, editorMarkdown());

@@ -36,7 +36,6 @@
 
 /* The test suites found by the agent, lined up under the step title. */
 .suite-list { list-style: none; margin: -8px 0 0; padding: 0 24px 20px 84px; display: flex; flex-direction: column; gap: 8px; cursor: default; }
-.suite-list[hidden] { display: none; }
 .suite { display: flex; align-items: center; gap: 10px; font-size: 15px; }
 .suite-note { color: var(--muted); font-size: 14px; font-style: italic; }
 .suite[data-state="pending"] { color: var(--muted); }

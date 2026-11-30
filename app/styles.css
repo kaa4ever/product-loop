@@ -10,6 +10,7 @@ body {
   font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   display: flex; flex-direction: column;
 }
+#app { display: contents; }
 .titlebar {
   height: 38px; flex: none; -webkit-app-region: drag; display: flex; align-items: center; justify-content: center;
   color: var(--muted); font-size: 13px; border-bottom: 1px solid var(--border);
@@ -42,10 +43,9 @@ body {
 .icon-btn:hover { background: var(--hover); }
 .icon-btn svg { width: 12px; height: 12px; }
 
-/* Middle: content area. One .view is shown at a time (see productLoop.show). */
+/* Middle: content area. One .view is shown at a time (see show() in ui/shell.js). */
 .content { background: var(--editor-bg); }
 .view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.view[hidden] { display: none; }
 .empty-state { align-items: center; justify-content: center; color: var(--muted); }
 .content-head {
   flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -84,7 +84,6 @@ body {
 #chat-input:focus { outline: none; border-color: var(--muted); }
 #chat-input:disabled { opacity: 0.5; }
 .chat-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.chat-actions button[hidden] { display: none; }
 
 .md p { margin: 0 0 12px; }
 .md ul, .md ol { padding-left: 24px; }

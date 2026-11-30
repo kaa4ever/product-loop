@@ -8,95 +8,22 @@
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="modules/writing/writing.css">
 <link rel="stylesheet" href="modules/testing/testing.css">
+<!-- The window is built with Preact components (renderer.js, modules/*/renderer.js), written with htm instead of JSX, so there is no build step. -->
+<script type="importmap">
+{
+  "imports": {
+    "preact": "./node_modules/preact/dist/preact.mjs",
+    "preact/hooks": "./node_modules/preact/hooks/dist/hooks.mjs",
+    "htm": "./node_modules/htm/dist/htm.mjs"
+  }
+}
+</script>
 </head>
 <body>
-<div class="titlebar" id="title">product-loop</div>
-<div class="main">
-  <aside class="col sidebar">
-    <div class="col-head">
-      <span>Tasks</span>
-      <button id="new-task" class="icon-btn" type="button" title="New task" aria-label="New task">
-        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 1.5v9M1.5 6h9"/></svg>
-      </button>
-    </div>
-    <ul class="task-list" id="drafts"></ul>
-    <div class="col-head ready">
-      <span>Ready</span>
-      <button id="run-ready" class="icon-btn" type="button" title="Run ready tasks" aria-label="Run ready tasks">
-        <svg viewBox="0 0 12 12" fill="currentColor"><path d="M3.5 1.8v8.4L10 6z"/></svg>
-      </button>
-    </div>
-    <ul class="task-list" id="ready"></ul>
-  </aside>
-
-  <section class="col content" id="content">
-    <div class="view empty-state" data-view="empty">Pick a task, or start a new one with +</div>
-
-    <!-- Writing module -->
-    <div class="view" data-view="editor" hidden>
-      <div class="content-head">
-        <h1 id="task-title"></h1>
-        <button id="insert-image" class="secondary" type="button">Insert image</button>
-      </div>
-      <div id="editor" class="md" contenteditable="true" spellcheck="true"></div>
-      <div class="editor-foot">
-        <button id="submit" type="button" disabled>Submit</button>
-      </div>
-    </div>
-
-    <!-- Testing module -->
-    <div class="view test-view" data-view="tests" hidden>
-      <div class="content-head">
-        <h1 id="test-task-title"></h1>
-      </div>
-      <div class="steps">
-        <div class="step done expandable" id="spec-step" role="button" tabindex="0" aria-expanded="false">
-          <div class="step-head">
-            <div class="step-icon">
-              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.3l2.4 2.4 4.6-5"/></svg>
-            </div>
-            <h2>Task specification</h2>
-            <svg class="step-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>
-          </div>
-          <div class="step-body md" id="spec-body" hidden></div>
-        </div>
-
-        <!-- data-state: idle, running, passed or failed (set by modules/testing/renderer.js) -->
-        <div class="step" id="test-step" data-state="idle" role="button" tabindex="0">
-          <div class="step-head">
-            <div class="step-icon">
-              <svg class="icon-idle" viewBox="0 0 12 12" fill="currentColor"><path d="M3.5 1.8v8.4L10 6z"/></svg>
-              <svg class="icon-stop" viewBox="0 0 12 12" fill="currentColor"><rect x="2.5" y="2.5" width="7" height="7" rx="1.2"/></svg>
-              <svg class="icon-passed" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.3l2.4 2.4 4.6-5"/></svg>
-              <svg class="icon-failed" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>
-            </div>
-            <h2 id="test-step-title">Run test</h2>
-          </div>
-          <!-- The test suites the agent found; each li has data-state pending, running, passed or failed -->
-          <ul class="suite-list" id="suite-list" hidden></ul>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <aside class="col chat">
-    <div class="col-head"><span>Agent Chat</span></div>
-    <div id="messages"></div>
-    <!-- Questions to Claude; during the spec's questions, the answers (see productLoop.setInputMode) -->
-    <form class="chat-foot" id="chat-form">
-      <textarea id="chat-input" rows="2" placeholder="Ask a question" aria-label="Message"></textarea>
-      <div class="chat-actions">
-        <button id="chat-skip" class="secondary" type="button" hidden>Skip</button>
-        <button id="chat-send" type="submit">Send</button>
-      </div>
-    </form>
-  </aside>
-</div>
+<div id="app"></div>
 <script src="node_modules/marked/marked.min.js"></script>
 <script src="node_modules/dompurify/dist/purify.min.js"></script>
 <script src="node_modules/turndown/dist/turndown.js"></script>
-<script src="renderer.js"></script>
-<script src="modules/writing/renderer.js"></script>
-<script src="modules/testing/renderer.js"></script>
+<script type="module" src="renderer.js"></script>
 </body>
 </html>
