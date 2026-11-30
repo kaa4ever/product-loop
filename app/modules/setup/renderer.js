@@ -127,16 +127,20 @@ export async function createSuites() {
   if (data.stopped) return store.set({ createStep: "failed", createError: "Stopped. The agent may already have changed files in the project: check them before you try again." });
   if (data.error) return store.set({ createStep: "failed", createError: data.error });
   const created = data.result.suites.filter((s) => s.name.trim() && s.command.trim());
-  // The new suites join the list on the Test configuration page, after any suite already there.
+  // The main process has already saved the new suites. They join the list on the Test
+  // configuration page, after any suite already there.
   store.set(({ suites }) => {
     const names = new Set(suites.map((s) => s.name.trim().toLowerCase()));
     return {
       createStep: "done",
       createSummary: data.result.summary,
       created,
+      configured: isConfigured(data.config),
       suites: [...suites, ...created.filter((s) => !names.has(s.name.trim().toLowerCase())).map(row)],
     };
   });
+  savedListeners.forEach((fn) => fn(data.config));
+  say("note", `Created and saved ${created.length} test suite${created.length === 1 ? "" : "s"}.`);
 }
 
 // Leaves "Create test suite" for the Test configuration page, where the new suites are listed.
@@ -144,7 +148,11 @@ export function finishCreate() {
   store.set({ view: "suites", ...freshCreate() });
 }
 
-// --- The wizard ----------------------------------------------------------------
+// --- The wizard -------------------------------------------------------------------
+// A project counts as set up once a configuration with at least one test suite is saved:
+// Product Loop does not work without tests.
+const isConfigured = (config) => !!config?.testSuites?.length;
+
 // Functions called after each save, e.g. to refresh what the open view shows.
 const savedListeners = new Set();
 export function onSaved(fn) {
@@ -160,7 +168,7 @@ export async function start() {
   scanToken++;
   store.set({
     open: true,
-    configured: !!config,
+    configured: isConfigured(config),
     page: 0,
     suites: (config?.testSuites || []).map(row),
     scanning: false,
@@ -170,7 +178,7 @@ export async function start() {
     view: "suites",
     ...freshCreate(),
   });
-  if (!config) scanTests();
+  if (!isConfigured(config)) scanTests();
 }
 
 export function back() {
@@ -201,6 +209,6 @@ export async function save() {
 
 // Opens the wizard right away when the project has never been set up.
 api.config().then((data) => {
-  if (data.result) store.set({ configured: true });
+  if (isConfigured(data.result)) store.set({ configured: true });
   else start();
 });

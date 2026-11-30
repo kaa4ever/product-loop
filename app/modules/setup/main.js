@@ -10,7 +10,7 @@ const { ipcMain } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { agent } = require("../../shared/agents");
-const { readConfig, saveConfig } = require("../../shared/project");
+const { readConfig, saveConfig, cleanSuites } = require("../../shared/project");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const findTestsPromptFile = path.join(promptsDir, "2-0-find-tests.md");
@@ -120,13 +120,25 @@ function register() {
 
   // Creates the accepted suites ([{ name, framework, command, covers }]) in the project code,
   // continuing the conversation in which they were suggested.
-  ipcMain.handle("setup:create-suites", (event, suites) => {
+  ipcMain.handle("setup:create-suites", async (event, suites) => {
     const list = (Array.isArray(suites) ? suites : [])
       .map((s) => `- ${s.name} (${s.framework}), run with \`${s.command}\`: ${s.covers}`)
       .join("\n");
     if (!list) return { error: "No test suites were accepted." };
     const prompt = fs.readFileSync(createPromptFile, "utf8").replace("{{suites}}", () => list);
-    return runBuilder(event, prompt, { schema: createSchema, sessionId: builderSession });
+    const data = await runBuilder(event, prompt, { schema: createSchema, sessionId: builderSession });
+    if (!data.result) return data;
+    // The suites now exist in the project code, so they are saved right away, after any
+    // suite already saved: closing the wizard must not lose them.
+    try {
+      const config = readConfig() || {};
+      const saved = config.testSuites || [];
+      const names = new Set(saved.map((s) => s.name.toLowerCase()));
+      const added = cleanSuites(data.result.suites).filter((s) => !names.has(s.name.toLowerCase()));
+      return { result: data.result, config: saveConfig({ ...config, testSuites: [...saved, ...added] }) };
+    } catch (e) {
+      return { error: `The suites were created, but could not be saved: ${e.message}` };
+    }
   });
 
   ipcMain.handle("setup:stop-builder", () => {
