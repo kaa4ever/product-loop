@@ -1,0 +1,238 @@
+// Writing tasks: the specification editor, images, Claude's review of a submitted spec,
+// and merging the user's answers to Claude's questions into the spec.
+// Each task's spec is saved as <task folder>/1-specification.md, its Claude session id in .session.
+const { ipcMain, dialog, BrowserWindow } = require("electron");
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { pathToFileURL } = require("node:url");
+const { askClaude } = require("../../shared/claude");
+const { chatPrompt } = require("../../shared/chat");
+const { statuses, projectDir, dataDir, tasksDir, taskPath, taskExists, taskFolders } = require("../../shared/project");
+const { specFileName, readSpec } = require("../../shared/spec");
+
+const rootDir = path.join(__dirname, "..", "..", "..");
+// "Something new" opens this template in the editor (based on the Confluence page "Deliverable Template").
+const newTaskTemplate = path.join(rootDir, "templates", "deliverable.md");
+const reviewPromptFile = path.join(rootDir, "prompts", "1-2-specification-review.md");
+const mergePromptFile = path.join(rootDir, "prompts", "1-3-specification-merge.md");
+
+// Shape of Claude's answer when it reviews a submitted specification.
+const reviewSchema = {
+  type: "object",
+  properties: {
+    needs_more_info: { type: "boolean" },
+    questions: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { section: { type: "string" }, question: { type: "string" } },
+        required: ["section", "question"],
+      },
+    },
+    message: { type: "string" },
+    short_name: { type: "string" },
+  },
+  required: ["needs_more_info", "questions", "message", "short_name"],
+};
+
+// Shape of Claude's answer when it merges the user's answers into the specification.
+const mergeSchema = {
+  type: "object",
+  properties: {
+    specification: { type: "string" },
+    message: { type: "string" },
+  },
+  required: ["specification", "message"],
+};
+
+let task = ""; // "status/name", empty until the first Submit of something new
+let sessionId = "";
+let busy = false;
+
+function taskDir() {
+  return taskPath(task);
+}
+
+async function run(prompt, schema) {
+  if (busy) return { error: "Claude is still answering." };
+  busy = true;
+  try {
+    const answer = await askClaude(prompt, { cwd: projectDir(), sessionId, schema });
+    sessionId = answer.sessionId;
+    return { result: answer.result };
+  } catch (e) {
+    return { error: e.message };
+  } finally {
+    busy = false;
+  }
+}
+
+// --- Images ------------------------------------------------------------------
+// Images inserted in the editor are saved under <project>/.product-loop/images,
+// so Claude can open them later by path.
+const imageTypes = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp" };
+
+function imagesDir() {
+  const dir = path.join(dataDir(), "images");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function storeImage(data, ext) {
+  const file = path.join(imagesDir(), `${crypto.randomUUID()}${ext}`);
+  fs.writeFileSync(file, data);
+  return { path: file, url: pathToFileURL(file).href };
+}
+
+// Rewrites image links for saving: images still in .product-loop/images are moved into the
+// task's images/ folder, and every image in that folder is linked as images/<file>.
+function toRelativeImages(markdown, dir) {
+  const shared = path.join(dataDir(), "images");
+  const own = path.join(dir, "images");
+  return markdown.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (match, alt, src) => {
+    if (path.dirname(src) === shared && fs.existsSync(src)) {
+      fs.mkdirSync(own, { recursive: true });
+      fs.renameSync(src, path.join(own, path.basename(src)));
+    } else if (path.dirname(src) !== own) {
+      return match;
+    }
+    return `![${alt}](images/${path.basename(src)})`;
+  });
+}
+
+// --- Task folders ------------------------------------------------------------
+// Picks "<N>-<short-name>" for a new task. N is the number of task folders across
+// all statuses plus one, moved up if that name is already taken.
+function newTaskName(shortName) {
+  const slug = String(shortName || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "feature";
+  let n = statuses.reduce((sum, status) => sum + taskFolders(status).length, 0) + 1;
+  while (statuses.some((status) => fs.existsSync(path.join(tasksDir(), status, `${n}-${slug}`)))) n++;
+  return `${n}-${slug}`;
+}
+
+// Saves the spec and the Claude session id in the current task folder.
+function saveTask(markdown) {
+  const dir = taskDir();
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, specFileName), toRelativeImages(markdown, dir).trim() + "\n");
+  if (sessionId) fs.writeFileSync(path.join(dir, ".session"), sessionId + "\n");
+}
+
+// Moves the current task folder to tasks/<status>/, keeping its name.
+function moveTask(status) {
+  const target = `${status}/${path.basename(task)}`;
+  if (target === task) return;
+  fs.mkdirSync(path.dirname(taskPath(target)), { recursive: true });
+  fs.renameSync(taskDir(), taskPath(target));
+  task = target;
+}
+
+function specFile() {
+  return path.join(".product-loop", "tasks", task, specFileName);
+}
+
+// --- IPC ---------------------------------------------------------------------
+function register() {
+  // Opens a task ("status/name") in the editor and continues its Claude conversation.
+  ipcMain.handle("writing:open-task", (_event, name) => {
+    if (busy) return { error: "Claude is still answering." };
+    if (!taskExists(name)) return { error: `No task named ${name}` };
+    task = name;
+    const sessionFile = path.join(taskDir(), ".session");
+    sessionId = fs.existsSync(sessionFile) ? fs.readFileSync(sessionFile, "utf8").trim() : "";
+    return { result: readSpec(task), task };
+  });
+
+  // Starts something new from the Deliverable template; Claude first sees it on Submit.
+  ipcMain.handle("writing:new-task", () => {
+    if (busy) return { error: "Claude is still answering." };
+    task = "";
+    sessionId = "";
+    return { result: fs.readFileSync(newTaskTemplate, "utf8") };
+  });
+
+  // A question typed in the chat, with the spec as it is in the editor now. It continues
+  // the task's Claude conversation, so Claude also knows its earlier review.
+  ipcMain.handle("writing:ask", async (_event, message, markdown) => {
+    const question = String(message || "").trim();
+    if (!question) return { error: "Empty message." };
+    const spec = String(markdown || "").trim();
+    const answer = await run(chatPrompt(question, spec ? `The task specification, as it is in the editor now:\n\n${spec}` : ""));
+    if (!answer.error && task && sessionId) {
+      try {
+        fs.writeFileSync(path.join(taskDir(), ".session"), sessionId + "\n");
+      } catch {
+        // The answer is still shown; only the conversation is not kept for next time.
+      }
+    }
+    return answer;
+  });
+
+  ipcMain.handle("writing:save-image", (_event, bytes, type) => {
+    const ext = imageTypes[type];
+    if (!ext) return { error: `Unsupported image type: ${type || "unknown"}` };
+    return storeImage(Buffer.from(bytes), ext);
+  });
+
+  ipcMain.handle("writing:pick-images", async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const pick = await dialog.showOpenDialog(win, {
+      title: "Insert image",
+      properties: ["openFile", "multiSelections"],
+      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "gif", "webp"] }],
+    });
+    if (pick.canceled) return [];
+    return pick.filePaths.map((f) => {
+      const ext = path.extname(f).toLowerCase() === ".jpeg" ? ".jpg" : path.extname(f).toLowerCase();
+      return storeImage(fs.readFileSync(f), ext);
+    });
+  });
+
+  // Sends the filled-out spec to Claude and saves it as a draft in tasks/drafts/<N>-<name>/.
+  // If Claude has questions, they go back to the window, which asks them one at a time
+  // and then calls writing:merge-answers. With no questions the task moves to tasks/ready/.
+  // Editing a ready task works the same way: new questions move it back to drafts.
+  ipcMain.handle("writing:submit-spec", async (_event, markdown) => {
+    const spec = String(markdown || "").trim();
+    if (!spec) return { error: "The specification is empty." };
+    const answer = await run(fs.readFileSync(reviewPromptFile, "utf8") + spec, reviewSchema);
+    if (answer.error) return answer;
+    const review = answer.result;
+    review.questions = (review.questions || []).filter((q) => String(q.question || "").trim());
+    review.needs_more_info = review.needs_more_info && review.questions.length > 0;
+    try {
+      if (!task) task = `drafts/${newTaskName(review.short_name)}`;
+      saveTask(spec);
+      moveTask(review.needs_more_info ? "drafts" : "ready");
+    } catch (e) {
+      return { error: `Could not save the specification: ${e.message}` };
+    }
+    return { ...answer, task, file: specFile() };
+  });
+
+  // Has Claude merge the answers ([{ section, question, answer }], "" for a skipped
+  // question) into the saved spec. The updated spec is saved and the task moves to ready.
+  ipcMain.handle("writing:merge-answers", async (_event, items) => {
+    if (!task) return { error: "Submit the specification first." };
+    const answers = (items || [])
+      .map((q, i) => `${i + 1}. ${q.section ? `(${q.section}) ` : ""}${q.question}\nAnswer: ${String(q.answer || "").trim() || "(skipped)"}`)
+      .join("\n\n");
+    const prompt = fs.readFileSync(mergePromptFile, "utf8")
+      .replace("{{specification}}", () => readSpec(task).trim())
+      .replace("{{answers}}", () => answers);
+    const answer = await run(prompt, mergeSchema);
+    if (answer.error) return answer;
+    const merged = String(answer.result.specification || "").trim();
+    if (!merged) return { error: "Claude returned an empty specification." };
+    try {
+      saveTask(merged);
+      moveTask("ready");
+    } catch (e) {
+      return { error: `Could not save the specification: ${e.message}` };
+    }
+    return { result: { specification: readSpec(task), message: answer.result.message }, task, file: specFile() };
+  });
+}
+
+module.exports = { register };
