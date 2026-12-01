@@ -14,6 +14,7 @@ const stepAgents = {
   test: ["tester"],
   "write-tests": ["test-writer", "tester"],
   implement: ["implementer", "tester"],
+  review: ["reviewer", "implementer", "tester"],
 };
 
 const logsDir = (task) => path.join(taskPath(task), logsFolder);

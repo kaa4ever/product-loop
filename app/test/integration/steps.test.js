@@ -41,11 +41,13 @@ const testingApi = agentApi({
 });
 const testWritingApi = agentApi();
 const implementationApi = agentApi();
+const reviewApi = agentApi();
 
 let shell;
 let testing;
 let testWriting;
 let implementation;
+let reviewing;
 
 before(async () => {
   const window = domino.createWindow('<!doctype html><html><body><div id="app"></div></body></html>');
@@ -59,6 +61,7 @@ before(async () => {
     testing: anything(testingApi),
     testWriting: anything(testWritingApi),
     implementation: anything(implementationApi),
+    review: anything(reviewApi),
     setup: anything({ config: async () => ({ testSuites: [{ name: "Unit", command: "npm test" }] }) }),
   });
   globalThis.window = window;
@@ -76,6 +79,7 @@ before(async () => {
   testing = await import("../../modules/testing/renderer.js");
   testWriting = await import("../../modules/test-writing/renderer.js");
   implementation = await import("../../modules/implementation/renderer.js");
+  reviewing = await import("../../modules/review/renderer.js");
   const { html } = await import("../../ui/shell.js");
   preact.render(html`<${App} />`, document.getElementById("app"));
   await settle();
@@ -332,6 +336,54 @@ test("Implement keeps its title, keeps one item per round, and adds Implementati
   assert.equal(step("implement-step").getAttribute("data-state"), "failed");
   assert.ok(isExpanded("implement-step"), "a failed step stays open");
   assert.deepEqual(labelsOf("implement-step"), ["Writing source code", "Running tests", "Fixing failing tests", "Implementation failed"]);
+});
+
+// --- Review -----------------------------------------------------------------------
+
+test("Review is locked until the task is implemented, lists each review and fix, and adds Approved as the last item", async () => {
+  testing.store.set({ testState: "passed" });
+  testWriting.store.set({ state: "done" });
+  await settle();
+  assert.equal(titleOf("review-step"), "Review");
+  assert.equal(step("review-step").getAttribute("data-state"), "locked", "locked until the task is implemented");
+  assert.equal(await reviewing.review(task), "idle", "it does not start before the task is implemented");
+
+  implementation.store.set({ state: "done" });
+  await settle();
+  assert.equal(step("review-step").getAttribute("data-state"), "idle");
+
+  const run = reviewing.review(task);
+  await settle();
+  reviewApi.progress({ kind: "phase", phase: "reviewing", round: 1 });
+  reviewApi.progress({ kind: "review", approved: false, issues: 2 });
+  reviewApi.progress({ kind: "phase", phase: "addressing", round: 1 });
+  reviewApi.progress({ kind: "phase", phase: "testing" });
+  reviewApi.progress({ kind: "tests", passed: true, failures: 0 });
+  reviewApi.progress({ kind: "phase", phase: "reviewing", round: 2 });
+  await settle();
+  assert.ok(isExpanded("review-step"));
+  assert.deepEqual(labelsOf("review-step"), ["Reviewing", "Addressing the review", "Running tests", "Reviewing"]);
+
+  reviewApi.pending({ result: { ok: true, summary: "Approved.", issues: [], testGaps: [], failures: [] } });
+  assert.equal(await run, "done");
+  await settle();
+  assert.equal(step("review-step").getAttribute("data-state"), "done");
+  click(step("review-step"));
+  await settle();
+  assert.deepEqual(labelsOf("review-step"), ["Reviewing", "Addressing the review", "Running tests", "Reviewing", "Approved"]);
+});
+
+test("a failed Review adds Review failed as the last item", async () => {
+  implementation.store.set({ state: "done" });
+  await settle();
+  const run = reviewing.review(task);
+  await settle();
+  reviewApi.progress({ kind: "phase", phase: "reviewing", round: 1 });
+  reviewApi.pending({ result: { ok: false, summary: "Overfitted.", issues: [{ kind: "test-gaming", file: "src/a.js", problem: "x" }], testGaps: [], failures: [] } });
+  assert.equal(await run, "failed");
+  await settle();
+  assert.equal(step("review-step").getAttribute("data-state"), "failed");
+  assert.deepEqual(labelsOf("review-step"), ["Reviewing", "Review failed"]);
 });
 
 // --- Log details ------------------------------------------------------------------

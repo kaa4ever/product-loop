@@ -16,7 +16,8 @@
 import { createStore, shell, runChat, refreshTasks, readOnly, dropParked, setStatus, clearStatus } from "../../ui/shell.js";
 import { store as testing, runTests, stopTests, onTaskOpened } from "../testing/renderer.js";
 import { store as writing, writeTests, stopWriting } from "../test-writing/renderer.js";
-import { store as implementation, implement, stopImplementing, onImplemented } from "../implementation/renderer.js";
+import { store as implementation, implement, stopImplementing } from "../implementation/renderer.js";
+import { store as reviewing, review, stopReviewing, onReviewed } from "../review/renderer.js";
 
 const view = (s) => s.get();
 const ofRun = (s) => s.run.get();
@@ -44,6 +45,15 @@ export const steps = [
     failed: (at = view) => at(implementation).state === "failed",
     run: (task) => implement(task),
     stop: stopImplementing,
+  },
+  {
+    name: "Review",
+    done: (at = view) => at(reviewing).state === "done",
+    started: (at = view) => at(reviewing).state !== "idle",
+    // Like Implement: what the user can do after a failed review is not decided yet, so the loop stops here.
+    failed: (at = view) => at(reviewing).state === "failed",
+    run: (task) => review(task),
+    stop: stopReviewing,
   },
 ];
 
@@ -120,7 +130,7 @@ export async function completeTask(task) {
   await refreshTasks();
 }
 
-// Implement is the last step.
-onImplemented(completeTask);
+// Review is the last step.
+onReviewed(completeTask);
 
 onTaskOpened(() => store.set({ running: false, pausing: false }));

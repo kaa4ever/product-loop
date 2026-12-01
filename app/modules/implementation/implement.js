@@ -10,6 +10,8 @@
 // Both agents' raw input and output is added to their logs in the task folder (shared/logs.js).
 // The implementer may change source code only. Before each test run, any test file it changed is put
 // back as it was when the step started (shared/snapshot.js), and it is told so.
+// When all tests pass, what was built and the source files it changed are saved in
+// <task folder>/3-implementation.md (shared/spec.js), for the Review step.
 // When the user stops the step, every change made since the step started is rolled back.
 // No Electron here, so it can be tested on its own; main.js connects it to the window.
 // Progress is passed to send(progress) (the window gets it as "implementation:progress" events):
@@ -21,7 +23,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { agent } = require("../../shared/agents");
 const { readConfig, taskExists, taskPath, projectDir } = require("../../shared/project");
-const { readSpec, failingTestsFileName } = require("../../shared/spec");
+const { readSpec, failingTestsFileName, writeImplementation } = require("../../shared/spec");
 const { takeSnapshot, changedSince, restore, isTestFile } = require("../../shared/snapshot");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
@@ -72,6 +74,41 @@ function putBackTestFiles(snap, listed) {
 const fill = (file, values) =>
   Object.entries(values).reduce((text, [k, v]) => text.replaceAll(`{{${k}}}`, () => v), fs.readFileSync(file, "utf8"));
 
+// Runs the tests, and while they fail lets the implementer (conversation sessionId) fix them, up to
+// maxFixRounds rounds. Test files the implementer changed are put back before each run.
+// runAgent runs one agent for the calling step (so that step can stop it).
+// Resolves with { ok, summary, failures, summaries: [the implementer's fix summaries], sessionId }.
+async function buildUntilGreen({ runAgent, send, snap, listed, sessionId, suiteList, failingTests, log, onEvent }) {
+  const testPrompt = fill(testPromptFile, { suites: suiteList, tests: failingTests });
+  const summaries = [];
+  for (let round = 0; ; round++) {
+    const touched = putBackTestFiles(snap, listed);
+    if (touched.length) send({ kind: "note", text: `The implementer changed test files, which it may not do. They were put back: ${touched.join(", ")}` });
+
+    send({ kind: "phase", phase: "testing" });
+    const run = (await runAgent(tester, testPrompt, { schema: testSchema, log })).result;
+    const failures = run.failures || [];
+    const passed = run.passed && !failures.length;
+    send({ kind: "tests", passed, failures: failures.length });
+    if (passed) return { ok: true, summary: run.summary, failures: [], summaries, sessionId };
+    if (round === maxFixRounds) return { ok: false, summary: run.summary, failures, summaries, sessionId };
+
+    send({ kind: "phase", phase: "fixing", round: round + 1 });
+    const violation = touched.length
+      ? `\nYou changed these test files, which you may not do. They were put back as they were: ${touched.join(", ")}\n`
+      : "";
+    const fixPrompt = fill(fixPromptFile, {
+      round: String(round + 1),
+      rounds: String(maxFixRounds),
+      failures: (failures.length ? failures : [run.summary]).map((f) => `- ${f}`).join("\n"),
+      violation,
+    });
+    const answer = await runAgent(implementer, fixPrompt, { schema: summarySchema, sessionId, onEvent, log });
+    sessionId = answer.sessionId || sessionId;
+    summaries.push(answer.result.summary.trim());
+  }
+}
+
 // Implements a ready task ("ready/name") until all tests pass. Resolves with
 // { result: { ok, summary, failures } }, { stopped: true, rolledBack: [files] | rollbackError } or { error }.
 async function implementTask(task, send = () => {}) {
@@ -104,37 +141,13 @@ async function implementTask(task, send = () => {}) {
   try {
     send({ kind: "phase", phase: "writing" });
     const implementPrompt = fill(implementPromptFile, { spec, tests: failingTests, suites: suiteList });
-    let answer = await runAgent(implementer, implementPrompt, { schema: summarySchema, onEvent, log });
-    let sessionId = answer.sessionId;
+    const answer = await runAgent(implementer, implementPrompt, { schema: summarySchema, onEvent, log });
     const summaries = [answer.result.summary.trim()];
-    const testPrompt = fill(testPromptFile, { suites: suiteList, tests: failingTests });
-
-    for (let round = 0; ; round++) {
-      const touched = putBackTestFiles(snap, listed);
-      if (touched.length) send({ kind: "note", text: `The implementer changed test files, which it may not do. They were put back: ${touched.join(", ")}` });
-
-      send({ kind: "phase", phase: "testing" });
-      const run = (await runAgent(tester, testPrompt, { schema: testSchema, log })).result;
-      const failures = run.failures || [];
-      const passed = run.passed && !failures.length;
-      send({ kind: "tests", passed, failures: failures.length });
-      if (passed) return { result: { ok: true, summary: summaries.join("\n\n"), failures: [] } };
-      if (round === maxFixRounds) return { result: { ok: false, summary: run.summary, failures } };
-
-      send({ kind: "phase", phase: "fixing", round: round + 1 });
-      const violation = touched.length
-        ? `\nYou changed these test files, which you may not do. They were put back as they were: ${touched.join(", ")}\n`
-        : "";
-      const fixPrompt = fill(fixPromptFile, {
-        round: String(round + 1),
-        rounds: String(maxFixRounds),
-        failures: (failures.length ? failures : [run.summary]).map((f) => `- ${f}`).join("\n"),
-        violation,
-      });
-      answer = await runAgent(implementer, fixPrompt, { schema: summarySchema, sessionId, onEvent, log });
-      sessionId = answer.sessionId || sessionId;
-      summaries.push(answer.result.summary.trim());
-    }
+    const done = await buildUntilGreen({ runAgent, send, snap, listed, sessionId: answer.sessionId, suiteList, failingTests, log, onEvent });
+    summaries.push(...done.summaries);
+    if (!done.ok) return { result: { ok: false, summary: done.summary, failures: done.failures } };
+    writeImplementation(task, summaries.join("\n\n"), changedSince(snap).filter((f) => !isTestFile(f) && !listed.has(path.normalize(f))));
+    return { result: { ok: true, summary: summaries.join("\n\n"), failures: [] } };
   } catch (e) {
     if (!e?.stopped) return { error: e.message };
     try {
@@ -150,7 +163,6 @@ async function implementTask(task, send = () => {}) {
 
 // True while a task is being implemented.
 const running = () => Boolean(snapshot);
-
 
 // Stops the running agent and the commands it started. The run then rolls its changes back.
 function stop() {
@@ -173,4 +185,4 @@ function stopAndRollBack() {
   }
 }
 
-module.exports = { implementTask, running, stop, stopAndRollBack, maxFixRounds };
+module.exports = { implementTask, running, stop, stopAndRollBack, maxFixRounds, buildUntilGreen, listedTestFiles, fill, summarySchema };

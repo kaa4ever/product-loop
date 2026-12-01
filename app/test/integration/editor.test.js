@@ -104,6 +104,7 @@ before(async () => {
     testing: anything({ suites: async () => [] }),
     testWriting: anything(),
     implementation: anything(),
+    review: anything(),
     setup: anything({ config: async () => ({ testSuites: [{ name: "Unit", command: "npm test" }] }) }),
   });
   globalThis.window = window;

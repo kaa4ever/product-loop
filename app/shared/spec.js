@@ -1,11 +1,15 @@
 // A task's specification file, <task folder>/1-specification.md, shared by all modules,
-// and the name of the list of failing tests written for it, <task folder>/2-failing-tests.md.
+// the name of the list of failing tests written for it, <task folder>/2-failing-tests.md,
+// what the Implement step built, <task folder>/3-implementation.md, and the Review step's
+// report, <task folder>/4-review.md.
 const fs = require("node:fs");
 const path = require("node:path");
 const { taskPath } = require("./project");
 
 const specFileName = "1-specification.md";
 const failingTestsFileName = "2-failing-tests.md";
+const implementationFileName = "3-implementation.md";
+const reviewFileName = "4-review.md";
 
 // Links to images/<file> in the task folder become absolute paths, for the window and Claude.
 function toAbsoluteImages(markdown, dir) {
@@ -19,4 +23,34 @@ function readSpec(task) {
   return fs.existsSync(file) ? toAbsoluteImages(fs.readFileSync(file, "utf8"), dir) : "";
 }
 
-module.exports = { specFileName, failingTestsFileName, toAbsoluteImages, readSpec };
+// Saves what was built for a task: the implementer's summary and the source files it changed
+// (relative to the project folder).
+function writeImplementation(task, summary, files) {
+  const list = files.length ? files.map((f) => `- \`${f}\``).join("\n") : "- (none)";
+  const text = `# Implementation\n\n${summary.trim()}\n\n## Changed files\n\n${list}\n`;
+  fs.writeFileSync(path.join(taskPath(task), implementationFileName), text);
+}
+
+// The source files the Implement step changed, as saved by writeImplementation.
+// null when the task has no 3-implementation.md (it was not built yet, or built by an older version).
+function readImplementedFiles(task) {
+  let text;
+  try {
+    text = fs.readFileSync(path.join(taskPath(task), implementationFileName), "utf8");
+  } catch {
+    return null;
+  }
+  const section = text.split(/^## Changed files$/m)[1] || "";
+  return [...section.matchAll(/^- `([^`]+)`/gm)].map((m) => m[1]);
+}
+
+module.exports = {
+  specFileName,
+  failingTestsFileName,
+  implementationFileName,
+  reviewFileName,
+  toAbsoluteImages,
+  readSpec,
+  writeImplementation,
+  readImplementedFiles,
+};

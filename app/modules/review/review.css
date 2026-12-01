@@ -1,0 +1,15 @@
+/* The "Review" step. It reuses the step and suite styles from testing.css. */
+#review-step .step-icon svg { display: none; }
+#review-step[data-state="idle"] .icon-idle,
+#review-step[data-state="locked"] .icon-idle,
+#review-step[data-state="done"] .icon-done,
+#review-step[data-state="failed"] .icon-failed { display: block; }
+#review-step[data-state="done"] .step-icon svg,
+#review-step[data-state="failed"] .step-icon svg { width: 18px; height: 18px; margin-left: 0; }
+/* Locked until the task is implemented. */
+#review-step[data-state="locked"] h2 { color: var(--muted); }
+#review-step[data-state="locked"] .step-icon { background: rgba(255, 255, 255, 0.05); color: var(--muted); }
+#review-step[data-state="failed"] .step-icon { background: rgba(255, 123, 114, 0.14); color: #ff7b72; }
+/* While working, the icon is a red stop sign. */
+#review-step[data-state="working"] .step-icon { background: rgba(255, 123, 114, 0.14); color: #ff7b72; }
+#review-step[data-state="working"] .icon-stop { display: block; margin-left: 0; }

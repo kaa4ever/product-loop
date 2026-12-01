@@ -128,6 +128,21 @@ test("the implementer writes the code, then a test agent runs all suites, and th
   assert.equal(running(), false);
 });
 
+test("when the tests pass, what was built and the source files changed are saved for the Review step", async () => {
+  fake.queue([implementer("Added the name.", { "src/greet.js": "module.exports = (n) => `hi ${n}`;\n", "src/name.js": "x\n" }), tester()]);
+  await run();
+  const saved = read(`.product-loop/tasks/${task}/3-implementation.md`);
+  assert.ok(saved.includes("Added the name."));
+  assert.match(saved, /## Changed files\n\n- `src\/greet.js`\n- `src\/name.js`\n$/, "only the files the step changed, no test files or earlier work");
+});
+
+test("a failed implementation saves no record for the Review step", async () => {
+  const failure = "Unit: x: fails";
+  fake.queue([implementer("Try."), tester([failure]), ...Array.from({ length: maxFixRounds }, () => [implementer("Fix."), tester([failure])]).flat()]);
+  await run();
+  assert.equal(exists(`.product-loop/tasks/${task}/3-implementation.md`), false);
+});
+
 test("only the implementer's own messages reach the chat, not tool calls or command output", async () => {
   fake.queue([implementer("Done."), tester()]);
   await run();

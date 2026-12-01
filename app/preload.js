@@ -63,6 +63,19 @@ contextBridge.exposeInMainWorld("work", {
     items: (task) => ipcRenderer.invoke("implementation:items", task),
     saveItems: (task, data) => ipcRenderer.invoke("implementation:save-items", task, data),
   },
+  review: {
+    // Reviews an implemented task and has the implementer address what it finds. Stopping rolls back the
+    // changes made since the review started.
+    run: (task) => ipcRenderer.invoke("review:run", task),
+    stop: () => ipcRenderer.invoke("review:stop"),
+    // Calls fn with each progress event of the reviewer, the implementer and the tester.
+    onProgress: (fn) => ipcRenderer.on("review:progress", (_event, progress) => fn(progress)),
+    // The step's agent log for a task ("status/name"), resolves with { result: text }.
+    log: (task) => ipcRenderer.invoke("review:log", task),
+    // The step's saved items for a task: { result: { runs } | null }; saveItems saves them.
+    items: (task) => ipcRenderer.invoke("review:items", task),
+    saveItems: (task, data) => ipcRenderer.invoke("review:save-items", task, data),
+  },
   setup: {
     // The saved project configuration ({ testSuites }), or null before the wizard was saved.
     config: () => ipcRenderer.invoke("setup:config"),

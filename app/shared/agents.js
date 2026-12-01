@@ -39,6 +39,9 @@ const definitions = {
   "test-writer": { tools: ["Bash", "Edit", "Write", ...readOnly], projectInstructions: true },
   // Builds a ready task once its failing tests are written. Changes source code only.
   implementer: { tools: ["Bash", "Edit", "Write", ...readOnly], projectInstructions: true },
+  // Reviews a built task: could its tests pass while the behaviour is wrong? Writes instructions for
+  // the implementer. Bash lets it read diffs, run the suites and try mutations, which the app undoes.
+  reviewer: { tools: ["Bash", ...readOnly], projectInstructions: true },
 };
 
 // The project's instruction files, relative to the project folder.

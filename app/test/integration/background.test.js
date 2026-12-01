@@ -26,7 +26,7 @@ const anything = (overrides = {}) =>
 
 let tasks; // the task folders per status, as the fake main process has them
 let completeCalls; // the tasks passed to window.work.completeTask
-let runs; // the agent runs the window started: "testing", "testWriting" or "implementation"
+let runs; // the agent runs the window started: "testing", "testWriting", "implementation" or "review"
 let stops; // the agent runs the window stopped
 
 // An agent API whose run() waits until the test answers it, and whose progress the test sends.
@@ -53,7 +53,8 @@ const testingApi = agentApi("testing", {
 });
 const testWritingApi = agentApi("testWriting");
 const implementationApi = agentApi("implementation");
-const apis = [testingApi, testWritingApi, implementationApi];
+const reviewApi = agentApi("review");
+const apis = [testingApi, testWritingApi, implementationApi, reviewApi];
 
 let shell;
 let refreshTasks;
@@ -81,6 +82,7 @@ before(async () => {
     testing: testingApi,
     testWriting: testWritingApi,
     implementation: implementationApi,
+    review: reviewApi,
     setup: anything({ config: async () => ({ testSuites: [{ name: "Unit", command: "npm test" }] }) }),
   });
   globalThis.window = window;
@@ -237,6 +239,12 @@ test("the loop keeps running through all its steps while the user is on a draft,
   assert.equal(statusOf("Ready", "Sign in"), "running");
 
   implementationApi.pending({ result: { ok: true, summary: "Built it.", failures: [] } });
+  await settle();
+  await settle();
+  assert.deepEqual(runs, ["testing", "testWriting", "implementation", "review"], "the task is reviewed next, in the background");
+  assert.deepEqual(completeCalls, [], "the task does not move before the review passes");
+
+  reviewApi.pending({ result: { ok: true, summary: "Approved.", issues: [], testGaps: [], failures: [] } });
   await settle();
   await settle();
   await settle();
