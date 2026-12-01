@@ -28,8 +28,8 @@ function readPrompt(name) {
   return fs.readFileSync(path.join(promptsDir, `${name}.md`), "utf8").trim();
 }
 
-test("the app has the chat, writer, tester, test-builder, test-writer and implementer agents", () => {
-  assert.deepEqual(agentNames, ["chat", "writer", "tester", "test-builder", "test-writer", "implementer"]);
+test("the app has the chat, writer, spec-verifier, tester, test-builder, test-writer and implementer agents", () => {
+  assert.deepEqual(agentNames, ["chat", "writer", "spec-verifier", "tester", "test-builder", "test-writer", "implementer"]);
   assert.throws(() => agent("nobody"), /No agent named nobody/);
 });
 
@@ -49,6 +49,7 @@ test("each agent gets its own tools", async () => {
   const expected = {
     chat: "Read,Glob,Grep",
     writer: "Read,Glob,Grep",
+    "spec-verifier": "Read,Glob,Grep",
     tester: "Bash,Read,Glob,Grep",
     "test-builder": "Bash,Edit,Write,Read,Glob,Grep",
     "test-writer": "Bash,Edit,Write,Read,Glob,Grep",

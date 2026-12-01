@@ -9,9 +9,17 @@ const TurndownService = require("turndown");
 
 const readySpec = "# Greet by name\n\nThe greeting says the user's name.";
 const draftSpec = "# Something new\n\nFill this out.";
+const clarifiedSpec = "# Greet by name\n\nThe greeting says the user's first name.";
+const clear = { has_issues: false, questions: [], message: "The specification is clear and consistent." };
+const withIssues = {
+  has_issues: true,
+  questions: [{ section: "3. In-depth Description", question: "\"The name\" can be the first or full name. Which one?" }],
+  message: "One thing is unclear.",
+};
 
 let calls; // every call to window.work.writing: { name, args }
 let reviews; // what the next submitSpec calls answer, in turn
+let checks; // what the next verifySpec calls answer, in turn; a clear spec when empty
 
 // The main process side of the writing module. Methods the window may add for this task
 // (e.g. one that saves the editor's spec) are recorded and answer with the open task.
@@ -28,13 +36,26 @@ const knownWriting = {
   ask: async () => ({ result: "An answer." }),
   submitSpec: async () => {
     const review = reviews.shift();
-    currentTask = review.needs_more_info ? "drafts/1-greet-by-name" : "ready/1-greet-by-name";
+    currentTask = "drafts/1-greet-by-name";
     return { result: review, task: currentTask, file: `.product-loop/tasks/${currentTask}/1-specification.md` };
   },
   mergeAnswers: async () => {
-    currentTask = "ready/1-greet-by-name";
+    currentTask = "drafts/1-greet-by-name";
     return {
       result: { specification: readySpec, message: "Merged your answers." },
+      task: currentTask,
+      file: `.product-loop/tasks/${currentTask}/1-specification.md`,
+    };
+  },
+  verifySpec: async () => {
+    const check = checks.shift() || clear;
+    if (!check.has_issues) currentTask = "ready/1-greet-by-name";
+    return { result: check, task: currentTask, file: `.product-loop/tasks/${currentTask}/1-specification.md` };
+  },
+  mergeClarifications: async () => {
+    currentTask = "ready/1-greet-by-name";
+    return {
+      result: { specification: clarifiedSpec, message: "Clarified the greeting." },
       task: currentTask,
       file: `.product-loop/tasks/${currentTask}/1-specification.md`,
     };
@@ -106,6 +127,7 @@ before(async () => {
 beforeEach(async () => {
   calls = [];
   reviews = [];
+  checks = [];
   // Back to the empty window, as when the app has just opened.
   writingModule.endQA();
   writingModule.store.set({ current: null });
@@ -292,4 +314,73 @@ test("Save and close after Claude updated the spec saves it without Claude and c
   );
   assert.equal(calls.slice(before).filter((c) => c.name === "submitSpec").length, 0, "it is not submitted to Claude again");
   assert.ok(!$("#editor"), "the editor is closed");
+});
+
+// --- Verifying the spec once the writer is done -------------------------------------
+
+const callsOf = (name) => calls.filter((c) => c.name === name);
+
+test("a spec the writer accepts is verified before it is ready", async () => {
+  await newTaskAccepted();
+
+  assert.equal(callsOf("verifySpec").length, 1, "the spec-verifier checked the spec");
+  assert.deepEqual(callsOf("verifySpec")[0].args[0], [], "there were no agreed answers");
+  assert.ok(chatTexts().some((t) => t.includes("The specification is clear and consistent.")));
+  assert.ok(chatTexts().some((t) => t.includes("Ready: saved to")));
+  assert.equal(buttonText(), "Save and close");
+});
+
+test("after the writer merges the answers, the verifier gets the agreed answers", async () => {
+  await newTaskMerged();
+
+  assert.equal(callsOf("verifySpec").length, 1, "the spec-verifier checked the merged spec");
+  assert.deepEqual(callsOf("verifySpec")[0].args[0], [
+    { section: "Edge Cases", question: "What if the name is empty?", answer: "Then say hello." },
+  ]);
+});
+
+test("the verifier's questions are asked in the chat and its clarifications make the spec ready", async () => {
+  await writingModule.newTask();
+  await settle();
+  reviews.push(accepted);
+  checks.push(withIssues);
+  click(footButton());
+  await settle();
+
+  assert.ok(chatTexts().some((t) => t.includes("One thing is unclear.")), "the verifier says what it found");
+  assert.ok(chatTexts().some((t) => t.includes("Which one?")), "the verifier's question is asked");
+  assert.equal(buttonText(), "Submit", "the spec is not ready while the verifier has questions");
+  assert.equal(callsOf("mergeAnswers").length, 0);
+
+  shell.get().inputMode.send("The first name.");
+  await settle();
+
+  const merges = callsOf("mergeClarifications");
+  assert.equal(merges.length, 1, "the verifier merges the clarifications");
+  assert.equal(merges[0].args[0][0].answer, "The first name.");
+  assert.equal(callsOf("verifySpec").length, 1, "the clarified spec is not verified again");
+  assert.ok(chatTexts().some((t) => t.includes("Clarified the greeting.")));
+  assert.ok(chatTexts().some((t) => t.includes("Ready: saved to")));
+  assert.ok($("#editor").textContent.includes("first name"), "the clarified spec is in the editor");
+  assert.equal(buttonText(), "Save and close");
+});
+
+test("a failed verification can be tried again", async () => {
+  await writingModule.newTask();
+  await settle();
+  reviews.push(accepted);
+  const real = knownWriting.verifySpec;
+  knownWriting.verifySpec = async () => ({ error: "boom" });
+  click(footButton());
+  await settle();
+  knownWriting.verifySpec = real;
+
+  assert.ok(chatTexts().some((t) => t.includes("Error: boom")));
+  assert.equal(buttonText(), "Submit");
+  const again = [...document.querySelectorAll("#messages button")].find((b) => b.textContent.trim() === "Try again");
+  click(again);
+  await settle();
+
+  assert.equal(callsOf("verifySpec").length, 2);
+  assert.equal(buttonText(), "Save and close");
 });

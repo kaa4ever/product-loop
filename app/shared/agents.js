@@ -27,6 +27,9 @@ const definitions = {
   chat: { tools: readOnly, projectInstructions: false },
   // Reviews task specifications and merges the user's answers into them.
   writer: { tools: readOnly, projectInstructions: false },
+  // Re-reads a specification the writer finished, looks for contradictions and ambiguities,
+  // and merges the user's clarifications into it.
+  "spec-verifier": { tools: readOnly, projectInstructions: false },
   // Finds and runs the project's test suites, and answers questions about the run.
   tester: { tools: ["Bash", ...readOnly], projectInstructions: true },
   // Suggests test suites for a project that has none and, once the user accepts, creates them

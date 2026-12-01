@@ -1,7 +1,10 @@
 // Writing tasks: the specification editor, images, Claude's review of a submitted spec,
-// and merging the user's answers to Claude's questions into the spec.
-// Claude's part is done by the "writer" agent (shared/agents.js). Each task has its own
+// merging the user's answers to Claude's questions into the spec, and verifying the result.
+// The review and the merge are done by the "writer" agent (shared/agents.js). Each task has its own
 // writer conversation: the spec is saved as <task folder>/1-specification.md, the session id in .session.
+// When the writer is done (no questions, or the answers are merged), the "spec-verifier" agent re-reads
+// the spec and the agreed answers in a fresh conversation, looking for contradictions and ambiguities.
+// Its questions are asked in the chat too, and it merges the answers. Only a verified spec is ready.
 const { ipcMain, dialog, BrowserWindow } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -17,7 +20,9 @@ const rootDir = path.join(__dirname, "..", "..", "..");
 const newTaskTemplate = path.join(rootDir, "templates", "task-template.md");
 const reviewPromptFile = path.join(rootDir, "prompts", "1-2-specification-review.md");
 const mergePromptFile = path.join(rootDir, "prompts", "1-3-specification-merge.md");
-const writer = agent("writer");
+const verifyPromptFile = path.join(rootDir, "prompts", "1-4-specification-verification.md");
+const clarifyPromptFile = path.join(rootDir, "prompts", "1-5-specification-clarification-merge.md");
+const agents = { writer: agent("writer"), verifier: agent("spec-verifier") };
 
 // Shape of Claude's answer when it reviews a submitted specification.
 const reviewSchema = {
@@ -38,6 +43,17 @@ const reviewSchema = {
   required: ["needs_more_info", "questions", "message", "short_name"],
 };
 
+// Shape of the verifier's answer when it checks the spec for contradictions and ambiguities.
+const verifySchema = {
+  type: "object",
+  properties: {
+    has_issues: { type: "boolean" },
+    questions: reviewSchema.properties.questions,
+    message: { type: "string" },
+  },
+  required: ["has_issues", "questions", "message"],
+};
+
 // Shape of Claude's answer when it merges the user's answers into the specification.
 const mergeSchema = {
   type: "object",
@@ -49,19 +65,22 @@ const mergeSchema = {
 };
 
 let task = ""; // "status/name", empty until the first Submit of something new
-let sessionId = "";
+let sessionId = ""; // the writer's conversation for the task
+let verifierSessionId = ""; // the verifier's conversation, new for each verification
 let busy = false;
 
 function taskDir() {
   return taskPath(task);
 }
 
-async function run(prompt, schema) {
+// who: "writer" or "verifier", the agent that answers.
+async function run(prompt, schema, who = "writer") {
   if (busy) return { error: "Claude is still answering." };
   busy = true;
   try {
-    const answer = await writer.ask(prompt, { sessionId, schema });
-    sessionId = answer.sessionId;
+    const answer = await agents[who].ask(prompt, { sessionId: who === "writer" ? sessionId : verifierSessionId, schema });
+    if (who === "writer") sessionId = answer.sessionId;
+    else verifierSessionId = answer.sessionId;
     return { result: answer.result };
   } catch (e) {
     return { error: e.message };
@@ -134,6 +153,34 @@ function specFile() {
   return path.join(".product-loop", "tasks", task, specFileName);
 }
 
+// [{ section, question, answer }] as a numbered list for a prompt; "" answers are skipped.
+function formatAnswers(items) {
+  return (items || [])
+    .map((q, i) => `${i + 1}. ${q.section ? `(${q.section}) ` : ""}${q.question}\nAnswer: ${String(q.answer || "").trim() || "(skipped)"}`)
+    .join("\n\n");
+}
+
+const nonEmptyQuestions = (questions) => (questions || []).filter((q) => String(q.question || "").trim());
+
+// Has an agent merge answers into the saved spec and saves the result in tasks/<status>/.
+async function mergeAnswers(items, promptFile, who, status) {
+  if (!task) return { error: "Submit the specification first." };
+  const prompt = fs.readFileSync(promptFile, "utf8")
+    .replace("{{specification}}", () => readSpec(task).trim())
+    .replace("{{answers}}", () => formatAnswers(items));
+  const answer = await run(prompt, mergeSchema, who);
+  if (answer.error) return answer;
+  const merged = String(answer.result.specification || "").trim();
+  if (!merged) return { error: "Claude returned an empty specification." };
+  try {
+    saveTask(merged);
+    moveTask(status);
+  } catch (e) {
+    return { error: `Could not save the specification: ${e.message}` };
+  }
+  return { result: { specification: readSpec(task), message: answer.result.message }, task, file: specFile() };
+}
+
 // --- IPC ---------------------------------------------------------------------
 function register() {
   // Opens a task ("status/name") in the editor and continues its Claude conversation.
@@ -193,20 +240,20 @@ function register() {
 
   // Sends the filled-out spec to Claude and saves it as a draft in tasks/drafts/<N>-<name>/.
   // If Claude has questions, they go back to the window, which asks them one at a time
-  // and then calls writing:merge-answers. With no questions the task moves to tasks/ready/.
-  // Editing a ready task works the same way: new questions move it back to drafts.
+  // and then calls writing:merge-answers. With no questions the window calls writing:verify-spec.
+  // Editing a ready task works the same way: it moves back to drafts until it is verified again.
   ipcMain.handle("writing:submit-spec", async (_event, markdown) => {
     const spec = String(markdown || "").trim();
     if (!spec) return { error: "The specification is empty." };
     const answer = await run(fs.readFileSync(reviewPromptFile, "utf8") + spec, reviewSchema);
     if (answer.error) return answer;
     const review = answer.result;
-    review.questions = (review.questions || []).filter((q) => String(q.question || "").trim());
+    review.questions = nonEmptyQuestions(review.questions);
     review.needs_more_info = review.needs_more_info && review.questions.length > 0;
     try {
       if (!task) task = `drafts/${newTaskName(review.short_name)}`;
       saveTask(spec);
-      moveTask(review.needs_more_info ? "drafts" : "ready");
+      moveTask("drafts");
     } catch (e) {
       return { error: `Could not save the specification: ${e.message}` };
     }
@@ -227,28 +274,40 @@ function register() {
     return { task, file: specFile() };
   });
 
-  // Has Claude merge the answers ([{ section, question, answer }], "" for a skipped
-  // question) into the saved spec. The updated spec is saved and the task moves to ready.
-  ipcMain.handle("writing:merge-answers", async (_event, items) => {
+  // Has the writer merge the answers ([{ section, question, answer }], "" for a skipped
+  // question) into the saved spec. The updated spec is saved; the task stays in drafts until
+  // the window has it verified (writing:verify-spec).
+  ipcMain.handle("writing:merge-answers", (_event, items) => mergeAnswers(items, mergePromptFile, "writer", "drafts"));
+
+  // The writer is done: the verifier re-reads the saved spec and the answers the writer merged
+  // (items, [] when there were no questions) in a new conversation, looking for contradictions
+  // and ambiguities. With none, the task moves to tasks/ready/. Otherwise the window asks the
+  // verifier's questions one at a time and calls writing:merge-clarifications.
+  ipcMain.handle("writing:verify-spec", async (_event, items) => {
     if (!task) return { error: "Submit the specification first." };
-    const answers = (items || [])
-      .map((q, i) => `${i + 1}. ${q.section ? `(${q.section}) ` : ""}${q.question}\nAnswer: ${String(q.answer || "").trim() || "(skipped)"}`)
-      .join("\n\n");
-    const prompt = fs.readFileSync(mergePromptFile, "utf8")
-      .replace("{{specification}}", () => readSpec(task).trim())
-      .replace("{{answers}}", () => answers);
-    const answer = await run(prompt, mergeSchema);
+    if (busy) return { error: "Claude is still answering." };
+    verifierSessionId = "";
+    const prompt = fs.readFileSync(verifyPromptFile, "utf8")
+      .replace("{{answers}}", () => formatAnswers(items) || "(none: the writer had no questions)")
+      .replace("{{specification}}", () => readSpec(task).trim());
+    const answer = await run(prompt, verifySchema, "verifier");
     if (answer.error) return answer;
-    const merged = String(answer.result.specification || "").trim();
-    if (!merged) return { error: "Claude returned an empty specification." };
-    try {
-      saveTask(merged);
-      moveTask("ready");
-    } catch (e) {
-      return { error: `Could not save the specification: ${e.message}` };
+    const check = answer.result;
+    check.questions = nonEmptyQuestions(check.questions);
+    check.has_issues = check.has_issues && check.questions.length > 0;
+    if (!check.has_issues) {
+      try {
+        moveTask("ready");
+      } catch (e) {
+        return { error: `Could not save the specification: ${e.message}` };
+      }
     }
-    return { result: { specification: readSpec(task), message: answer.result.message }, task, file: specFile() };
+    return { ...answer, task, file: specFile() };
   });
+
+  // Has the verifier merge the user's clarifications into the saved spec, in the same
+  // conversation as its check. The updated spec is saved and the task moves to ready.
+  ipcMain.handle("writing:merge-clarifications", (_event, items) => mergeAnswers(items, clarifyPromptFile, "verifier", "ready"));
 }
 
 module.exports = { register };

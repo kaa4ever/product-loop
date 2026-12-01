@@ -17,6 +17,9 @@ contextBridge.exposeInMainWorld("work", {
     // Saves the spec as it is in the editor to the open task, without asking Claude.
     saveSpec: (markdown) => ipcRenderer.invoke("writing:save-spec", markdown),
     mergeAnswers: (items) => ipcRenderer.invoke("writing:merge-answers", items),
+    // The spec-verifier checks the saved spec for contradictions and ambiguities.
+    verifySpec: (items) => ipcRenderer.invoke("writing:verify-spec", items),
+    mergeClarifications: (items) => ipcRenderer.invoke("writing:merge-clarifications", items),
     saveImage: (bytes, type) => ipcRenderer.invoke("writing:save-image", bytes, type),
     pickImages: () => ipcRenderer.invoke("writing:pick-images"),
   },

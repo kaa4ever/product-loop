@@ -11,7 +11,7 @@ const api = window.work.writing;
 export const store = createStore({
   current: null, // "status/name", "" for a new unsaved task, null when the editor is not shown
   title: "",
-  qa: null, // { questions, answers } while the user answers Claude's questions
+  qa: null, // { questions, answers, by } while the user answers Claude's questions; by: "writer" or "verifier"
   accepted: false, // Claude accepted the spec as it is in the editor; the button is Save and close
   // What to load into the editor. Bumping `version` replaces the editor's content.
   doc: { markdown: "", version: 0, focus: false },
@@ -135,12 +135,13 @@ function setTask(task) {
 }
 
 // Sends the editor to Claude. If Claude has questions, they are asked one at a time
-// in the chat (task in drafts); a complete spec moves the task to Ready.
+// in the chat (task in drafts); a complete spec is then verified (verify).
 export async function submit() {
   const markdown = editorMarkdown();
   const { qa, current } = store.get();
   if (!markdown || shell.get().busy || qa || current === null) return;
   say("note", "Specification submitted.");
+  let verifyNext = null; // the agreed answers, once the writer is done
   setBusy(true);
   const thinking = startThinking();
   try {
@@ -149,18 +150,49 @@ export async function submit() {
     if (data.error) return say("error", "Error: " + data.error);
     const review = data.result;
     setTask(data.task);
+    say("note", "Draft saved to " + data.file);
     if (review.needs_more_info) {
-      say("note", "Draft saved to " + data.file);
       if (review.message) say("assistant", review.message);
-      startQA(review.questions);
+      startQA(review.questions, "writer");
     } else {
       say("assistant", review.message || "The specification is complete.");
-      say("note", "Ready: saved to " + data.file);
-      if (editorMarkdown() === markdown) store.set({ accepted: true });
+      verifyNext = [];
     }
   } catch (e) {
     thinking.stop();
     say("error", "Error: " + e.message);
+  } finally {
+    setBusy(false);
+    refreshTasks();
+  }
+  if (verifyNext) verify(verifyNext);
+}
+
+// The writer is done: the spec-verifier re-reads the saved spec and the agreed answers
+// (items) for contradictions and ambiguities. Its questions are asked in the chat like the
+// writer's; with none, the task moves to Ready with the button on Save and close.
+async function verify(items) {
+  const before = editorMarkdown();
+  say("note", "Checking the specification for contradictions and ambiguities.");
+  setBusy(true);
+  const thinking = startThinking();
+  try {
+    const data = await api.verifySpec(items);
+    thinking.stop();
+    if (data.error) return retry(data.error, () => verify(items));
+    const check = data.result;
+    setTask(data.task);
+    if (check.has_issues) {
+      if (check.message) say("assistant", check.message);
+      startQA(check.questions, "verifier");
+    } else {
+      say("assistant", check.message || "The specification is clear and consistent.");
+      say("note", "Ready: saved to " + data.file);
+      if (editorMarkdown() === before) store.set({ accepted: true });
+    }
+  } catch (e) {
+    thinking.stop();
+    retry(e.message, () => verify(items));
   } finally {
     setBusy(false);
     refreshTasks();
@@ -188,10 +220,10 @@ export async function saveAndClose() {
 
 // --- Questions and answers ---------------------------------------------------
 // Claude's questions are asked one at a time in the chat, and the chat input takes
-// the answers. When the last one is answered (or skipped), Claude merges the
-// answers into the spec.
-function startQA(questions) {
-  store.set({ qa: { questions, answers: [] } });
+// the answers. When the last one is answered (or skipped), the agent that asked them
+// (by: "writer" or "verifier") merges the answers into the spec.
+function startQA(questions, by) {
+  store.set({ qa: { questions, answers: [], by } });
   setInputMode({ placeholder: "Your answer", send: answer, skip: () => answer("") });
   askNext();
 }
@@ -218,45 +250,50 @@ function answer(text) {
   if (answers.length < qa.questions.length) return askNext();
   const items = qa.questions.map((q, i) => ({ section: q.section, question: q.question, answer: answers[i] }));
   endQA();
-  merge(items);
+  merge(items, qa.by);
 }
 
-// Sends all answers to Claude, which merges them into the spec. The updated spec
-// replaces the editor content and the task moves to Ready, with the button on Save and close.
-async function merge(items) {
+// Sends all answers to Claude, which merges them into the spec; the updated spec replaces
+// the editor content. After the writer's merge the spec is verified; after the verifier's
+// it is Ready, with the button on Save and close.
+async function merge(items, by) {
   say("note", "All questions answered. Claude is updating the specification.");
+  let verifyNext = null;
   setBusy(true);
   const thinking = startThinking();
   try {
-    const data = await api.mergeAnswers(items);
+    const data = by === "verifier" ? await api.mergeClarifications(items) : await api.mergeAnswers(items);
     thinking.stop();
-    if (data.error) return mergeFailed(items, data.error);
+    if (data.error) return retry(data.error, () => merge(items, by));
     setTask(data.task);
-    // Claude wrote this spec, so it is accepted as it is: Save and close until the user edits it.
-    store.set((s) => ({
-      doc: { markdown: data.result.specification, version: s.doc.version + 1, focus: false },
-      accepted: true,
-    }));
+    store.set((s) => ({ doc: { markdown: data.result.specification, version: s.doc.version + 1, focus: false } }));
     say("assistant", data.result.message || "The specification is updated.");
-    say("note", "Ready: saved to " + data.file);
+    if (by === "verifier") {
+      // Claude wrote this spec, so it is accepted as it is: Save and close until the user edits it.
+      store.set({ accepted: true });
+      say("note", "Ready: saved to " + data.file);
+    } else {
+      verifyNext = items;
+    }
   } catch (e) {
     thinking.stop();
-    mergeFailed(items, e.message);
+    retry(e.message, () => merge(items, by));
   } finally {
     setBusy(false);
     refreshTasks();
   }
+  if (verifyNext) verify(verifyNext);
 }
 
-// Keeps the answers so the merge can be tried again without answering everything anew.
-function mergeFailed(items, message) {
+// Keeps the answers (in again) so the step can be tried again without answering everything anew.
+function retry(message, again) {
   say("error", "Error: " + message);
   const id = addMessage("action", {
     label: "Try again",
     onClick: () => {
       if (shell.get().busy) return;
       removeMessage(id);
-      merge(items);
+      again();
     },
   });
 }
