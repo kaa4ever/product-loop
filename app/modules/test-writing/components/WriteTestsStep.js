@@ -12,6 +12,8 @@ import { ProgressItem } from "../../testing/components/ProgressItem.js";
 import { store, canStart, readLog } from "../renderer.js";
 
 const results = { done: ["Failing tests written", "passed"], failed: ["Failing tests not ready", "failed"] };
+// A run that succeeded without tests: the task is purely visual.
+const resultOf = (state, tests) => (state === "done" && !tests.length ? ["Failing tests not needed", "passed"] : results[state]);
 // The state of a progress item: running while its phase works, and pending when the run was stopped there.
 const phaseStates = { writing: "running", verifying: "running", done: "passed", failed: "failed", idle: "pending" };
 
@@ -56,7 +58,7 @@ function RunItems({ state, phase, tests = [], note, earlier }) {
                 ${tests.map((t) => html`<${TestItem} key=${t.key} ...${t} />`)}
               <//>
             `}
-            ${results[state] && html`<${ProgressItem} label=${results[state][0]} state=${results[state][1]} />`}
+            ${results[state] && html`<${ProgressItem} label=${resultOf(state, tests)[0]} state=${resultOf(state, tests)[1]} />`}
           `
         : html`
             ${tests.map((t) => html`<${TestItem} key=${t.key} ...${t} />`)}

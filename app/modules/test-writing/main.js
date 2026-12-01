@@ -7,7 +7,8 @@
 //   2. A separate "tester" agent runs the suites and checks that each new and updated test fails, and fails
 //      because the behaviour is missing, and that no other test fails (prompts/3-2-verify-failing-tests.md).
 // The step succeeds when both hold. The tests are then listed in <task folder>/2-failing-tests.md,
-// for the next step of the loop.
+// for the next step of the loop. A purely visual task (styling, layout, icons) needs no new tests: when the
+// writer writes none and says the task is visual only, the step succeeds without step 2, with an empty list.
 // Progress is sent to the window as "test-writing:progress" events: the agents' own events
 // (text, tool, output), plus { kind: "phase", phase: "writing" | "verifying" } and
 // { kind: "tests", tests } once the tests are written.
@@ -41,8 +42,9 @@ const writeSchema = {
       },
     },
     removed: { type: "array", items: { type: "string" } },
+    visualOnly: { type: "boolean" },
   },
-  required: ["summary", "tests", "removed"],
+  required: ["summary", "tests", "removed", "visualOnly"],
 };
 
 const verifySchema = {
@@ -96,9 +98,13 @@ function saveTests(task, tests, removed, summary) {
   const lines = [
     "# Failing tests",
     "",
-    "Written or updated before the task was built. Each one fails now and must pass once the task is done.",
-    "",
-    ...tests.map((t) => `- ${t.suite} | \`${t.file}\` | ${t.name}: ${t.change === "updated" ? "(updated) " : ""}${t.scenario}`),
+    ...(tests.length
+      ? [
+          "Written or updated before the task was built. Each one fails now and must pass once the task is done.",
+          "",
+          ...tests.map((t) => `- ${t.suite} | \`${t.file}\` | ${t.name}: ${t.change === "updated" ? "(updated) " : ""}${t.scenario}`),
+        ]
+      : ["None. The task is purely visual, so no new tests were written. Every existing test must still pass once the task is done."]),
     "",
     ...(removed.length ? ["## Removed tests", "", "Existing tests deleted because the task removes the behaviour they checked.", "", ...removed.map((r) => `- ${r}`), ""] : []),
     "## Summary",
@@ -111,7 +117,7 @@ function saveTests(task, tests, removed, summary) {
 
 function register() {
   // Writes failing tests for a ready task ("ready/name") and checks that they fail.
-  // Resolves with { result: { ok, summary, tests: [{ suite, file, name, scenario, change, state, reason }], removed, otherFailures } },
+  // Resolves with { result: { ok, summary, tests: [{ suite, file, name, scenario, change, state, reason }], removed, otherFailures, visualOnly } },
   // { stopped: true } or { error }.
   ipcMain.handle("test-writing:run", async (event, task) => {
     if (current) return { error: "Failing tests are already being written." };
@@ -130,7 +136,12 @@ function register() {
       const written = await runAgent(writer, writePrompt, { schema: writeSchema, onEvent: send, log });
       const tests = written.tests || [];
       const removed = written.removed || [];
-      if (!tests.length) return { result: { ok: false, summary: written.summary, tests: [], removed, otherFailures: [] } };
+      if (!tests.length) {
+        // A purely visual task needs no failing tests; any other task without tests is not ready.
+        const visualOnly = written.visualOnly === true;
+        if (visualOnly) saveTests(task, [], removed, written.summary);
+        return { result: { ok: visualOnly, visualOnly, summary: written.summary, tests: [], removed, otherFailures: [] } };
+      }
       send({ kind: "tests", tests });
 
       send({ kind: "phase", phase: "verifying" });

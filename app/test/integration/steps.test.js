@@ -284,6 +284,26 @@ test("Write failing tests keeps its title and lists the tests under both of its 
   assert.equal(labels.at(-1), "Failing tests written", `the result is the last item, got: ${JSON.stringify(labels)}`);
 });
 
+test("Write failing tests succeeds without tests when the task is purely visual", async () => {
+  testing.store.set({ testState: "passed" });
+  await settle();
+
+  const run = testWriting.writeTests(task);
+  await settle();
+  testWritingApi.pending({
+    result: { ok: true, visualOnly: true, summary: "Only colours change.", tests: [], removed: [], otherFailures: [] },
+  });
+  assert.equal(await run, "done");
+  await settle();
+
+  assert.equal(step("write-tests-step").getAttribute("data-state"), "done");
+  click(step("write-tests-step"));
+  await settle();
+  assert.ok(step("write-tests-step").textContent.includes("No tests needed: the task is purely visual."));
+  const labels = labelsOf("write-tests-step");
+  assert.equal(labels.at(-1), "Failing tests not needed", `the result is the last item, got: ${JSON.stringify(labels)}`);
+});
+
 // --- Implement --------------------------------------------------------------------
 
 test("Implement keeps its title, keeps one item per round, and adds Implementation failed as the last item", async () => {

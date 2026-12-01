@@ -25,9 +25,12 @@ Steps:
 
 Earlier attempts: this task may already have tests from an earlier attempt that were not committed (check `git status` and `git diff`). Build on them and fix them instead of adding the same tests again. An earlier implementation attempt may have failed because an existing test checked the old behaviour: look for that case in step 3.
 
-If the specification asks for nothing that can be tested automatically with the suites above, write no tests and explain why in "summary".
+Purely visual tasks: if the task only changes how things look, not how they behave (styling, colours, spacing, layout, fonts, icons, animations), it needs no new tests. Write no new tests, set "visualOnly" to true, and say so in "summary". That is a fine result. Still do step 3: an existing test that checks something the task changes must be updated or deleted, or the implementer is blocked. A task that changes any logic, data, text a user reads, flow or state is not purely visual, even when it also changes how things look.
+
+If the task is not purely visual but asks for nothing else that can be tested automatically with the suites above, write no tests, set "visualOnly" to false and explain why in "summary".
 
 Your answer:
+- "visualOnly": true only when the task is purely visual and you wrote no new tests for that reason (see above).
 - "summary": a short Markdown report for the user: the existing tests you updated or deleted, the new scenarios you covered, the files you added or changed, and anything in the specification that you could not test, and why.
 - "tests": each test you updated or wrote, with:
   - "suite": the name of its suite, exactly as in the list above.

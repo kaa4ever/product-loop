@@ -1,6 +1,6 @@
 // The tasks with one status ("drafts", "ready" or "completed"). open("status/name") is called on click,
 // remove("status/name") when the trash can at the right of a row is clicked. Without remove, there is no trash can.
-// The task whose loop runs shows an animated play icon at the right of its row; a task whose loop failed
+// The task whose loop runs shows a play icon with a spinning arc around it at the right of its row; a task whose loop failed
 // while the user was elsewhere shows an X, and a task that was just completed a check, until it is opened.
 // The icon only shows the state: clicking it opens the task like the rest of the row.
 import { html, shell, prettyName } from "../shell.js";
