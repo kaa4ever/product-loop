@@ -26,7 +26,7 @@ const anything = (overrides = {}) =>
 
 let tasks; // the task folders per status, as the fake main process has them
 let completeCalls; // the tasks passed to window.work.completeTask
-let runs; // the agent runs the window started: "testing", "testWriting", "implementation" or "review"
+let runs; // the agent runs the window started: "testing", "testWriting", "implementation", "review" or "correctness"
 let stops; // the agent runs the window stopped
 
 // An agent API whose run() waits until the test answers it, and whose progress the test sends.
@@ -54,7 +54,8 @@ const testingApi = agentApi("testing", {
 const testWritingApi = agentApi("testWriting");
 const implementationApi = agentApi("implementation");
 const reviewApi = agentApi("review");
-const apis = [testingApi, testWritingApi, implementationApi, reviewApi];
+const correctnessApi = agentApi("correctness");
+const apis = [testingApi, testWritingApi, implementationApi, reviewApi, correctnessApi];
 
 let shell;
 let refreshTasks;
@@ -83,6 +84,7 @@ before(async () => {
     testWriting: testWritingApi,
     implementation: implementationApi,
     review: reviewApi,
+    correctness: correctnessApi,
     setup: anything({ config: async () => ({ testSuites: [{ name: "Unit", command: "npm test" }] }) }),
   });
   globalThis.window = window;
@@ -245,6 +247,12 @@ test("the loop keeps running through all its steps while the user is on a draft,
   assert.deepEqual(completeCalls, [], "the task does not move before the review passes");
 
   reviewApi.pending({ result: { ok: true, summary: "Approved.", issues: [], testGaps: [], failures: [] } });
+  await settle();
+  await settle();
+  assert.deepEqual(runs, ["testing", "testWriting", "implementation", "review", "correctness"], "its correctness is reviewed next, in the background");
+  assert.deepEqual(completeCalls, [], "the task does not move before the correctness review passes");
+
+  correctnessApi.pending({ result: { ok: true, summary: "No bugs.", bugs: [], failures: [] } });
   await settle();
   await settle();
   await settle();

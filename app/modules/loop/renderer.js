@@ -17,7 +17,8 @@ import { createStore, shell, runChat, refreshTasks, readOnly, dropParked, setSta
 import { store as testing, runTests, stopTests, onTaskOpened } from "../testing/renderer.js";
 import { store as writing, writeTests, stopWriting } from "../test-writing/renderer.js";
 import { store as implementation, implement, stopImplementing } from "../implementation/renderer.js";
-import { store as reviewing, review, stopReviewing, onReviewed } from "../review/renderer.js";
+import { store as reviewing, review, stopReviewing } from "../review/renderer.js";
+import { store as correctness, reviewCorrectness, stopCorrectness, onCorrect } from "../correctness/renderer.js";
 
 const view = (s) => s.get();
 const ofRun = (s) => s.run.get();
@@ -54,6 +55,15 @@ export const steps = [
     failed: (at = view) => at(reviewing).state === "failed",
     run: (task) => review(task),
     stop: stopReviewing,
+  },
+  {
+    name: "Review correctness",
+    done: (at = view) => at(correctness).state === "done",
+    started: (at = view) => at(correctness).state !== "idle",
+    // Like Implement: what the user can do after a failed correctness review is not decided yet, so the loop stops here.
+    failed: (at = view) => at(correctness).state === "failed",
+    run: (task) => reviewCorrectness(task),
+    stop: stopCorrectness,
   },
 ];
 
@@ -130,7 +140,7 @@ export async function completeTask(task) {
   await refreshTasks();
 }
 
-// Review is the last step.
-onReviewed(completeTask);
+// Review correctness is the last step.
+onCorrect(completeTask);
 
 onTaskOpened(() => store.set({ running: false, pausing: false }));

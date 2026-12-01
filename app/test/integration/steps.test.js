@@ -42,12 +42,14 @@ const testingApi = agentApi({
 const testWritingApi = agentApi();
 const implementationApi = agentApi();
 const reviewApi = agentApi();
+const correctnessApi = agentApi();
 
 let shell;
 let testing;
 let testWriting;
 let implementation;
 let reviewing;
+let correctness;
 
 before(async () => {
   const window = domino.createWindow('<!doctype html><html><body><div id="app"></div></body></html>');
@@ -62,6 +64,7 @@ before(async () => {
     testWriting: anything(testWritingApi),
     implementation: anything(implementationApi),
     review: anything(reviewApi),
+    correctness: anything(correctnessApi),
     setup: anything({ config: async () => ({ testSuites: [{ name: "Unit", command: "npm test" }] }) }),
   });
   globalThis.window = window;
@@ -80,6 +83,7 @@ before(async () => {
   testWriting = await import("../../modules/test-writing/renderer.js");
   implementation = await import("../../modules/implementation/renderer.js");
   reviewing = await import("../../modules/review/renderer.js");
+  correctness = await import("../../modules/correctness/renderer.js");
   const { html } = await import("../../ui/shell.js");
   preact.render(html`<${App} />`, document.getElementById("app"));
   await settle();
@@ -384,6 +388,55 @@ test("a failed Review adds Review failed as the last item", async () => {
   await settle();
   assert.equal(step("review-step").getAttribute("data-state"), "failed");
   assert.deepEqual(labelsOf("review-step"), ["Reviewing", "Review failed"]);
+});
+
+// --- Review correctness -----------------------------------------------------------
+
+test("Review correctness is locked until the task is reviewed, lists each hunt and fix, and adds No bugs found as the last item", async () => {
+  testing.store.set({ testState: "passed" });
+  testWriting.store.set({ state: "done" });
+  implementation.store.set({ state: "done" });
+  await settle();
+  assert.equal(titleOf("correctness-step"), "Review correctness");
+  assert.equal(step("correctness-step").getAttribute("data-state"), "locked", "locked until the task is reviewed");
+  assert.equal(await correctness.reviewCorrectness(task), "idle", "it does not start before the task is reviewed");
+
+  reviewing.store.set({ state: "done" });
+  await settle();
+  assert.equal(step("correctness-step").getAttribute("data-state"), "idle");
+
+  const run = correctness.reviewCorrectness(task);
+  await settle();
+  correctnessApi.progress({ kind: "phase", phase: "hunting", round: 1 });
+  correctnessApi.progress({ kind: "hunt", bugs: 2 });
+  correctnessApi.progress({ kind: "phase", phase: "fixing-bugs", round: 1 });
+  correctnessApi.progress({ kind: "phase", phase: "testing" });
+  correctnessApi.progress({ kind: "tests", passed: true, failures: 0 });
+  correctnessApi.progress({ kind: "phase", phase: "hunting", round: 2 });
+  await settle();
+  assert.ok(isExpanded("correctness-step"));
+  assert.deepEqual(labelsOf("correctness-step"), ["Hunting for bugs", "Fixing bugs", "Running tests", "Hunting for bugs"]);
+
+  correctnessApi.pending({ result: { ok: true, summary: "No bugs.", bugs: [], failures: [] } });
+  assert.equal(await run, "done");
+  await settle();
+  assert.equal(step("correctness-step").getAttribute("data-state"), "done");
+  click(step("correctness-step"));
+  await settle();
+  assert.deepEqual(labelsOf("correctness-step"), ["Hunting for bugs", "Fixing bugs", "Running tests", "Hunting for bugs", "No bugs found"]);
+});
+
+test("a failed Review correctness adds Correctness review failed as the last item", async () => {
+  reviewing.store.set({ state: "done" });
+  await settle();
+  const run = correctness.reviewCorrectness(task);
+  await settle();
+  correctnessApi.progress({ kind: "phase", phase: "hunting", round: 1 });
+  correctnessApi.pending({ result: { ok: false, summary: "Off by one.", bugs: [{ title: "One too many", kind: "off-by-one", file: "src/a.js", specification: "x" }], failures: [] } });
+  assert.equal(await run, "failed");
+  await settle();
+  assert.equal(step("correctness-step").getAttribute("data-state"), "failed");
+  assert.deepEqual(labelsOf("correctness-step"), ["Hunting for bugs", "Correctness review failed"]);
 });
 
 // --- Log details ------------------------------------------------------------------

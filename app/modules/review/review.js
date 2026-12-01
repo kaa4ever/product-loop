@@ -25,7 +25,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { agent } = require("../../shared/agents");
 const { readConfig, taskExists, taskPath, projectDir } = require("../../shared/project");
-const { readSpec, failingTestsFileName, readImplementedFiles, writeImplementation, implementationFileName, reviewFileName } = require("../../shared/spec");
+const { readSpec, failingTestsFileName, readImplementedFiles, addToImplementation, reviewFileName } = require("../../shared/spec");
 const { takeSnapshot, changedSince, restore, isTestFile } = require("../../shared/snapshot");
 const { buildUntilGreen, listedTestFiles, fill, summarySchema } = require("../implementation/implement");
 
@@ -158,7 +158,7 @@ async function reviewTask(task, send = () => {}) {
       const full = { summary: String(review.summary || ""), issues: approved ? [] : issues, testGaps };
       if (approved || round === maxReviewRounds) {
         writeReport(task, { ok: approved, rounds: round + 1, review: full });
-        if (summaries.length) writeImplementation(task, readImplementationSummary(task, summaries), changedFiles());
+        if (summaries.length) addToImplementation(task, "After review", summaries, changedFiles());
         return { result: { ok: approved, summary: full.summary.trim(), issues: full.issues, testGaps, failures: [] } };
       }
       previous = full;
@@ -194,18 +194,6 @@ async function reviewTask(task, send = () => {}) {
     snapshot = null;
     stopping = false;
   }
-}
-
-// The Implement step's summary with what the review rounds changed added below it.
-function readImplementationSummary(task, summaries) {
-  let text = "";
-  try {
-    text = fs.readFileSync(path.join(taskPath(task), implementationFileName), "utf8");
-  } catch {
-    // No summary from the Implement step.
-  }
-  const built = text.replace(/^# Implementation\s*/, "").split(/^## Changed files$/m)[0].trim();
-  return [built, `## After review\n\n${summaries.join("\n\n")}`].filter(Boolean).join("\n\n");
 }
 
 // True while a task is being reviewed.

@@ -76,6 +76,19 @@ contextBridge.exposeInMainWorld("work", {
     items: (task) => ipcRenderer.invoke("review:items", task),
     saveItems: (task, data) => ipcRenderer.invoke("review:save-items", task, data),
   },
+  correctness: {
+    // Hunts for bugs in a reviewed task, writes a specification for each and has the implementer fix them.
+    // Stopping rolls back the changes made since the step started.
+    run: (task) => ipcRenderer.invoke("correctness:run", task),
+    stop: () => ipcRenderer.invoke("correctness:stop"),
+    // Calls fn with each progress event of the bug hunter, the implementer and the tester.
+    onProgress: (fn) => ipcRenderer.on("correctness:progress", (_event, progress) => fn(progress)),
+    // The step's agent log for a task ("status/name"), resolves with { result: text }.
+    log: (task) => ipcRenderer.invoke("correctness:log", task),
+    // The step's saved items for a task: { result: { runs } | null }; saveItems saves them.
+    items: (task) => ipcRenderer.invoke("correctness:items", task),
+    saveItems: (task, data) => ipcRenderer.invoke("correctness:save-items", task, data),
+  },
   setup: {
     // The saved project configuration ({ testSuites }), or null before the wizard was saved.
     config: () => ipcRenderer.invoke("setup:config"),

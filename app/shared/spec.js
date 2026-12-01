@@ -1,7 +1,8 @@
 // A task's specification file, <task folder>/1-specification.md, shared by all modules,
 // the name of the list of failing tests written for it, <task folder>/2-failing-tests.md,
-// what the Implement step built, <task folder>/3-implementation.md, and the Review step's
-// report, <task folder>/4-review.md.
+// what the Implement step built, <task folder>/3-implementation.md, the Review step's
+// report, <task folder>/4-review.md, and the Review correctness step's report with the bug
+// specifications it wrote, <task folder>/5-correctness.md.
 const fs = require("node:fs");
 const path = require("node:path");
 const { taskPath } = require("./project");
@@ -10,6 +11,7 @@ const specFileName = "1-specification.md";
 const failingTestsFileName = "2-failing-tests.md";
 const implementationFileName = "3-implementation.md";
 const reviewFileName = "4-review.md";
+const correctnessFileName = "5-correctness.md";
 
 // Links to images/<file> in the task folder become absolute paths, for the window and Claude.
 function toAbsoluteImages(markdown, dir) {
@@ -44,13 +46,28 @@ function readImplementedFiles(task) {
   return [...section.matchAll(/^- `([^`]+)`/gm)].map((m) => m[1]);
 }
 
+// Adds what a later step changed to the task's 3-implementation.md: the implementer's summaries under
+// `heading`, below what was there, and the full list of source files changed for the task.
+function addToImplementation(task, heading, summaries, files) {
+  let text = "";
+  try {
+    text = fs.readFileSync(path.join(taskPath(task), implementationFileName), "utf8");
+  } catch {
+    // No summary from the Implement step.
+  }
+  const built = text.replace(/^# Implementation\s*/, "").split(/^## Changed files$/m)[0].trim();
+  writeImplementation(task, [built, `## ${heading}\n\n${summaries.join("\n\n")}`].filter(Boolean).join("\n\n"), files);
+}
+
 module.exports = {
   specFileName,
   failingTestsFileName,
   implementationFileName,
   reviewFileName,
+  correctnessFileName,
   toAbsoluteImages,
   readSpec,
   writeImplementation,
   readImplementedFiles,
+  addToImplementation,
 };

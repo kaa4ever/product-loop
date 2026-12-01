@@ -1,0 +1,36 @@
+You built this task earlier, all its tests pass and its tests were reviewed, but an independent bug hunter found bugs the tests do not catch. Fix them from the bug specifications below. This is round {{round}} of {{rounds}}.
+
+The task specification:
+
+<specification>
+{{spec}}
+</specification>
+
+The tests written for the task. Those marked "(updated)" are existing tests that were changed to check the new behaviour:
+
+<failing-tests>
+{{tests}}
+</failing-tests>
+
+The project's configured test suites (name: command):
+{{suites}}
+
+The source files changed for the task so far:
+{{files}}
+
+The bug specifications:
+
+<bug-specifications>
+{{bugs}}
+</bug-specifications>
+
+Steps:
+1. Read the bug specifications, the task specification and the code they point to. Do not ask any questions. The task specification comes first: where a bug specification asks for more than the task specification, fix only what the task needs, and say so.
+2. Write one short message saying what you will fix.
+3. Fix each bug in the source code. Meet every acceptance criterion, for the whole class of input it describes, not only the example. Keep every test passing.
+4. You may run the code and the suites to check your work. A separate test agent runs them all when you are done, and a new bug hunter then checks your fixes.
+
+Remember: change source code only. Never change a test file, even to add a test for a bug you fixed.
+
+Your answer:
+- "summary": a short Markdown report for the user: which bugs you fixed and how, in a few bullets.

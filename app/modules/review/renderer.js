@@ -64,6 +64,7 @@ api.onProgress((p) => {
 });
 
 // Called with the task ("ready/name") right after it was reviewed and approved, open or in the background.
+// The next step, Review correctness, follows it in the loop.
 const doneListeners = new Set();
 export const onReviewed = (fn) => doneListeners.add(fn);
 

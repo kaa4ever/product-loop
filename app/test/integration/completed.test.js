@@ -25,7 +25,7 @@ const anything = (overrides = {}) =>
 
 let tasks; // the task folders per status, as the fake main process has them
 let completeCalls; // the tasks passed to window.work.completeTask
-let runs; // the agent runs the window started: "testing", "testWriting", "implementation" or "review"
+let runs; // the agent runs the window started: "testing", "testWriting", "implementation", "review" or "correctness"
 
 // An agent API whose run() waits until the test answers it.
 function agentApi(name, extra = {}) {
@@ -51,6 +51,7 @@ const testingApi = agentApi("testing", {
 const testWritingApi = agentApi("testWriting");
 const implementationApi = agentApi("implementation");
 const reviewApi = agentApi("review");
+const correctnessApi = agentApi("correctness");
 
 let shell;
 let refreshTasks;
@@ -78,6 +79,7 @@ before(async () => {
     testWriting: testWritingApi,
     implementation: implementationApi,
     review: reviewApi,
+    correctness: correctnessApi,
     setup: anything({ config: async () => ({ testSuites: [{ name: "Unit", command: "npm test" }] }) }),
   });
   globalThis.window = window;
@@ -174,6 +176,11 @@ test("when the last step of the loop passes, the task moves to Completed and sta
   assert.deepEqual(runs, ["implementation", "review"], "the implemented task is reviewed next");
   assert.deepEqual(completeCalls, [], "the task does not move before the last step passes");
   reviewApi.pending({ result: { ok: true, summary: "Approved.", issues: [], testGaps: [], failures: [] } });
+  await settle();
+  await settle();
+  assert.deepEqual(runs, ["implementation", "review", "correctness"], "the reviewed task's correctness is reviewed next");
+  assert.deepEqual(completeCalls, [], "the task does not move before the last step passes");
+  correctnessApi.pending({ result: { ok: true, summary: "No bugs.", bugs: [], failures: [] } });
   await run;
   await settle();
   await settle();
@@ -189,6 +196,7 @@ test("when the last step of the loop passes, the task moves to Completed and sta
   assert.equal(active.querySelector(".task-name").textContent.trim(), "Greet by name");
   assert.equal($("#implement-step")?.getAttribute("data-state"), "done", "the steps still show that they passed");
   assert.equal($("#review-step")?.getAttribute("data-state"), "done");
+  assert.equal($("#correctness-step")?.getAttribute("data-state"), "done");
 });
 
 // --- A completed task is read-only --------------------------------------------------

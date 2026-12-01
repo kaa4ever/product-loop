@@ -7,7 +7,9 @@
 #write-tests-step[data-state="done"] .step-icon svg,
 #write-tests-step[data-state="failed"] .step-icon svg { width: 18px; height: 18px; margin-left: 0; }
 /* Locked until the tests have passed. */
+#write-tests-step[data-state="idle"] h2,
 #write-tests-step[data-state="locked"] h2 { color: var(--muted); }
+#write-tests-step[data-state="idle"] .step-icon,
 #write-tests-step[data-state="locked"] .step-icon { background: rgba(255, 255, 255, 0.05); color: var(--muted); }
 #write-tests-step[data-state="failed"] .step-icon { background: rgba(255, 123, 114, 0.14); color: #ff7b72; }
 /* While working, the icon is a red stop sign. */

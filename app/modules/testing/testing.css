@@ -25,6 +25,9 @@
 #test-step[data-state="failed"] .icon-failed { display: block; }
 #test-step[data-state="passed"] .step-icon svg,
 #test-step[data-state="failed"] .step-icon svg { width: 18px; height: 18px; margin-left: 0; }
+/* Until the tests start, the step is faded gray, like a locked step. */
+#test-step[data-state="idle"] h2 { color: var(--muted); }
+#test-step[data-state="idle"] .step-icon { background: rgba(255, 255, 255, 0.05); color: var(--muted); }
 #test-step[data-state="failed"] .step-icon { background: rgba(255, 123, 114, 0.14); color: #ff7b72; }
 /* While running, the icon is a red stop sign. */
 #test-step[data-state="running"] .step-icon { background: rgba(255, 123, 114, 0.14); color: #ff7b72; }

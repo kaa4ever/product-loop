@@ -42,6 +42,9 @@ const definitions = {
   // Reviews a built task: could its tests pass while the behaviour is wrong? Writes instructions for
   // the implementer. Bash lets it read diffs, run the suites and try mutations, which the app undoes.
   reviewer: { tools: ["Bash", ...readOnly], projectInstructions: true },
+  // Hunts for bugs that survive a green test suite in a reviewed task, and writes a bug specification for
+  // each one, for the implementer. Bash lets it run the code to reproduce bugs; the app undoes its changes.
+  "bug-hunter": { tools: ["Bash", ...readOnly], projectInstructions: true },
 };
 
 // The project's instruction files, relative to the project folder.

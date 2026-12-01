@@ -16,6 +16,7 @@ const testing = require("./modules/testing/main");
 const testWriting = require("./modules/test-writing/main");
 const implementation = require("./modules/implementation/main");
 const review = require("./modules/review/main");
+const correctness = require("./modules/correctness/main");
 const setup = require("./modules/setup/main");
 
 function argValue(name) {
@@ -87,6 +88,7 @@ testing.register();
 testWriting.register();
 implementation.register();
 review.register();
+correctness.register();
 setup.register();
 
 // Dev mode (--dev): reload the window when a renderer file (index.html, *.css,
@@ -144,5 +146,6 @@ app.on("will-quit", () => {
   testWriting.stop();
   implementation.stopAndRollBack();
   review.stopAndRollBack();
+  correctness.stopAndRollBack();
   setup.stop();
 });
