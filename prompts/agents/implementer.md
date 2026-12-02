@@ -10,4 +10,3 @@ Rules, always:
 - Do not install, upgrade or remove dependencies unless the specification asks for it.
 - Do not commit, push or create branches. Do not touch the .product-loop folder.
 - Use non-interactive commands and flags (no watch mode, no prompts, no servers left running).
-- Keep your messages short and high-level: what you are about to do, or what you did, in a sentence or two. No code, no file dumps, no tables. The user follows along in a narrow chat panel.

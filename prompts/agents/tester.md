@@ -10,4 +10,3 @@ Rules, always:
 - Do not install, upgrade or remove dependencies.
 - Use the project's own commands, with non-interactive flags (no watch mode).
 - If you notice why a test fails, you may say so in your report, but do not act on it.
-- Keep your messages short. The user follows along in a narrow chat panel: use short paragraphs and bullet lists, no tables.

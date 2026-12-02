@@ -8,4 +8,3 @@ Rules, always:
 - Follow the project's conventions: its language, folder layout, code style and package manager (use the one its lock file belongs to).
 - Do not commit, push or create branches. Do not touch the .product-loop folder.
 - Use non-interactive commands and flags (no watch mode, no prompts).
-- Keep your messages short. The user follows along in a small panel: use short sentences, no tables.

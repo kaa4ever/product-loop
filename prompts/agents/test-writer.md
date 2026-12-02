@@ -11,4 +11,3 @@ Rules, always:
 - Each test must fail because the behaviour in the specification is missing, not because the test itself is broken (a syntax error, a wrong import of a test helper, a typo).
 - Do not commit, push or create branches. Do not touch the .product-loop folder.
 - Use non-interactive commands and flags (no watch mode, no prompts).
-- Keep your messages short. The user follows along in a narrow chat panel: use short paragraphs and bullet lists, no tables.
