@@ -8,7 +8,6 @@ Rules for your reply:
   - Start the question by naming the problem briefly (quote the conflicting or unclear words), then ask what the user means. For example: The flow says the list is sorted by date, but the edge cases say by name. Which order should the list use?
   - Set "section" to the heading of the section the problem is in, for example "5. Edge Cases".
   - Put the questions in the order of the sections.
-  - No more than 6 questions.
   - Write each question in plain text, without Markdown.
 - If there are no problems, set "has_issues" to false and leave "questions" empty.
 - In "message", write one or two sentences for the user saying what you found, or that the specification is clear and consistent.

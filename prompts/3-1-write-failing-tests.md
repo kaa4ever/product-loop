@@ -23,8 +23,6 @@ Steps:
 6. Update and delete the existing tests, then write the new ones.
 7. Run the suites you changed, to check that your tests load and run, and that each updated and new test fails because the behaviour is missing. If a test fails for another reason (a syntax error, a wrong import, a typo in the test), fix the test. If a test passes, the behaviour already exists: change or drop that test (for an updated test, put it back as it was), and say so.
 
-Earlier attempts: this task may already have tests from an earlier attempt that were not committed (check `git status` and `git diff`). Build on them and fix them instead of adding the same tests again. An earlier implementation attempt may have failed because an existing test checked the old behaviour: look for that case in step 3.
-
 Purely visual tasks: if the task only changes how things look, not how they behave (styling, colours, spacing, layout, fonts, icons, animations), it needs no new tests. Write no new tests, set "visualOnly" to true, and say so in "summary". That is a fine result. Still do step 3: an existing test that checks something the task changes must be updated or deleted, or the implementer is blocked. A task that changes any logic, data, text a user reads, flow or state is not purely visual, even when it also changes how things look.
 
 If the task is not purely visual but asks for nothing else that can be tested automatically with the suites above, write no tests, set "visualOnly" to false and explain why in "summary".

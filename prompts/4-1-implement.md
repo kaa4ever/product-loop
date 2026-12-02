@@ -22,8 +22,6 @@ Steps:
 4. Write the source code.
 5. You may run the suites to check your work. A separate test agent runs them all when you are done.
 
-Earlier attempts: the project may already have uncommitted changes from an earlier attempt (check `git status` and `git diff`). Build on them.
-
 Remember: change source code only. Never change a test file. Build only what the specification asks for and do not go outside its boundaries.
 
 Your answer:

@@ -5,7 +5,7 @@ Rules for your reply:
   - Each question asks about one thing, and can be answered on its own in a few sentences.
   - Set "section" to the heading of the section the question belongs to, for example "5. Edge Cases".
   - Put the questions in the order of the sections.
-  - Ask only what a developer needs. No more than 8 questions.
+  - Ask only what a developer needs.
   - Write each question in plain text, without Markdown.
 - If you have what you need, set "needs_more_info" to false and leave "questions" empty.
 - Always set "short_name" to a short name for the feature in lowercase kebab-case, 2 to 4 words (for example "dark-mode-toggle").

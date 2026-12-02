@@ -2,7 +2,7 @@ This project has no automated test suites yet. Analyze it and suggest the test s
 
 Find out what the project is and how it is built: its languages, frameworks, package manager, how it is started, and its most important parts. Skip dependency folders such as node_modules and vendor.
 
-Then suggest one to three test suites that fit the project and give it the most value for the least setup. Start with fast unit tests of the core logic. Suggest integration or end-to-end (E2E) tests only when they clearly fit, for example E2E tests for a web app whose value is in its user interface. Prefer the test framework that is standard for the project's stack.
+Then suggest the test suites that fit the project and give it the most value for the least setup. Start with fast unit tests of the core logic. Suggest integration or end-to-end (E2E) tests only when they clearly fit, for example E2E tests for a web app whose value is in its user interface. Prefer the test framework that is standard for the project's stack.
 
 Your answer:
 - "summary": one or two sentences on what the project is built with and why these suites fit it.
