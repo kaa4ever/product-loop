@@ -92,9 +92,7 @@ export const shell = createStore({
 
 // Answers a question typed in the chat, per view: async (question) => { result } or { error }.
 // Each module adds its own.
-export const askers = {
-  empty: (question) => window.work.ask(question),
-};
+export const askers = {};
 
 // A completed task ("completed/name") is read-only: its steps can be browsed, but nothing runs.
 export const isCompleted = (task) => String(task || "").startsWith("completed/");

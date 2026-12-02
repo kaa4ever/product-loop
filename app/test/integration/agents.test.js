@@ -28,26 +28,25 @@ function readPrompt(name) {
   return fs.readFileSync(path.join(promptsDir, `${name}.md`), "utf8").trim();
 }
 
-test("the app has the chat, writer, spec-verifier, tester, test-builder, test-writer, implementer, reviewer and bug-hunter agents", () => {
-  assert.deepEqual(agentNames, ["chat", "writer", "spec-verifier", "tester", "test-builder", "test-writer", "implementer", "reviewer", "bug-hunter"]);
+test("the app has the writer, spec-verifier, tester, test-builder, test-writer, implementer, reviewer and bug-hunter agents", () => {
+  assert.deepEqual(agentNames, ["writer", "spec-verifier", "tester", "test-builder", "test-writer", "implementer", "reviewer", "bug-hunter"]);
   assert.throws(() => agent("nobody"), /No agent named nobody/);
 });
 
 test("an agent runs in the project folder with its system prompt and its tools", async () => {
-  fake.respondJson({ result: "hi", session_id: "chat-1" });
-  const answer = await agent("chat").ask("Hello");
-  assert.deepEqual(answer, { result: "hi", sessionId: "chat-1" });
+  fake.respondJson({ result: "hi", session_id: "writer-1" });
+  const answer = await agent("writer").ask("Hello");
+  assert.deepEqual(answer, { result: "hi", sessionId: "writer-1" });
 
   const { args, cwd } = fake.lastCall();
   assert.equal(cwd, projectDir);
   assert.equal(flag(args, "-p"), "Hello");
-  assert.equal(flag(args, "--system-prompt"), `${readPrompt("chat")}\n\nThe project folder, your working directory, is ${projectDir}`);
+  assert.equal(flag(args, "--system-prompt"), `${readPrompt("writer")}\n\nThe project folder, your working directory, is ${projectDir}`);
   assert.equal(flag(args, "--tools"), "Read,Glob,Grep");
 });
 
 test("each agent gets its own tools", async () => {
   const expected = {
-    chat: "Read,Glob,Grep",
     writer: "Read,Glob,Grep",
     "spec-verifier": "Read,Glob,Grep",
     tester: "Bash,Read,Glob,Grep",
@@ -73,8 +72,8 @@ test("a call can narrow the agent's tools but not add to them", async () => {
   await agent("tester").ask("x", { tools: [] });
   assert.equal(flag(fake.lastCall().args, "--tools"), "");
 
-  await assert.rejects(agent("chat").ask("x", { tools: ["Read", "Bash", "Write"] }), {
-    message: "The chat agent may not use Bash, Write.",
+  await assert.rejects(agent("spec-verifier").ask("x", { tools: ["Read", "Bash", "Write"] }), {
+    message: "The spec-verifier agent may not use Bash, Write.",
   });
   assert.throws(() => agent("writer").start("x", { tools: ["Edit"] }), /The writer agent may not use Edit/);
 });
@@ -83,8 +82,8 @@ test("a session started by one agent cannot be continued by another", async () =
   fake.respondJson({ result: "", session_id: "writer-session" });
   await agent("writer").ask("x");
 
-  await assert.rejects(agent("chat").ask("x", { sessionId: "writer-session" }), {
-    message: "Session writer-session belongs to the writer agent, not chat.",
+  await assert.rejects(agent("spec-verifier").ask("x", { sessionId: "writer-session" }), {
+    message: "Session writer-session belongs to the writer agent, not spec-verifier.",
   });
 
   fake.respondJson({ result: "", session_id: "writer-session" });
@@ -99,7 +98,7 @@ test("sessions from start() are owned too, and unknown sessions are trusted", as
   assert.throws(() => agent("test-builder").start("x", { sessionId: "tester-run" }), /belongs to the tester agent/);
 
   fake.respondJson({ result: "" });
-  await agent("chat").ask("x", { sessionId: "saved-earlier" });
+  await agent("writer").ask("x", { sessionId: "saved-earlier" });
   assert.equal(flag(fake.lastCall().args, "--resume"), "saved-earlier");
 });
 
@@ -127,7 +126,7 @@ test("agents with project instructions get the project's CLAUDE.md files", async
 
 test("agents without project instructions do not get them", async () => {
   fs.writeFileSync(path.join(projectDir, "CLAUDE.md"), "Use tabs.");
-  for (const name of ["chat", "writer"]) {
+  for (const name of ["writer", "spec-verifier"]) {
     fake.respondJson({ result: "" });
     await agent(name).ask("x");
     assert.ok(!flag(fake.lastCall().args, "--system-prompt").includes("Use tabs."), name);

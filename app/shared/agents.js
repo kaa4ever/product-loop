@@ -23,8 +23,6 @@ const readOnly = ["Read", "Glob", "Grep"];
 // projectInstructions: true adds the project's own CLAUDE.md files (see projectInstructionFiles)
 // to the agent's system prompt. Your personal ~/.claude/CLAUDE.md is never added.
 const definitions = {
-  // Answers questions in the chat when no task is open.
-  chat: { tools: readOnly, projectInstructions: false },
   // Reviews task specifications and merges the user's answers into them.
   writer: { tools: readOnly, projectInstructions: false },
   // Re-reads a specification the writer finished, looks for contradictions and ambiguities,

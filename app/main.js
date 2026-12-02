@@ -10,7 +10,6 @@ const fs = require("node:fs");
 const path = require("node:path");
 const project = require("./shared/project");
 const { agent } = require("./shared/agents");
-const { chatPrompt } = require("./shared/chat");
 const writing = require("./modules/writing/main");
 const testing = require("./modules/testing/main");
 const testWriting = require("./modules/test-writing/main");
@@ -64,25 +63,6 @@ ipcMain.handle("delete-task", async (event, task) => {
   }
 });
 
-// A question typed in the chat while no task is open: the "chat" agent, one conversation for the whole app.
-const chat = agent("chat");
-let chatSession = "";
-let chatBusy = false;
-ipcMain.handle("ask", async (_event, message) => {
-  const question = String(message || "").trim();
-  if (!question) return { error: "Empty message." };
-  if (chatBusy) return { error: "Claude is still answering." };
-  chatBusy = true;
-  try {
-    const answer = await chat.ask(chatPrompt(question), { sessionId: chatSession });
-    chatSession = answer.sessionId;
-    return { result: answer.result };
-  } catch (e) {
-    return { error: e.message };
-  } finally {
-    chatBusy = false;
-  }
-});
 writing.register();
 testing.register();
 testWriting.register();

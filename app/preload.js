@@ -7,8 +7,6 @@ contextBridge.exposeInMainWorld("work", {
   completeTask: (task) => ipcRenderer.invoke("complete-task", task),
   // Asks for confirmation, then deletes a draft or ready task ("status/name").
   deleteTask: (task) => ipcRenderer.invoke("delete-task", task),
-  // A question typed in the chat while no task is open.
-  ask: (message) => ipcRenderer.invoke("ask", message),
   writing: {
     openTask: (name) => ipcRenderer.invoke("writing:open-task", name),
     newTask: () => ipcRenderer.invoke("writing:new-task"),

@@ -60,7 +60,6 @@ Every call to Claude goes through an agent from `app/shared/agents.js`. An agent
 
 | Agent | Role | Tools | Project instructions |
 |---|---|---|---|
-| `chat` | Answers chat questions when no task is open | Read, Glob, Grep | No |
 | `writer` | Reviews task specifications and merges the user's answers into them | Read, Glob, Grep | No |
 | `spec-verifier` | Re-reads a spec the writer finished for contradictions and ambiguities, and merges the user's clarifications into it | Read, Glob, Grep | No |
 | `tester` | Finds the project's test suites (setup) and runs the configured ones | Bash, Read, Glob, Grep | Yes |
