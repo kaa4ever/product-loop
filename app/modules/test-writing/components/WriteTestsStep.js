@@ -3,7 +3,7 @@
 // Clicking the rest of the card shows or hides the items listed below it; while it works, the step stays open.
 // The title stays the same. Its progress items ("Writing failing tests", "Checking that the new tests fail")
 // both list the tests, and the result is the last item. Earlier runs (also those saved in the task folder) stay
-// listed above the latest one. A done or failed step has a "+ Log details" link at its bottom, for the step's agent log.
+// listed above the latest one. A step with a finished run (also one sent back, or saved earlier) has a "+ Log details" link at its bottom, for the step's agent log.
 // The step is locked until the "Run test suite" step has passed. The CSS shows only the icon for the current data-state.
 import { html, shell } from "../../../ui/shell.js";
 import { LogDetails } from "../../../ui/components/LogDetails.js";
@@ -106,7 +106,7 @@ export function WriteTestsStep() {
       </div>
       ${open && history.map((r, i) => html`<${RunItems} key=${i} ...${r} earlier=${hasBody || i < history.length - 1} />`)}
       ${open && hasBody && html`<${RunItems} state=${state} phase=${phase} tests=${tests} note=${note} />`}
-      ${open && results[state] && html`<${LogDetails} key=${active} load=${readLog} openRaw=${openLog} />`}
+      ${open && !working && (results[state] || history.length > 0) && html`<${LogDetails} key=${active} load=${readLog} openRaw=${openLog} />`}
     </div>
   `;
 }

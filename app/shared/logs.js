@@ -114,6 +114,11 @@ function describeTool(name, input = {}) {
       return { label: `Searched for ${input.pattern}${input.path ? ` in ${short(input.path)}` : ""}`, detail: JSON.stringify(input, null, 2) };
     case "Glob":
       return { label: `Listed ${input.pattern}${input.path ? ` in ${short(input.path)}` : ""}`, detail: JSON.stringify(input, null, 2) };
+    case "StructuredOutput": {
+      // The agent's final answer, e.g. why a review sent the task back. Opening it shows all of it.
+      const summary = firstLine(input.summary || input.result || "");
+      return { label: summary ? `Answered: ${summary}` : "Answered", detail: JSON.stringify(input, null, 2) };
+    }
     default:
       return { label: name, detail: JSON.stringify(input, null, 2) };
   }
@@ -125,8 +130,8 @@ const resultText = (content) =>
 // One run of an agent's log (as startAgentLog wrote it), made readable for a person:
 //   { agent, step, at, prompt, events, status: "passed" | "failed" | "stopped", durationMs, turns, filesChanged }
 // events, in order: { kind: "text", text } for what the agent said, and
-// { kind: "tool", name, label, detail, output, error } for each thing it did. System noise
-// (rate limits, thinking, the final structured answer) is left out.
+// { kind: "tool", name, label, detail, output, error } for each thing it did, ending with its final
+// structured answer ("Answered: …"). System noise (rate limits, thinking) is left out.
 function parseRun(text) {
   const head = text.match(/^=== run · (.+?) · (.+?) · (\S+) ===\n/) || [];
   const run = { step: head[1] || "", agent: head[2] || "", at: head[3] || "", prompt: "", events: [], status: "stopped", durationMs: 0, turns: 0, filesChanged: 0 };
@@ -159,7 +164,6 @@ function parseRun(text) {
       if (data.type === "assistant" && part.type === "text" && part.text.trim()) {
         run.events.push({ kind: "text", text: part.text.trim() });
       } else if (data.type === "assistant" && part.type === "tool_use") {
-        if (part.name === "StructuredOutput") continue;
         const { changes, ...tool } = describeTool(part.name, part.input);
         if (changes) changed.add(changes);
         const event = { kind: "tool", name: part.name, ...tool, detail: clip(tool.detail), output: "", error: false };

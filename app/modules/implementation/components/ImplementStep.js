@@ -3,7 +3,7 @@
 // Clicking the rest of the card shows or hides its items: one status line per round of writing,
 // running tests and fixing, and the result as the last item. The details are in the Agent Chat.
 // The title stays the same, and the step stays open while it works. Earlier runs (also those saved in the
-// task folder) stay listed above the latest one. A done or failed step has a "+ Log details" link at its
+// task folder) stay listed above the latest one. A step with a finished run (also one sent back, or saved earlier) has a "+ Log details" link at its
 // bottom, for the step's agent log.
 // A run that builds a reviewer's findings starts with a "Sent back by Review" (or Review correctness) item,
 // and while it works the title has the same line below it.
@@ -72,7 +72,7 @@ export function ImplementStep() {
       </div>
       ${open && history.map((r, i) => html`<${RunItems} key=${i} ...${r} earlier=${ran || i < history.length - 1} />`)}
       ${open && ran && (items.length > 0 || result) && html`<${RunItems} state=${state} items=${items} sentBackBy=${sentBackBy} />`}
-      ${open && result && html`<${LogDetails} key=${active} load=${readLog} openRaw=${openLog} />`}
+      ${open && !working && (result || history.length > 0) && html`<${LogDetails} key=${active} load=${readLog} openRaw=${openLog} />`}
     </div>
   `;
 }

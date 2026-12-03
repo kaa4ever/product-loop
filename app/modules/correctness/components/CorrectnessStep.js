@@ -3,7 +3,7 @@
 // Clicking the rest of the card shows or hides its items: one status line per bug hunt, round of fixing bugs,
 // test run and fix, and the result as the last item. The details are in the Agent Chat.
 // The title stays the same, and the step stays open while it works. Earlier runs (also those saved in the
-// task folder) stay listed above the latest one. A done or failed step has a "+ Log details" link at its
+// task folder) stay listed above the latest one. A step with a finished run (also one sent back, or saved earlier) has a "+ Log details" link at its
 // bottom, for the step's agent log.
 // The step is locked until the task is reviewed.
 // The CSS shows only the icon for the current data-state.
@@ -66,7 +66,7 @@ export function CorrectnessStep() {
       </div>
       ${open && history.map((r, i) => html`<${RunItems} key=${i} ...${r} earlier=${ran || i < history.length - 1} />`)}
       ${open && ran && (items.length > 0 || result) && html`<${RunItems} state=${state} items=${items} />`}
-      ${open && result && html`<${LogDetails} key=${active} load=${readLog} openRaw=${openLog} />`}
+      ${open && !working && (result || history.length > 0) && html`<${LogDetails} key=${active} load=${readLog} openRaw=${openLog} />`}
     </div>
   `;
 }

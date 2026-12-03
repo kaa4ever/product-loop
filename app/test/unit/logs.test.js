@@ -24,11 +24,11 @@ const raw = [
   assistant({ type: "tool_use", id: "t2", name: "Edit", input: { file_path: "/work/app/a.css", old_string: "x", new_string: "y" } }),
   toolResult("t2", [{ type: "text", text: "ok" }]),
   assistant({ type: "tool_use", id: "t3", name: "Write", input: { file_path: "/work/app/b.css", content: "z" } }),
-  assistant({ type: "tool_use", id: "t4", name: "StructuredOutput", input: { ok: true } }),
+  assistant({ type: "tool_use", id: "t4", name: "StructuredOutput", input: { ok: false, summary: "Two bugs found.\nMore.", bugs: ["a"] } }),
   line({ type: "result", subtype: "success", is_error: false, duration_ms: 28000, num_turns: 9 }),
 ].join("\n");
 
-test("a run gives its agent, prompt, outcome and what the agent said and did, without system noise", () => {
+test("a run gives its agent, prompt, outcome and what the agent said and did, without system noise, ending with its answer", () => {
   const run = parseRun(raw);
   assert.equal(run.agent, "implementer");
   assert.equal(run.step, "implement");
@@ -40,7 +40,7 @@ test("a run gives its agent, prompt, outcome and what the agent said and did, wi
   assert.equal(run.filesChanged, 2);
   assert.deepEqual(
     run.events.map((e) => e.kind === "text" ? `say: ${e.text}` : e.label),
-    ["say: I'll fade the idle steps.", "Ran npm test", "Edited a.css", "Wrote b.css"],
+    ["say: I'll fade the idle steps.", "Ran npm test", "Edited a.css", "Wrote b.css", "Answered: Two bugs found."],
   );
 });
 

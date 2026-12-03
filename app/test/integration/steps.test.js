@@ -505,3 +505,23 @@ test("a failed step has a + Log details link too", async () => {
   assert.ok(isExpanded("implement-step"));
   assert.ok(sizeOf("implement-step") > collapsed, "the step expands further to show the log");
 });
+
+test("a step whose last run was sent back to Implement, or that only has saved runs, still has a + Log details link", async () => {
+  testing.store.set({ testState: "passed" });
+  testWriting.store.set({ state: "done" });
+  implementation.store.set({ state: "done" });
+  reviewing.store.set({ state: "idle", open: true, history: [{ state: "done", items: [] }] });
+  correctness.store.set({ state: "idle", open: true, history: [{ state: "sent-back", items: [{ key: "1", phase: "hunting", state: "failed" }] }] });
+  await settle();
+
+  for (const id of ["review-step", "correctness-step"]) {
+    assert.ok(isExpanded(id));
+    const link = logLinkOf(id);
+    assert.ok(link, `${id} shows a Log details link`);
+    assert.equal(link.textContent.replace(/\s+/g, " ").trim(), "+ Log details");
+  }
+
+  correctness.store.set({ state: "working" });
+  await settle();
+  assert.equal(Boolean(logLinkOf("correctness-step")), false, "a running step has no Log details link");
+});

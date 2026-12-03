@@ -66,7 +66,7 @@ export function TestStep() {
       ${open && history.map((r, i) => html`<${RunItems} key=${i} ...${r} earlier=${ran || i < history.length - 1} />`)}
       ${open && ran && html`<${RunItems} testState=${testState}>${hasSuites && suiteItems}<//>`}
       ${open && !ran && hasSuites && html`<ul class="suite-list">${suiteItems}</ul>`}
-      ${open && !running && results[testState] && html`<${LogDetails} key=${active} load=${readLog} openRaw=${openLog} />`}
+      ${open && !running && (results[testState] || history.length > 0) && html`<${LogDetails} key=${active} load=${readLog} openRaw=${openLog} />`}
     </div>
   `;
 }
