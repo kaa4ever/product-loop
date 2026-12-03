@@ -134,7 +134,7 @@ test("a fresh reviewer reads the plan, then the code changes against the base co
   for (const topic of ["test gaming", "tampering", "mutation", "property-based"]) assert.ok(prompt.toLowerCase().includes(topic), topic);
   assert.ok(!prompt.includes("{{"), "every placeholder is filled in");
 
-  const report = read(taskFile("4-review.md"));
+  const report = read(taskFile("5-review.md"));
   assert.match(report, /## Review 1: Approved/);
   assert.ok(report.includes("The test only uses one name."), "test gaps are in the report");
   assert.equal(rework.pendingRework(task), null);
@@ -175,7 +175,7 @@ test("issues are saved as pending rework and the step ends sent back, without ru
   assert.equal(read("src/greet.js"), built, "the reviewer's changes are gone");
   assert.deepEqual(rework.pendingRework(task), { from: "review", issues: [issue], instructions: "Use the name that is passed in for every name." });
   assert.equal(rework.goBacks(task), 1);
-  assert.match(read(taskFile("4-review.md")), /## Review 1: Sent back to Implement[\s\S]*Only greets Ann/);
+  assert.match(read(taskFile("5-review.md")), /## Review 1: Sent back to Implement[\s\S]*Only greets Ann/);
 });
 
 test("an approval with issues listed is not an approval", async () => {
@@ -192,7 +192,7 @@ test("a later review gets the findings of every earlier go-back, and its report 
   await run();
   rework.clearRework(task); // Implement built it
   const bug = { title: "Empty name", kind: "edge-case", file: "src/greet.js", specification: "x" };
-  rework.sendBack(task, "correctness", { bugs: [bug] });
+  rework.sendBack(task, "uat", { bugs: [bug] });
   rework.clearRework(task);
 
   events = [];
@@ -203,14 +203,14 @@ test("a later review gets the findings of every earlier go-back, and its report 
   assert.ok(prompt.includes(issue.problem), "the earlier review's issue");
   assert.ok(prompt.includes("Empty name"), "and the bug hunter's bug");
   assert.ok(prompt.includes(`review 3 of at most ${rework.maxGoBacks + 1}`));
-  const report = read(taskFile("4-review.md"));
+  const report = read(taskFile("5-review.md"));
   assert.match(report, /## Review 1: Sent back to Implement[\s\S]*## Review 2: Approved/);
 });
 
 test(`after ${rework.maxGoBacks} go-backs, counting both reviewers, a review that still finds issues fails the step`, async () => {
   assert.equal(rework.maxGoBacks, 3);
   rework.sendBack(task, "review", { issues: [issue], instructions: "1" });
-  rework.sendBack(task, "correctness", { bugs: [] });
+  rework.sendBack(task, "uat", { bugs: [] });
   rework.sendBack(task, "review", { issues: [issue], instructions: "3" });
   rework.clearRework(task);
   fake.queue([reject()]);
@@ -218,7 +218,7 @@ test(`after ${rework.maxGoBacks} go-backs, counting both reviewers, a review tha
   assert.deepEqual(answer.result, { ok: false, sentBack: false, summary: "The code is overfitted.", issues: [issue], testGaps: [] });
   assert.equal(rework.pendingRework(task), null, "nothing is sent back");
   assert.equal(rework.goBacks(task), 3);
-  assert.match(read(taskFile("4-review.md")), /Not approved after 3 go-backs/);
+  assert.match(read(taskFile("5-review.md")), /Not approved after 3 go-backs/);
 });
 
 // --- Stopping --------------------------------------------------------------------

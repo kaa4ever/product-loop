@@ -5,7 +5,7 @@
 //      code changes (diffed against the task's base commit, shared/git.js), and looks for bugs no test
 //      catches: off-by-one errors, edge cases nobody wrote a test for, error paths that leak (resources,
 //      secrets, half-written state, swallowed errors), input that makes it fail, and behaviour that differs
-//      from the spec (prompts/6-1-review-correctness.md). It may run the code to reproduce a bug.
+//      from the spec (prompts/5-1-uat.md). It may run the code to reproduce a bug.
 //   3. When it is done, every file outside the task folder is put back to HEAD. If that fails, the step
 //      fails, listing the files.
 //   4. If it finds no bugs, the step is done, and the loop continues with Review.
@@ -13,10 +13,10 @@
 //      (shared/rework.js) and the step ends "sent back": the loop goes back to Implement, which fixes them
 //      and commits, and then UA Testing and Review run again. After maxGoBacks go-backs (both
 //      reviewers together), a hunt that still finds bugs fails the step.
-// Each hunt, with every bug specification, is added to <task folder>/5-correctness.md.
+// Each hunt, with every bug specification, is added to <task folder>/4-uat.md.
 // When the user stops the step, all files are put back to HEAD; the step makes no commits.
 // No Electron here, so it can be tested on its own; main.js connects it to the window.
-// Progress is passed to send(progress) (the window gets it as "correctness:progress" events):
+// Progress is passed to send(progress) (the window gets it as "uat:progress" events):
 //   { kind: "phase", phase: "hunting", round }   a new item
 //   { kind: "hunt", bugs }                       how a hunt ended
 //   { kind: "text", text }                       the bug hunter's messages
@@ -25,7 +25,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { agent } = require("../../shared/agents");
 const { readConfig, taskExists, taskPath } = require("../../shared/project");
-const { readSpec, failingTestsFileName, readImplementedFiles, correctnessFileName } = require("../../shared/spec");
+const { readSpec, failingTestsFileName, readImplementedFiles, uatFileName } = require("../../shared/spec");
 const { isTestFile } = require("../../shared/snapshot");
 const gitRepo = require("../../shared/git");
 const rework = require("../../shared/rework");
@@ -33,7 +33,7 @@ const { listedTestFiles, fill, bullets, bugSpecs } = require("../implementation/
 const { earlierFindings } = require("../review/review");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
-const huntPromptFile = path.join(promptsDir, "6-1-review-correctness.md");
+const huntPromptFile = path.join(promptsDir, "5-1-uat.md");
 const bugHunter = agent("bug-hunter");
 
 const bugKinds = ["off-by-one", "edge-case", "error-path", "input", "spec-mismatch", "other"];
@@ -90,7 +90,7 @@ const cleanBugs = (bugs) =>
 
 // Adds a hunt, with every bug specification it wrote, to the report in the task folder. Earlier hunts stay.
 function addToReport(task, { outcome, summary, bugs }) {
-  const file = path.join(taskPath(task), correctnessFileName);
+  const file = path.join(taskPath(task), uatFileName);
   let text = "";
   try {
     text = fs.readFileSync(file, "utf8").trimEnd();
@@ -108,8 +108,8 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // Hunts for bugs in a ready task ("ready/name"). Resolves with { result: { ok, sentBack, summary, bugs } },
 // { stopped: true, rolledBack: [files] | rollbackError } or { error }.
 // sentBack: the bug specifications were saved as pending rework for the Implement step.
-async function reviewCorrectness(task, send = () => {}) {
-  if (hunting) return { error: "The task's correctness is already being reviewed." };
+async function runUat(task, send = () => {}) {
+  if (hunting) return { error: "The task is already being UA tested." };
   if (!String(task).startsWith("ready/") || !taskExists(task)) return { error: `No ready task named ${task}` };
   const suites = readConfig()?.testSuites || [];
   if (!suites.length) return { error: "No test suites are configured. Add them in Project setup." };
@@ -130,7 +130,7 @@ async function reviewCorrectness(task, send = () => {}) {
   stopping = false;
 
   const onEvent = (p) => p.kind === "text" && send(p);
-  const log = { task, step: "correctness" };
+  const log = { task, step: "uat" };
   const suiteList = suites.map((s) => `- ${s.name}: ${s.command}`).join("\n");
   const listed = new Set(listedTestFiles(failingTests));
   const isTest = (f) => isTestFile(f) || listed.has(path.normalize(f));
@@ -175,7 +175,7 @@ async function reviewCorrectness(task, send = () => {}) {
       addToReport(task, { outcome: `${plural(bugs.length, "bug")}, not fixed after ${rework.maxGoBacks} go-backs to Implement`, summary, bugs });
       return { result: { ok: false, sentBack: false, summary: summary.trim(), bugs } };
     }
-    rework.sendBack(task, "correctness", { bugs });
+    rework.sendBack(task, "uat", { bugs });
     addToReport(task, { outcome: `${plural(bugs.length, "bug")}, sent back to Implement`, summary, bugs });
     return { result: { ok: false, sentBack: true, summary: summary.trim(), bugs } };
   } catch (e) {
@@ -191,7 +191,7 @@ async function reviewCorrectness(task, send = () => {}) {
   }
 }
 
-// True while a task's correctness is being reviewed.
+// True while a task is being UA tested.
 const running = () => Boolean(hunting);
 
 // Stops the running agent and the commands it started. The run then puts the files back.
@@ -216,4 +216,4 @@ function stopAndRollBack() {
   }
 }
 
-module.exports = { reviewCorrectness, running, stop, stopAndRollBack };
+module.exports = { runUat, running, stop, stopAndRollBack };

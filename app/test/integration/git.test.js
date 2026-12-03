@@ -181,15 +181,15 @@ test("restoring to HEAD puts back changed, deleted and added files outside the t
   sh("add", "src/deep/probe.js"); // even a staged new file
   fs.rmSync(file(".gitignore"));
   write("build/out.js", "built\n");
-  write(taskFile("4-review.md"), "# Review\n");
+  write(taskFile("5-review.md"), "# Review\n");
 
   assert.deepEqual(git.restoreToHead(task).sort(), [".gitignore", "src/a.js", "src/deep/probe.js"]);
   assert.equal(read("src/a.js"), "a\n");
   assert.equal(exists("src/deep"), false, "empty folders the agent made are gone");
   assert.equal(read(".gitignore"), "build/\n");
   assert.equal(read("build/out.js"), "built\n");
-  assert.equal(read(taskFile("4-review.md")), "# Review\n");
-  assert.equal(status(), `?? ${taskFile("4-review.md")}`);
+  assert.equal(read(taskFile("5-review.md")), "# Review\n");
+  assert.equal(status(), `?? ${taskFile("5-review.md")}`);
 });
 
 test("restoring fails with the files it could not put back", { skip: process.getuid?.() === 0 }, () => {
@@ -217,7 +217,7 @@ test("completing a task commits the move to completed, merges into main with a m
   write("src/a.js", "built\n");
   git.commit("Implement");
   write(taskFile("logs/reviewer.log"), "review\n");
-  write(taskFile("4-review.md"), "# Review\n");
+  write(taskFile("5-review.md"), "# Review\n");
 
   const answer = git.completeAndMerge(task);
   assert.deepEqual(answer, { task: "completed/11-git-task-branches" });

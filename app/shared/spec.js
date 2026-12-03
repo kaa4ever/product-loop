@@ -1,8 +1,8 @@
 // A task's specification file, <task folder>/1-specification.md, shared by all modules,
 // the name of the list of failing tests written for it, <task folder>/2-failing-tests.md,
-// what the Implement step built, <task folder>/3-implementation.md, the Review step's
-// report, <task folder>/4-review.md, and the UA Testing step's report with the bug
-// specifications it wrote, <task folder>/5-correctness.md.
+// what the Implement step built, <task folder>/3-implementation.md, the UA Testing step's report
+// with the bug specifications it wrote, <task folder>/4-uat.md, and the Review step's report,
+// <task folder>/5-review.md.
 const fs = require("node:fs");
 const path = require("node:path");
 const { taskPath } = require("./project");
@@ -10,8 +10,8 @@ const { taskPath } = require("./project");
 const specFileName = "1-specification.md";
 const failingTestsFileName = "2-failing-tests.md";
 const implementationFileName = "3-implementation.md";
-const reviewFileName = "4-review.md";
-const correctnessFileName = "5-correctness.md";
+const uatFileName = "4-uat.md";
+const reviewFileName = "5-review.md";
 
 // Links to images/<file> in the task folder become absolute paths, for the window and Claude.
 function toAbsoluteImages(markdown, dir) {
@@ -64,7 +64,7 @@ module.exports = {
   failingTestsFileName,
   implementationFileName,
   reviewFileName,
-  correctnessFileName,
+  uatFileName,
   toAbsoluteImages,
   readSpec,
   writeImplementation,

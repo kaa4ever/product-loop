@@ -1,4 +1,4 @@
-// Integration tests for the "UA Testing" step (modules/correctness/correctness.js) against a fake
+// Integration tests for the "UA Testing" step (modules/uat/uat.js) against a fake
 // `claude` CLI, in a temporary git project on the task's branch, with the task implemented, committed and reviewed.
 // The fake answers each agent run in turn (fake.queue) and can change files like an agent would.
 // The step is read-only: the bugs it finds are saved as pending rework and send the task back.
@@ -12,7 +12,7 @@ const { installFakeClaude, flag } = require("./fake-claude");
 
 const fake = installFakeClaude();
 const project = require("../../shared/project");
-const { reviewCorrectness, running, stop } = require("../../modules/correctness/correctness");
+const { runUat, running, stop } = require("../../modules/uat/uat");
 const rework = require("../../shared/rework");
 
 const task = "ready/1-page";
@@ -37,7 +37,7 @@ let base;
 const taskFile = (name) => `.product-loop/tasks/${task}/${name}`;
 
 beforeEach(() => {
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "product-loop-correctness-")));
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "product-loop-uat-")));
   project.setProject(dir);
   git("init", "-q", "-b", "main");
   git("config", "user.email", "test@example.com");
@@ -60,7 +60,7 @@ beforeEach(() => {
   write(taskFile("3-implementation.md"), implementation);
   git("add", "-A");
   git("commit", "-q", "-m", "Implement");
-  write(taskFile("4-review.md"), "# Review\n\n## Review 1: Approved\n");
+  write(taskFile("5-review.md"), "# Review\n\n## Review 1: Approved\n");
   events = [];
 });
 
@@ -71,7 +71,7 @@ afterEach(() => {
 
 after(() => fake.cleanup());
 
-const run = () => reviewCorrectness(task, (p) => events.push(p));
+const run = () => runUat(task, (p) => events.push(p));
 
 // --- Fake agent answers ---------------------------------------------------------
 
@@ -129,7 +129,7 @@ test("a fresh bug hunter starts from the spec, then the code changes against the
   for (const topic of ["off-by-one", "edge case", "error paths that leak", "input"]) assert.ok(prompt.toLowerCase().includes(topic), topic);
   assert.ok(!prompt.includes("{{"), "every placeholder is filled in");
 
-  assert.match(read(taskFile("5-correctness.md")), /## Hunt 1: No bugs found/);
+  assert.match(read(taskFile("4-uat.md")), /## Hunt 1: No bugs found/);
   assert.equal(read(taskFile("3-implementation.md")), implementation, "the implementation record is unchanged");
   assert.equal(running(), false);
 });
@@ -142,7 +142,7 @@ test("everything the bug hunter changes outside the task folder is thrown away",
   const note = events.find((e) => e.kind === "note");
   assert.ok(note?.text.includes("src/page.js") && note.text.includes("repro.js"));
   assert.ok(status().split("\n").every((line) => line.includes(".product-loop/tasks/ready/1-page/")), status());
-  assert.ok(read(taskFile("4-review.md")).includes("Review 1"), "the task folder is kept");
+  assert.ok(read(taskFile("5-review.md")).includes("Review 1"), "the task folder is kept");
 });
 
 // --- Bugs send the task back to Implement ---------------------------------------------
@@ -153,8 +153,8 @@ test("the bug specifications are saved as pending rework and the step ends sent 
   assert.deepEqual(answer, { result: { ok: false, sentBack: true, summary: "Found bugs.", bugs: [bug] } });
   assert.deepEqual(fake.calls().map(who), ["bug-hunter"]);
   assert.equal(exists("repro.js"), false);
-  assert.deepEqual(rework.pendingRework(task), { from: "correctness", bugs: [bug] });
-  const report = read(taskFile("5-correctness.md"));
+  assert.deepEqual(rework.pendingRework(task), { from: "uat", bugs: [bug] });
+  const report = read(taskFile("4-uat.md"));
   assert.ok(report.includes("## Hunt 1: 1 bug, sent back to Implement") && report.includes(bugSpec), "the bug specifications are kept in the report");
 });
 
@@ -168,17 +168,17 @@ test("a later hunt gets the earlier findings, and its report is added to the ear
   const prompt = flag(fake.calls()[0].args, "-p");
   assert.ok(prompt.includes(bug.title), "the next hunter checks the earlier bug");
   assert.ok(prompt.includes(`hunt 2 of at most ${rework.maxGoBacks + 1}`));
-  assert.match(read(taskFile("5-correctness.md")), /## Hunt 1: 1 bug, sent back[\s\S]*## Hunt 2: No bugs found/);
+  assert.match(read(taskFile("4-uat.md")), /## Hunt 1: 1 bug, sent back[\s\S]*## Hunt 2: No bugs found/);
 });
 
 test(`after ${rework.maxGoBacks} go-backs, counting both reviewers, a hunt that still finds bugs fails the step`, async () => {
-  for (let i = 0; i < rework.maxGoBacks; i++) rework.sendBack(task, i % 2 ? "correctness" : "review", { issues: [], bugs: [] });
+  for (let i = 0; i < rework.maxGoBacks; i++) rework.sendBack(task, i % 2 ? "uat" : "review", { issues: [], bugs: [] });
   rework.clearRework(task);
   fake.queue([buggy()]);
   const answer = await run();
   assert.deepEqual(answer.result, { ok: false, sentBack: false, summary: "Found bugs.", bugs: [bug] });
   assert.equal(rework.pendingRework(task), null);
-  assert.ok(read(taskFile("5-correctness.md")).includes("not fixed after 3 go-backs"));
+  assert.ok(read(taskFile("4-uat.md")).includes("not fixed after 3 go-backs"));
 });
 
 test("bugs without a title or specification are dropped, and an unknown kind becomes other", async () => {
@@ -195,7 +195,7 @@ test("stopping the bug hunter puts every file back to HEAD", async () => {
   const pending = run();
   await waitFor(() => exists("src/new.js"), "the bug hunter to try something");
   assert.equal(running(), true);
-  assert.deepEqual(await reviewCorrectness(task), { error: "The task's correctness is already being reviewed." });
+  assert.deepEqual(await runUat(task), { error: "The task is already being UA tested." });
   stop();
   const answer = await pending;
   assert.equal(answer.stopped, true);
@@ -211,12 +211,12 @@ test("the bug hunter has its own log in the task folder", async () => {
   fake.queue([clean("Marker-hunt-1.")]);
   await run();
   const log = read(taskFile("logs/bug-hunter.log"));
-  assert.ok(log.includes("Marker-hunt-1.") && log.includes("=== run · correctness · bug-hunter"));
+  assert.ok(log.includes("Marker-hunt-1.") && log.includes("=== run · uat · bug-hunter"));
 });
 
 test("the step does not start before the task is implemented, or without a spec, tests, suites or git", async () => {
   fake.queue([]);
-  assert.deepEqual(await reviewCorrectness("drafts/1-page"), { error: "No ready task named drafts/1-page" });
+  assert.deepEqual(await runUat("drafts/1-page"), { error: "No ready task named drafts/1-page" });
 
   fs.rmSync(file(taskFile("3-implementation.md")));
   assert.deepEqual(await run(), { error: "This task has not been implemented yet." });

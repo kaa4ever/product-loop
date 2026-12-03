@@ -5,7 +5,7 @@
 //   2. A fresh "reviewer" agent reads the plan (the spec), then the code changes (diffed against the task's
 //      base commit, shared/git.js), then the tests written for the task, and looks for test gaming and
 //      overfitting, test tampering, weak mutation adequacy and coverage gaps in property-based and oracle
-//      tests (prompts/5-1-review.md). It may change files and run the suites to try mutations.
+//      tests (prompts/6-1-review.md). It may change files and run the suites to try mutations.
 //   3. When it is done, every file outside the task folder is put back to HEAD. If that fails, the step
 //      fails, listing the files: it never sends the task back on top of a dirty tree.
 //   4. If it approves, the step is done, and the loop merges the task (Git: Merging to main).
@@ -13,7 +13,7 @@
 //      "sent back": the loop goes back to Implement, which builds them and commits, and then UA Testing and
 //      Review run again. After maxGoBacks go-backs (both reviewers together), a review that
 //      still finds issues fails the step.
-// Each review is added to <task folder>/4-review.md. Weak tests behind correct code are reported as test
+// Each review is added to <task folder>/5-review.md. Weak tests behind correct code are reported as test
 // gaps for the user, not sent back: the implementer may not change tests.
 // When the user stops the step, all files are put back to HEAD; the step makes no commits.
 // No Electron here, so it can be tested on its own; main.js connects it to the window.
@@ -33,7 +33,7 @@ const rework = require("../../shared/rework");
 const { listedTestFiles, fill, bullets, issueLine, bugLine } = require("../implementation/implement");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
-const reviewPromptFile = path.join(promptsDir, "5-1-review.md");
+const reviewPromptFile = path.join(promptsDir, "6-1-review.md");
 const reviewer = agent("reviewer");
 
 const issueKinds = ["test-gaming", "test-tampering", "mutation", "coverage-gap", "spec-mismatch"];

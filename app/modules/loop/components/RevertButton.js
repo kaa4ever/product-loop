@@ -6,7 +6,7 @@ import { store as testing } from "../../testing/renderer.js";
 import { store as writing } from "../../test-writing/renderer.js";
 import { store as implementation } from "../../implementation/renderer.js";
 import { store as reviewing } from "../../review/renderer.js";
-import { store as correctness } from "../../correctness/renderer.js";
+import { store as uat } from "../../uat/renderer.js";
 import { store as git, commits } from "../../git/renderer.js";
 import { store, hasProgress, revertTask } from "../renderer.js";
 
@@ -17,7 +17,7 @@ export function RevertButton() {
   writing.use();
   implementation.use();
   reviewing.use();
-  correctness.use();
+  uat.use();
   git.use();
   commits.use();
   const { busy, running: loop } = shell.use();

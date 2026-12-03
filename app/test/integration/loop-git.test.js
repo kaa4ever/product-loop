@@ -48,8 +48,8 @@ const testingApi = Object.assign(agentApi("testing"), {
 const testWritingApi = agentApi("testWriting");
 const implementationApi = agentApi("implementation");
 const reviewApi = agentApi("review");
-const correctnessApi = agentApi("correctness");
-const apis = [testingApi, testWritingApi, implementationApi, reviewApi, correctnessApi];
+const uatApi = agentApi("uat");
+const apis = [testingApi, testWritingApi, implementationApi, reviewApi, uatApi];
 
 const gitCall = (name, value) => async (arg) => {
   calls.push(name === "commit" ? `commit:${arg}` : name);
@@ -87,7 +87,7 @@ before(async () => {
     testWriting: testWritingApi,
     implementation: implementationApi,
     review: reviewApi,
-    correctness: correctnessApi,
+    uat: uatApi,
     git: gitApi,
     setup: anything({ config: async () => ({ testSuites: [{ name: "Unit", command: "npm test" }] }) }),
   });
@@ -159,7 +159,7 @@ const noBugs = { result: { ok: true, sentBack: false, summary: "No bugs.", bugs:
 const issue = { kind: "test-gaming", file: "src/a.js", problem: "Only Ann." };
 const sentBackByReview = { result: { ok: false, sentBack: true, summary: "Overfitted.", issues: [issue], testGaps: [] } };
 const bug = { title: "Empty name", kind: "edge-case", file: "src/a.js", specification: "x" };
-const sentBackByCorrectness = { result: { ok: false, sentBack: true, summary: "A bug.", bugs: [bug] } };
+const sentBackByUat = { result: { ok: false, sentBack: true, summary: "A bug.", bugs: [bug] } };
 
 // --- The steps in order ------------------------------------------------------------
 
@@ -167,7 +167,7 @@ test("the git mini steps are shown between the steps, in the order of the loop",
   const ids = $$(".steps > .step").map((el) => el.id).filter(Boolean);
   assert.deepEqual(ids, [
     "git-verify-step", "test-step", "git-checkout-step", "write-tests-step", "git-commit-tests-step",
-    "implement-step", "git-commit-implement-step", "correctness-step", "review-step", "git-merge-step",
+    "implement-step", "git-commit-implement-step", "uat-step", "review-step", "git-merge-step",
   ]);
   for (const id of ids.filter((i) => i.startsWith("git-"))) assert.ok($(`#${id}`).classList.contains("mini"), `${id} is a mini step`);
   assert.equal($("#git-verify-step h2").textContent, "Git: Verifying clean branch");
@@ -185,8 +185,8 @@ test("a clean run goes through every step and git step in order, and merges at t
   await answer(testWritingApi, written);
   assert.deepEqual(calls.slice(4), ["commit:Write failing tests", "implementation"]);
   await answer(implementationApi, built);
-  assert.deepEqual(calls.slice(6), ["commit:Implement", "correctness"]);
-  await answer(correctnessApi, noBugs);
+  assert.deepEqual(calls.slice(6), ["commit:Implement", "uat"]);
+  await answer(uatApi, noBugs);
   await answer(reviewApi, approved);
   await run;
   assert.deepEqual(calls.slice(8), ["review", "merge"]);
@@ -216,7 +216,7 @@ test("no branch is checked out when the tests are not green", async () => {
 
 // --- Going back to Implement -------------------------------------------------------
 
-async function toUATesting() {
+async function toUat() {
   const run = loop.startLoop();
   await settle();
   await answer(testingApi, passedTests);
@@ -226,8 +226,8 @@ async function toUATesting() {
 }
 
 test("a review that sends the task back runs Implement, its commit, UA Testing and Review again, visibly", async () => {
-  const { run } = await toUATesting();
-  await answer(correctnessApi, noBugs);
+  const { run } = await toUat();
+  await answer(uatApi, noBugs);
   await answer(reviewApi, sentBackByReview);
   assert.equal(calls.at(-1), "implementation", "the loop is back at Implement");
   assert.equal(stateOf("implement-step"), "working", "Implement shows as running again");
@@ -235,14 +235,14 @@ test("a review that sends the task back runs Implement, its commit, UA Testing a
   assert.equal($("#implement-step h2").textContent, "Implement");
   assert.ok(labelsOf("implement-step").includes("Implemented"), "the earlier pass stays readable");
   assert.ok(labelsOf("review-step").includes("Sent back to Implement"), "the review that sent it back stays readable");
-  assert.equal(stateOf("correctness-step"), "locked", "UA Testing waits for Implement again");
+  assert.equal(stateOf("uat-step"), "locked", "UA Testing waits for Implement again");
   assert.equal(stateOf("review-step"), "locked", "Review waits for UA Testing again");
   assert.ok(messages().includes("Review sent the task back to Implement"));
 
   implementationApi.progress({ kind: "rework", from: "review" });
   await answer(implementationApi, { ...built, from: "review" });
-  assert.deepEqual(calls.slice(-2), ["commit:Review: Implement", "correctness"]);
-  await answer(correctnessApi, noBugs);
+  assert.deepEqual(calls.slice(-2), ["commit:Review: Implement", "uat"]);
+  await answer(uatApi, noBugs);
   assert.equal(calls.at(-1), "review");
   await answer(reviewApi, approved);
   await run;
@@ -250,16 +250,16 @@ test("a review that sends the task back runs Implement, its commit, UA Testing a
 });
 
 test("UA Testing that sends the task back runs Implement, its commit and UA Testing again before Review", async () => {
-  const { run } = await toUATesting();
-  await answer(correctnessApi, sentBackByCorrectness);
+  const { run } = await toUat();
+  await answer(uatApi, sentBackByUat);
   assert.equal(calls.at(-1), "implementation");
   assert.ok(!calls.includes("review"), "Review does not run before UA Testing passes");
   assert.ok($("#implement-step").textContent.includes("Sent back by UA Testing"));
-  assert.ok(labelsOf("correctness-step").includes("Sent back to Implement"));
+  assert.ok(labelsOf("uat-step").includes("Sent back to Implement"));
   assert.ok(messages().includes("UA Testing sent the task back to Implement"));
-  await answer(implementationApi, { ...built, from: "correctness" });
-  assert.deepEqual(calls.slice(-2), ["commit:UA Testing: Implement", "correctness"]);
-  await answer(correctnessApi, noBugs);
+  await answer(implementationApi, { ...built, from: "uat" });
+  assert.deepEqual(calls.slice(-2), ["commit:UA Testing: Implement", "uat"]);
+  await answer(uatApi, noBugs);
   assert.equal(calls.at(-1), "review");
   await answer(reviewApi, approved);
   await run;
@@ -267,8 +267,8 @@ test("UA Testing that sends the task back runs Implement, its commit and UA Test
 });
 
 test("a reviewer that fails (go-back limit reached) stops the loop there", async () => {
-  const { run } = await toUATesting();
-  await answer(correctnessApi, noBugs);
+  const { run } = await toUat();
+  await answer(uatApi, noBugs);
   await answer(reviewApi, { result: { ok: false, sentBack: false, summary: "Still wrong.", issues: [issue], testGaps: [] } });
   await run;
   assert.equal(calls.at(-1), "review");

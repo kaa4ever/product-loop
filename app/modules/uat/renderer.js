@@ -1,4 +1,4 @@
-// UA Testing: state and actions for the "UA Testing" step (components/CorrectnessStep.js).
+// UA Testing: state and actions for the "UA Testing" step (components/UatStep.js).
 // It runs as part of the loop (modules/loop/) after the "Implement" step is done; "Review" follows.
 // A fresh bug hunter looks for bugs that survive the green test suite and writes a specification for each.
 // It changes nothing: with bugs, the step ends "sent back" and the loop goes back to Implement, which fixes
@@ -9,7 +9,7 @@ import { onTaskOpened } from "../testing/renderer.js";
 import { store as implementation } from "../implementation/renderer.js";
 import { createStore, shell, runChat, isCompleted, savingRun, savedRuns } from "../../ui/shell.js";
 
-const api = window.work.correctness;
+const api = window.work.uat;
 export const maxGoBacks = 3; // as in shared/rework.js
 
 const fresh = () => ({
@@ -27,7 +27,7 @@ const runOf = ({ state, items }) => ({ state, items });
 // The running task's state: the run and its progress write here, and the step's runs are saved in the task folder.
 const run = savingRun(store, api, (s) => ({ runs: [...s.history, ...(s.ran ? [runOf(s)] : [])] }));
 
-// The step's agent log for the open task (see components/CorrectnessStep.js).
+// The step's agent log for the open task (see components/UatStep.js).
 export const readLog = () => api.log?.(shell.get().active);
 export const openLog = (agent) => api.openLog?.(shell.get().active, agent);
 
@@ -62,9 +62,9 @@ api.onProgress((p) => {
 const doneListeners = new Set();
 export const onCorrect = (fn) => doneListeners.add(fn);
 
-// Reviews the task's correctness. Resolves with the step's state afterwards: done, failed,
+// UA tests the task. Resolves with the step's state afterwards: done, failed,
 // or idle when it was stopped (or did not start).
-export async function reviewCorrectness(task) {
+export async function runUat(task) {
   const before = run.get().state;
   await check(task);
   const { state } = run.get();
@@ -119,7 +119,7 @@ export function reopen() {
 }
 
 // Stops the bug hunter, if it is working. Its changes are put back.
-export function stopCorrectness() {
+export function stopUat() {
   if (run.get().state === "working") api.stop();
 }
 

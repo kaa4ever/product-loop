@@ -6,7 +6,7 @@
 // The step lists one line per review ("Reviewing"), and the result.
 // The Agent Chat shows only high-level progress: the agents' short messages and the app's notes.
 import { onTaskOpened } from "../testing/renderer.js";
-import { store as correctness } from "../correctness/renderer.js";
+import { store as uat } from "../uat/renderer.js";
 import { createStore, shell, runChat, isCompleted, savingRun, savedRuns } from "../../ui/shell.js";
 
 const api = window.work.review;
@@ -33,7 +33,7 @@ export const openLog = (agent) => api.openLog?.(shell.get().active, agent);
 
 // The step can start only after the task passed UA Testing.
 // `at` reads a store: the open task's state by default, or the running task's with (s) => s.run.get().
-export const canStart = (at = (s) => s.get()) => at(correctness).state === "done";
+export const canStart = (at = (s) => s.get()) => at(uat).state === "done";
 
 // Marks the running item as passed (or `state`).
 const finishItem = (state = "passed") =>

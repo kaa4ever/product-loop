@@ -86,20 +86,20 @@ contextBridge.exposeInMainWorld("work", {
     items: (task) => ipcRenderer.invoke("review:items", task),
     saveItems: (task, data) => ipcRenderer.invoke("review:save-items", task, data),
   },
-  correctness: {
+  uat: {
     // Hunts for bugs in a reviewed task and writes a specification for each, sent back to Implement.
     // Stopping puts all files back to HEAD.
-    run: (task) => ipcRenderer.invoke("correctness:run", task),
-    stop: () => ipcRenderer.invoke("correctness:stop"),
+    run: (task) => ipcRenderer.invoke("uat:run", task),
+    stop: () => ipcRenderer.invoke("uat:stop"),
     // Calls fn with each progress event of the bug hunter.
-    onProgress: (fn) => ipcRenderer.on("correctness:progress", (_event, progress) => fn(progress)),
+    onProgress: (fn) => ipcRenderer.on("uat:progress", (_event, progress) => fn(progress)),
     // The step's agent runs for a task ("status/name"), made readable: { result: [run] } (see parseRun in shared/logs.js).
-    log: (task) => ipcRenderer.invoke("correctness:log", task),
+    log: (task) => ipcRenderer.invoke("uat:log", task),
     // Opens one agent's raw log file ("tester", "implementer", …) for a task.
-    openLog: (task, agent) => ipcRenderer.invoke("correctness:open-log", task, agent),
+    openLog: (task, agent) => ipcRenderer.invoke("uat:open-log", task, agent),
     // The step's saved items for a task: { result: { runs } | null }; saveItems saves them.
-    items: (task) => ipcRenderer.invoke("correctness:items", task),
-    saveItems: (task, data) => ipcRenderer.invoke("correctness:save-items", task, data),
+    items: (task) => ipcRenderer.invoke("uat:items", task),
+    saveItems: (task, data) => ipcRenderer.invoke("uat:save-items", task, data),
   },
   git: {
     // The git mini steps of the loop. Each resolves with {} (or the values below) or { error }.

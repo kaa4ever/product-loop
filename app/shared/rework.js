@@ -4,7 +4,7 @@
 // pause and an app restart. The file also keeps every earlier go-back, so the limit (maxGoBacks) counts
 // both reviewers together and later reviewers can check that earlier findings were really fixed.
 //   { pending: { from, ...findings } | null, rounds: [{ from, ...findings }] }
-// from: "review" (findings: { issues, instructions }) or "correctness" (findings: { bugs }).
+// from: "review" (findings: { issues, instructions }) or "uat" (findings: { bugs }).
 // No Electron here.
 const fs = require("node:fs");
 const path = require("node:path");
@@ -15,7 +15,7 @@ const reworkFileName = "rework.json";
 const maxGoBacks = 3;
 
 // The names the commit messages and the window use for each reviewer.
-const reviewers = { review: "Review", correctness: "UA Testing" };
+const reviewers = { review: "Review", uat: "UA Testing" };
 
 const file = (task) => path.join(taskPath(task), reworkFileName);
 

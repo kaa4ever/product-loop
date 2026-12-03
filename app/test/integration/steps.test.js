@@ -42,14 +42,14 @@ const testingApi = agentApi({
 const testWritingApi = agentApi();
 const implementationApi = agentApi();
 const reviewApi = agentApi();
-const correctnessApi = agentApi();
+const uatApi = agentApi();
 
 let shell;
 let testing;
 let testWriting;
 let implementation;
 let reviewing;
-let correctness;
+let uat;
 
 before(async () => {
   const window = domino.createWindow('<!doctype html><html><body><div id="app"></div></body></html>');
@@ -64,7 +64,7 @@ before(async () => {
     testWriting: anything(testWritingApi),
     implementation: anything(implementationApi),
     review: anything(reviewApi),
-    correctness: anything(correctnessApi),
+    uat: anything(uatApi),
     setup: anything({ config: async () => ({ testSuites: [{ name: "Unit", command: "npm test" }] }) }),
   });
   globalThis.window = window;
@@ -83,7 +83,7 @@ before(async () => {
   testWriting = await import("../../modules/test-writing/renderer.js");
   implementation = await import("../../modules/implementation/renderer.js");
   reviewing = await import("../../modules/review/renderer.js");
-  correctness = await import("../../modules/correctness/renderer.js");
+  uat = await import("../../modules/uat/renderer.js");
   const { html } = await import("../../ui/shell.js");
   preact.render(html`<${App} />`, document.getElementById("app"));
   await settle();
@@ -353,7 +353,7 @@ test("Review is locked until the task passed UA Testing, lists each review and f
   assert.equal(step("review-step").getAttribute("data-state"), "locked", "locked until the task passed UA Testing");
   assert.equal(await reviewing.review(task), "idle", "it does not start before the task passed UA Testing");
 
-  correctness.store.set({ state: "done" });
+  uat.store.set({ state: "done" });
   await settle();
   assert.equal(step("review-step").getAttribute("data-state"), "idle");
 
@@ -379,7 +379,7 @@ test("Review is locked until the task passed UA Testing, lists each review and f
 });
 
 test("a failed Review adds Review failed as the last item", async () => {
-  correctness.store.set({ state: "done" });
+  uat.store.set({ state: "done" });
   await settle();
   const run = reviewing.review(task);
   await settle();
@@ -397,46 +397,46 @@ test("UA Testing is locked until the task is implemented, lists each hunt and fi
   testing.store.set({ testState: "passed" });
   testWriting.store.set({ state: "done" });
   await settle();
-  assert.equal(titleOf("correctness-step"), "UA Testing");
-  assert.equal(step("correctness-step").getAttribute("data-state"), "locked", "locked until the task is implemented");
-  assert.equal(await correctness.reviewCorrectness(task), "idle", "it does not start before the task is implemented");
+  assert.equal(titleOf("uat-step"), "UA Testing");
+  assert.equal(step("uat-step").getAttribute("data-state"), "locked", "locked until the task is implemented");
+  assert.equal(await uat.runUat(task), "idle", "it does not start before the task is implemented");
 
   implementation.store.set({ state: "done" });
   await settle();
-  assert.equal(step("correctness-step").getAttribute("data-state"), "idle");
+  assert.equal(step("uat-step").getAttribute("data-state"), "idle");
 
-  const run = correctness.reviewCorrectness(task);
+  const run = uat.runUat(task);
   await settle();
-  correctnessApi.progress({ kind: "phase", phase: "hunting", round: 1 });
-  correctnessApi.progress({ kind: "hunt", bugs: 2 });
-  correctnessApi.progress({ kind: "phase", phase: "fixing-bugs", round: 1 });
-  correctnessApi.progress({ kind: "phase", phase: "testing" });
-  correctnessApi.progress({ kind: "tests", passed: true, failures: 0 });
-  correctnessApi.progress({ kind: "phase", phase: "hunting", round: 2 });
+  uatApi.progress({ kind: "phase", phase: "hunting", round: 1 });
+  uatApi.progress({ kind: "hunt", bugs: 2 });
+  uatApi.progress({ kind: "phase", phase: "fixing-bugs", round: 1 });
+  uatApi.progress({ kind: "phase", phase: "testing" });
+  uatApi.progress({ kind: "tests", passed: true, failures: 0 });
+  uatApi.progress({ kind: "phase", phase: "hunting", round: 2 });
   await settle();
-  assert.ok(isExpanded("correctness-step"));
-  assert.deepEqual(labelsOf("correctness-step"), ["Hunting for bugs", "Fixing bugs", "Running tests", "Hunting for bugs"]);
+  assert.ok(isExpanded("uat-step"));
+  assert.deepEqual(labelsOf("uat-step"), ["Hunting for bugs", "Fixing bugs", "Running tests", "Hunting for bugs"]);
 
-  correctnessApi.pending({ result: { ok: true, summary: "No bugs.", bugs: [], failures: [] } });
+  uatApi.pending({ result: { ok: true, summary: "No bugs.", bugs: [], failures: [] } });
   assert.equal(await run, "done");
   await settle();
-  assert.equal(step("correctness-step").getAttribute("data-state"), "done");
-  click(step("correctness-step"));
+  assert.equal(step("uat-step").getAttribute("data-state"), "done");
+  click(step("uat-step"));
   await settle();
-  assert.deepEqual(labelsOf("correctness-step"), ["Hunting for bugs", "Fixing bugs", "Running tests", "Hunting for bugs", "No bugs found"]);
+  assert.deepEqual(labelsOf("uat-step"), ["Hunting for bugs", "Fixing bugs", "Running tests", "Hunting for bugs", "No bugs found"]);
 });
 
 test("a failed UA Testing adds UA Testing failed as the last item", async () => {
   implementation.store.set({ state: "done" });
   await settle();
-  const run = correctness.reviewCorrectness(task);
+  const run = uat.runUat(task);
   await settle();
-  correctnessApi.progress({ kind: "phase", phase: "hunting", round: 1 });
-  correctnessApi.pending({ result: { ok: false, summary: "Off by one.", bugs: [{ title: "One too many", kind: "off-by-one", file: "src/a.js", specification: "x" }], failures: [] } });
+  uatApi.progress({ kind: "phase", phase: "hunting", round: 1 });
+  uatApi.pending({ result: { ok: false, summary: "Off by one.", bugs: [{ title: "One too many", kind: "off-by-one", file: "src/a.js", specification: "x" }], failures: [] } });
   assert.equal(await run, "failed");
   await settle();
-  assert.equal(step("correctness-step").getAttribute("data-state"), "failed");
-  assert.deepEqual(labelsOf("correctness-step"), ["Hunting for bugs", "UA Testing failed"]);
+  assert.equal(step("uat-step").getAttribute("data-state"), "failed");
+  assert.deepEqual(labelsOf("uat-step"), ["Hunting for bugs", "UA Testing failed"]);
 });
 
 // --- Log details ------------------------------------------------------------------
@@ -511,17 +511,17 @@ test("a step whose last run was sent back to Implement, or that only has saved r
   testWriting.store.set({ state: "done" });
   implementation.store.set({ state: "done" });
   reviewing.store.set({ state: "idle", open: true, history: [{ state: "done", items: [] }] });
-  correctness.store.set({ state: "idle", open: true, history: [{ state: "sent-back", items: [{ key: "1", phase: "hunting", state: "failed" }] }] });
+  uat.store.set({ state: "idle", open: true, history: [{ state: "sent-back", items: [{ key: "1", phase: "hunting", state: "failed" }] }] });
   await settle();
 
-  for (const id of ["review-step", "correctness-step"]) {
+  for (const id of ["review-step", "uat-step"]) {
     assert.ok(isExpanded(id));
     const link = logLinkOf(id);
     assert.ok(link, `${id} shows a Log details link`);
     assert.equal(link.textContent.replace(/\s+/g, " ").trim(), "+ Log details");
   }
 
-  correctness.store.set({ state: "working" });
+  uat.store.set({ state: "working" });
   await settle();
-  assert.equal(Boolean(logLinkOf("correctness-step")), false, "a running step has no Log details link");
+  assert.equal(Boolean(logLinkOf("uat-step")), false, "a running step has no Log details link");
 });

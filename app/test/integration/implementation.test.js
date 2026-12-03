@@ -493,7 +493,7 @@ test("pending rework from Review is built in a new conversation, committed as Re
 test("pending rework from UA Testing uses the bug specifications and is committed as UA Testing: Implement", async () => {
   write(taskFile("3-implementation.md"), "# Implementation\n\nAdded the name.\n\n## Changed files\n\n- `src/greet.js`\n");
   const bug = { title: "Empty name", kind: "edge-case", file: "src/greet.js", specification: "**Problem**: says 'hi undefined'." };
-  rework.sendBack(task, "correctness", { bugs: [bug] });
+  rework.sendBack(task, "uat", { bugs: [bug] });
   git("add", "-A");
   git("commit", "-q", "-m", "earlier");
   fake.queue([implementer("Handles empty names.", { "src/greet.js": "fixed\n" }), tester()]);

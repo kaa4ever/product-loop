@@ -3,8 +3,8 @@
 //   1. The "implementer" agent reads the spec and the failing tests and writes the source code
 //      (prompts/4-1-implement.md). It does not ask questions.
 //      When a reviewer sent the task back (pending rework, shared/rework.js), a new implementer conversation
-//      builds from the reviewer's findings instead: prompts/5-2-address-review.md after Review,
-//      prompts/6-2-fix-bugs.md after UA Testing.
+//      builds from the reviewer's findings instead: prompts/6-2-address-review.md after Review,
+//      prompts/5-2-fix-bugs.md after UA Testing.
 //   2. A separate "tester" agent runs all configured suites (prompts/4-2-run-tests.md). Both the existing
 //      tests and the task's new tests must pass.
 //   3. If any test fails, the implementer fixes the code in the same conversation
@@ -42,10 +42,10 @@ const implementPromptFile = path.join(promptsDir, "4-1-implement.md");
 const testPromptFile = path.join(promptsDir, "4-2-run-tests.md");
 const fixPromptFile = path.join(promptsDir, "4-3-fix-failing-tests.md");
 const reworkPromptFiles = {
-  review: path.join(promptsDir, "5-2-address-review.md"),
-  correctness: path.join(promptsDir, "6-2-fix-bugs.md"),
+  review: path.join(promptsDir, "6-2-address-review.md"),
+  uat: path.join(promptsDir, "5-2-fix-bugs.md"),
 };
-const reworkHeadings = { review: "After review", correctness: "After UA Testing" };
+const reworkHeadings = { review: "After review", uat: "After UA Testing" };
 const maxFixRounds = 10;
 const implementer = agent("implementer");
 const tester = agent("tester");
@@ -152,7 +152,7 @@ function startPrompt({ task, pending, spec, failingTests, suiteList, files }) {
       instructions: String(pending.instructions || "").trim() || bullets(issues.map(issueLine)),
     });
   }
-  return fill(reworkPromptFiles.correctness, { ...values, bugs: bugSpecs(Array.isArray(pending.bugs) ? pending.bugs : []) });
+  return fill(reworkPromptFiles.uat, { ...values, bugs: bugSpecs(Array.isArray(pending.bugs) ? pending.bugs : []) });
 }
 
 // Implements a ready task ("ready/name") until all tests pass, or builds a reviewer's pending rework.

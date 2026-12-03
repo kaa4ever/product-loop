@@ -19,7 +19,7 @@ const fresh = () => ({
   items: [], // [{ key, phase, state }], phase: writing, testing or fixing; state: pending, running, passed or failed
   ran: false, // whether the step ran (or was stopped) since the task was opened: shows its items and result
   history: [], // earlier runs, oldest first, kept viewable: [{ state, items, sentBackBy }]
-  sentBackBy: null, // "review" or "correctness" while this run builds a reviewer's findings
+  sentBackBy: null, // "review" or "uat" while this run builds a reviewer's findings
 });
 
 export const store = createStore(fresh(), { run: true });
@@ -43,7 +43,7 @@ export const canStart = (at = (s) => s.get()) => at(testWriting).state === "done
 const finishItem = (state = "passed") =>
   run.set(({ items }) => ({ items: items.map((i) => (i.state === "running" ? { ...i, state } : i)) }));
 
-export const reviewerNames = { review: "Review", correctness: "UA Testing" };
+export const reviewerNames = { review: "Review", uat: "UA Testing" };
 
 api.onProgress((p) => {
   if (run.get().state !== "working") return;
@@ -119,7 +119,7 @@ async function build(task) {
   }
 }
 
-// A reviewer ("review" or "correctness") sent the task back: the step runs again. The run so far stays
+// A reviewer ("review" or "uat") sent the task back: the step runs again. The run so far stays
 // listed above the next one.
 export function reopen(from) {
   run.set((s) => ({ history: s.ran ? [...s.history, runOf(s)] : s.history, ran: false, items: [], state: "idle", open: true, sentBackBy: from || null }));

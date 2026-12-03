@@ -26,7 +26,7 @@ const anything = (overrides = {}) =>
 
 let tasks; // the task folders per status, as the fake main process has them
 let completeCalls; // the tasks passed to window.work.completeTask
-let runs; // the agent runs the window started: "testing", "testWriting", "implementation", "review" or "correctness"
+let runs; // the agent runs the window started: "testing", "testWriting", "implementation", "review" or "uat"
 let stops; // the agent runs the window stopped
 
 // An agent API whose run() waits until the test answers it, and whose progress the test sends.
@@ -54,8 +54,8 @@ const testingApi = agentApi("testing", {
 const testWritingApi = agentApi("testWriting");
 const implementationApi = agentApi("implementation");
 const reviewApi = agentApi("review");
-const correctnessApi = agentApi("correctness");
-const apis = [testingApi, testWritingApi, implementationApi, reviewApi, correctnessApi];
+const uatApi = agentApi("uat");
+const apis = [testingApi, testWritingApi, implementationApi, reviewApi, uatApi];
 
 let shell;
 let refreshTasks;
@@ -84,7 +84,7 @@ before(async () => {
     testWriting: testWritingApi,
     implementation: implementationApi,
     review: reviewApi,
-    correctness: correctnessApi,
+    uat: uatApi,
     setup: anything({ config: async () => ({ testSuites: [{ name: "Unit", command: "npm test" }] }) }),
   });
   globalThis.window = window;
@@ -243,13 +243,13 @@ test("the loop keeps running through all its steps while the user is on a draft,
   implementationApi.pending({ result: { ok: true, summary: "Built it.", failures: [] } });
   await settle();
   await settle();
-  assert.deepEqual(runs, ["testing", "testWriting", "implementation", "correctness"], "the task is UA tested next, in the background");
+  assert.deepEqual(runs, ["testing", "testWriting", "implementation", "uat"], "the task is UA tested next, in the background");
   assert.deepEqual(completeCalls, [], "the task does not move before UA Testing passes");
 
-  correctnessApi.pending({ result: { ok: true, summary: "No bugs.", bugs: [], failures: [] } });
+  uatApi.pending({ result: { ok: true, summary: "No bugs.", bugs: [], failures: [] } });
   await settle();
   await settle();
-  assert.deepEqual(runs, ["testing", "testWriting", "implementation", "correctness", "review"], "it is reviewed next, in the background");
+  assert.deepEqual(runs, ["testing", "testWriting", "implementation", "uat", "review"], "it is reviewed next, in the background");
   assert.deepEqual(completeCalls, [], "the task does not move before the review passes");
 
   reviewApi.pending({ result: { ok: true, summary: "Approved.", issues: [], testGaps: [], failures: [] } });

@@ -25,14 +25,14 @@ import { store as testing, runTests, stopTests, onTaskOpened, open as openTask }
 import { store as writing, writeTests, stopWriting } from "../test-writing/renderer.js";
 import { store as implementation, implement, stopImplementing, reopen as reopenImplement } from "../implementation/renderer.js";
 import { store as reviewing, review, stopReviewing, reopen as reopenReview } from "../review/renderer.js";
-import { store as correctness, reviewCorrectness, stopCorrectness, reopen as reopenCorrectness } from "../correctness/renderer.js";
+import { store as uat, runUat, stopUat, reopen as reopenUat } from "../uat/renderer.js";
 import { store as git, commits, verifyClean, checkoutBranch, commitStep, mergeTask, resumeBranch, reopenCommit } from "../git/renderer.js";
 
 const view = (s) => s.get();
 const ofRun = (s) => s.run.get();
 
 // The prefix of a commit made after a reviewer sent the task back: "Review: " or "UA Testing: ".
-const prefixes = { review: "Review: ", correctness: "UA Testing: " };
+const prefixes = { review: "Review: ", uat: "UA Testing: " };
 const reworkPrefix = () => prefixes[implementation.run.get().sentBackBy] || "";
 
 // A git mini step: a failed one does not block the loop, so the play button runs it again.
@@ -75,12 +75,12 @@ export const steps = [
   gitStep("commitImpl", "Git: Committing", () => commitStep("commitImpl", `${reworkPrefix()}Implement`)),
   {
     name: "UA Testing",
-    done: (at = view) => at(correctness).state === "done",
-    started: (at = view) => at(correctness).state !== "idle",
+    done: (at = view) => at(uat).state === "done",
+    started: (at = view) => at(uat).state !== "idle",
     // Like Implement: what the user can do after a failed UA test is not decided yet, so the loop stops here.
-    failed: (at = view) => at(correctness).state === "failed",
-    run: (task) => reviewCorrectness(task),
-    stop: stopCorrectness,
+    failed: (at = view) => at(uat).state === "failed",
+    run: (task) => runUat(task),
+    stop: stopUat,
   },
   {
     name: "Review",
@@ -112,7 +112,7 @@ export const blocked = (at = view) => steps.some((s) => s.failed?.(at));
 function goBackToImplement(from) {
   reopenImplement(from);
   reopenCommit();
-  reopenCorrectness();
+  reopenUat();
   reopenReview();
   runChat.say("note", `${from === "review" ? "Review" : "UA Testing"} sent the task back to Implement.`);
 }
@@ -141,7 +141,7 @@ export async function startLoop() {
       const state = await step.run(task);
       if (step.done(ofRun)) continue;
       if (state === "sent-back") {
-        goBackToImplement(step === steps.find((s) => s.name === "Review") ? "review" : "correctness");
+        goBackToImplement(step === steps.find((s) => s.name === "Review") ? "review" : "uat");
         i = -1; // the first step that is not done is Implement
         continue;
       }
@@ -166,7 +166,7 @@ export function pauseLoop() {
 
 // The open task has progress to revert: a step has run (also one that was paused), or its branch has commits.
 export const hasProgress = () =>
-  started() || [testing, writing, implementation, reviewing, correctness].some((s) => s.get().history?.length) || commits.get().list.length > 0;
+  started() || [testing, writing, implementation, reviewing, uat].some((s) => s.get().history?.length) || commits.get().list.length > 0;
 
 // Reverts the open ready task to before it was started, after the main process has asked the user to confirm:
 // its branch is deleted and its task folder keeps only the spec. The task is then opened again, with no progress.

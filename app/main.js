@@ -17,7 +17,7 @@ const testing = require("./modules/testing/main");
 const testWriting = require("./modules/test-writing/main");
 const implementation = require("./modules/implementation/main");
 const review = require("./modules/review/main");
-const correctness = require("./modules/correctness/main");
+const uat = require("./modules/uat/main");
 const setup = require("./modules/setup/main");
 const gitSteps = require("./modules/git/main");
 
@@ -90,7 +90,7 @@ testing.register();
 testWriting.register();
 implementation.register();
 review.register();
-correctness.register();
+uat.register();
 setup.register();
 gitSteps.register();
 
@@ -149,6 +149,6 @@ app.on("will-quit", () => {
   testWriting.stop();
   implementation.stopAndRollBack();
   review.stopAndRollBack();
-  correctness.stopAndRollBack();
+  uat.stopAndRollBack();
   setup.stop();
 });

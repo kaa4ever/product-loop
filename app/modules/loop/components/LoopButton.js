@@ -6,7 +6,7 @@ import { store as testing } from "../../testing/renderer.js";
 import { store as writing } from "../../test-writing/renderer.js";
 import { store as implementation } from "../../implementation/renderer.js";
 import { store as reviewing } from "../../review/renderer.js";
-import { store as correctness } from "../../correctness/renderer.js";
+import { store as uat } from "../../uat/renderer.js";
 import { store, toggleLoop, allDone, started, blocked } from "../renderer.js";
 
 export function LoopButton() {
@@ -16,7 +16,7 @@ export function LoopButton() {
   writing.use();
   implementation.use();
   reviewing.use();
-  correctness.use();
+  uat.use();
   const { busy } = shell.use();
   const done = !running && allDone();
   const state = pausing ? "pausing" : running ? "running" : done ? "done" : blocked() ? "blocked" : "idle";
@@ -25,7 +25,7 @@ export function LoopButton() {
     running: "Pause",
     pausing: "Pausing…",
     done: "All steps are done",
-    blocked: correctness.get().state === "failed" ? "UA Testing failed" : reviewing.get().state === "failed" ? "Review failed" : "Implementation failed",
+    blocked: uat.get().state === "failed" ? "UA Testing failed" : reviewing.get().state === "failed" ? "Review failed" : "Implementation failed",
   }[state];
   // Something else is working (busy), or another task runs, so the loop cannot start.
   const other = runningElsewhere() && !readOnly();

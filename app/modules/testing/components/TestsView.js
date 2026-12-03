@@ -7,7 +7,7 @@ import { TestStep } from "./TestStep.js";
 import { WriteTestsStep } from "../../test-writing/components/WriteTestsStep.js";
 import { ImplementStep } from "../../implementation/components/ImplementStep.js";
 import { ReviewStep } from "../../review/components/ReviewStep.js";
-import { CorrectnessStep } from "../../correctness/components/CorrectnessStep.js";
+import { UatStep } from "../../uat/components/UatStep.js";
 import { LoopButton } from "../../loop/components/LoopButton.js";
 import { RevertButton } from "../../loop/components/RevertButton.js";
 import { GitStep } from "../../git/components/GitStep.js";
@@ -26,7 +26,7 @@ export function TestsView() {
         <${GitStep} id="git-commit-tests-step" step="commitTests" title="Git: Committing" />
         <${ImplementStep} />
         <${GitStep} id="git-commit-implement-step" step="commitImpl" title="Git: Committing" />
-        <${CorrectnessStep} />
+        <${UatStep} />
         <${ReviewStep} />
         <${GitStep} id="git-merge-step" step="merge" title="Git: Merging to main" />
       </div>

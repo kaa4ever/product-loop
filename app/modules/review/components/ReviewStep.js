@@ -11,7 +11,7 @@ import { html, shell } from "../../../ui/shell.js";
 import { LogDetails } from "../../../ui/components/LogDetails.js";
 import { onKey } from "../../testing/renderer.js";
 import { Suite } from "../../testing/components/Suite.js";
-import { store as correctness } from "../../correctness/renderer.js";
+import { store as uat } from "../../uat/renderer.js";
 import { store, canStart, readLog, openLog } from "../renderer.js";
 
 const results = { done: ["Approved", "passed"], failed: ["Review failed", "failed"], "sent-back": ["Sent back to Implement", "returned"] };
@@ -30,7 +30,7 @@ function RunItems({ state, items = [], earlier }) {
 
 export function ReviewStep() {
   const { state, open: opened, items, ran, history } = store.use();
-  correctness.use(); // re-render when the "UA Testing" step changes, which unlocks this one
+  uat.use(); // re-render when the "UA Testing" step changes, which unlocks this one
   const { active } = shell.use();
   const working = state === "working";
   const open = opened || working; // the active step is always open

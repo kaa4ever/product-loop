@@ -28,7 +28,7 @@ function RunItems({ state, items = [], earlier }) {
   `;
 }
 
-export function CorrectnessStep() {
+export function UatStep() {
   const { state, open: opened, items, ran, history } = store.use();
   implementation.use(); // re-render when the "Implement" step changes, which unlocks this one
   const { active } = shell.use();
@@ -46,7 +46,7 @@ export function CorrectnessStep() {
   return html`
     <div
       class="step expandable"
-      id="correctness-step"
+      id="uat-step"
       data-state=${locked ? "locked" : state}
       role="button"
       tabindex="0"
