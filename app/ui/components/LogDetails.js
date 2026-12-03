@@ -25,7 +25,7 @@ function Tool({ event }) {
   return html`
     <li class="log-tool" data-error=${String(event.error)}>
       <button class="log-tool-line" aria-expanded=${String(open)} onClick=${() => setOpen(!open)}>
-        <span class="log-tool-label">${event.label}</span>
+        <span class="log-tool-label" title=${event.label}>${event.label}</span>
       </button>
       ${open &&
       html`<div class="log-tool-body">
