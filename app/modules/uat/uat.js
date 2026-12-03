@@ -1,7 +1,7 @@
 // UA Testing: the step after "Implement" for a ready task; "Review" follows. All tests pass; this step
 // hunts for the bugs that survive a green test suite. It is read-only, like Review:
 //   1. The task branch starts clean: Implement committed its work.
-//   2. A fresh "bug-hunter" agent starts from what the task was supposed to do (the spec), then reads the
+//   2. A fresh "uat" agent starts from what the task was supposed to do (the spec), then reads the
 //      code changes (diffed against the task's base commit, shared/git.js), and looks for bugs no test
 //      catches: off-by-one errors, edge cases nobody wrote a test for, error paths that leak (resources,
 //      secrets, half-written state, swallowed errors), input that makes it fail, and behaviour that differs
@@ -19,7 +19,7 @@
 // Progress is passed to send(progress) (the window gets it as "uat:progress" events):
 //   { kind: "phase", phase: "hunting", round }   a new item
 //   { kind: "hunt", bugs }                       how a hunt ended
-//   { kind: "text", text }                       the bug hunter's messages
+//   { kind: "text", text }                       the UAT agent's messages
 //   { kind: "note", text }                       a note from the app
 const fs = require("node:fs");
 const path = require("node:path");
@@ -34,7 +34,7 @@ const { earlierFindings } = require("../review/review");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const huntPromptFile = path.join(promptsDir, "5-1-uat.md");
-const bugHunter = agent("bug-hunter");
+const uatAgent = agent("uat");
 
 const bugKinds = ["off-by-one", "edge-case", "error-path", "input", "spec-mismatch", "other"];
 const huntSchema = {
@@ -142,7 +142,7 @@ async function runUat(task, send = () => {}) {
     let hunt;
     try {
       hunt = (
-        await runAgent(bugHunter, fill(huntPromptFile, {
+        await runAgent(uatAgent, fill(huntPromptFile, {
           spec,
           tests: failingTests,
           suites: suiteList,
@@ -159,9 +159,9 @@ async function runUat(task, send = () => {}) {
         try {
           left = gitRepo.restoreToHead(task);
         } catch (e) {
-          throw new Error(`The bug hunter's changes could not be put back, so the task is not sent back. ${e.message}`);
+          throw new Error(`The UAT agent's changes could not be put back, so the task is not sent back. ${e.message}`);
         }
-        if (left.length) send({ kind: "note", text: `The bug hunter left changes, which were put back: ${left.join(", ")}` });
+        if (left.length) send({ kind: "note", text: `The UAT agent left changes, which were put back: ${left.join(", ")}` });
       }
     }
     const bugs = cleanBugs(hunt.bugs);

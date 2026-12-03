@@ -15,7 +15,7 @@ const stepAgents = {
   "write-tests": ["test-writer", "tester"],
   implement: ["implementer", "tester"],
   review: ["reviewer", "implementer", "tester"], // implementer and tester: older tasks, from before Review was read-only
-  uat: ["bug-hunter", "implementer", "tester"],
+  uat: ["uat", "implementer", "tester"],
 };
 
 const logsDir = (task) => path.join(taskPath(task), logsFolder);

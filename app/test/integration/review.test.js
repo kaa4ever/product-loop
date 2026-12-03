@@ -201,7 +201,7 @@ test("a later review gets the findings of every earlier go-back, and its report 
   assert.deepEqual(events.find((e) => e.kind === "phase"), { kind: "phase", phase: "reviewing", round: 3 });
   const prompt = flag(fake.calls()[0].args, "-p");
   assert.ok(prompt.includes(issue.problem), "the earlier review's issue");
-  assert.ok(prompt.includes("Empty name"), "and the bug hunter's bug");
+  assert.ok(prompt.includes("Empty name"), "and the UAT agent's bug");
   assert.ok(prompt.includes(`review 3 of at most ${rework.maxGoBacks + 1}`));
   const report = read(taskFile("5-review.md"));
   assert.match(report, /## Review 1: Sent back to Implement[\s\S]*## Review 2: Approved/);

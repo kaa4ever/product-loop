@@ -90,7 +90,7 @@ const hang = (writes = {}) => ({ hang: true, writes });
 
 const systemPrompt = (call) => flag(call.args, "--system-prompt");
 const who = (call) =>
-  systemPrompt(call).startsWith("You are the bug hunter agent") ? "bug-hunter"
+  systemPrompt(call).startsWith("You are the UAT agent") ? "uat"
   : systemPrompt(call).startsWith("You are the implementer agent") ? "implementer"
   : systemPrompt(call).startsWith("You are the test agent") ? "tester"
   : "?";
@@ -106,7 +106,7 @@ async function waitFor(check, what) {
 
 // --- No bugs ---------------------------------------------------------------------
 
-test("a fresh bug hunter starts from the spec, then the code changes against the base commit, and finding no bugs finishes the step", async () => {
+test("a fresh UAT agent starts from the spec, then the code changes against the base commit, and finding no bugs finishes the step", async () => {
   fake.queue([clean("Checked paging at the boundaries.")]);
   const answer = await run();
 
@@ -115,10 +115,10 @@ test("a fresh bug hunter starts from the spec, then the code changes against the
   assert.deepEqual(events.find((e) => e.kind === "hunt"), { kind: "hunt", bugs: 0 });
 
   const [call] = fake.calls();
-  assert.equal(fake.calls().length, 1, "only the bug hunter runs");
-  assert.equal(who(call), "bug-hunter");
-  assert.equal(flag(call.args, "--tools"), "Bash,Read,Glob,Grep", "the bug hunter cannot edit files with Edit or Write");
-  assert.equal(flag(call.args, "--resume"), undefined, "the bug hunter starts a new conversation");
+  assert.equal(fake.calls().length, 1, "only the UAT agent runs");
+  assert.equal(who(call), "uat");
+  assert.equal(flag(call.args, "--tools"), "Bash,Read,Glob,Grep", "the UAT agent cannot edit files with Edit or Write");
+  assert.equal(flag(call.args, "--resume"), undefined, "the UAT agent starts a new conversation");
   const prompt = flag(call.args, "-p");
   const at = (text) => prompt.indexOf(text);
   assert.ok(at(spec.trim()) >= 0, "it gets the spec");
@@ -134,7 +134,7 @@ test("a fresh bug hunter starts from the spec, then the code changes against the
   assert.equal(running(), false);
 });
 
-test("everything the bug hunter changes outside the task folder is thrown away", async () => {
+test("everything the UAT agent changes outside the task folder is thrown away", async () => {
   fake.queue([clean("Could not break it.", { "src/page.js": "probe\n", "repro.js": "script\n" })]);
   assert.equal((await run()).result.ok, true);
   assert.equal(read("src/page.js"), built);
@@ -151,7 +151,7 @@ test("the bug specifications are saved as pending rework and the step ends sent 
   fake.queue([buggy([bug], { "repro.js": "script\n" })]);
   const answer = await run();
   assert.deepEqual(answer, { result: { ok: false, sentBack: true, summary: "Found bugs.", bugs: [bug] } });
-  assert.deepEqual(fake.calls().map(who), ["bug-hunter"]);
+  assert.deepEqual(fake.calls().map(who), ["uat"]);
   assert.equal(exists("repro.js"), false);
   assert.deepEqual(rework.pendingRework(task), { from: "uat", bugs: [bug] });
   const report = read(taskFile("4-uat.md"));
@@ -190,10 +190,10 @@ test("bugs without a title or specification are dropped, and an unknown kind bec
 
 // --- Stopping --------------------------------------------------------------------
 
-test("stopping the bug hunter puts every file back to HEAD", async () => {
+test("stopping the UAT agent puts every file back to HEAD", async () => {
   fake.queue([hang({ "src/page.js": "probe\n", "src/new.js": "new\n" })]);
   const pending = run();
-  await waitFor(() => exists("src/new.js"), "the bug hunter to try something");
+  await waitFor(() => exists("src/new.js"), "the UAT agent to try something");
   assert.equal(running(), true);
   assert.deepEqual(await runUat(task), { error: "The task is already being UA tested." });
   stop();
@@ -207,11 +207,11 @@ test("stopping the bug hunter puts every file back to HEAD", async () => {
 
 // --- Logs and errors -------------------------------------------------------------
 
-test("the bug hunter has its own log in the task folder", async () => {
+test("the UAT agent has its own log in the task folder", async () => {
   fake.queue([clean("Marker-hunt-1.")]);
   await run();
-  const log = read(taskFile("logs/bug-hunter.log"));
-  assert.ok(log.includes("Marker-hunt-1.") && log.includes("=== run · uat · bug-hunter"));
+  const log = read(taskFile("logs/uat.log"));
+  assert.ok(log.includes("Marker-hunt-1.") && log.includes("=== run · uat · uat"));
 });
 
 test("the step does not start before the task is implemented, or without a spec, tests, suites or git", async () => {

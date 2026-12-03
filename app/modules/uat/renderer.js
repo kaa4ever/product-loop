@@ -1,6 +1,6 @@
 // UA Testing: state and actions for the "UA Testing" step (components/UatStep.js).
 // It runs as part of the loop (modules/loop/) after the "Implement" step is done; "Review" follows.
-// A fresh bug hunter looks for bugs that survive the green test suite and writes a specification for each.
+// A fresh UAT agent looks for bugs that survive the green test suite and writes a specification for each.
 // It changes nothing: with bugs, the step ends "sent back" and the loop goes back to Implement, which fixes
 // them; then this step and Review run again (reopen). After maxGoBacks go-backs, bugs fail the step.
 // The step lists one line per hunt ("Hunting for bugs"), and the result.
@@ -46,12 +46,12 @@ api.onProgress((p) => {
   if (p.kind === "phase") {
     finishItem();
     run.set(({ items }) => ({ items: [...items, { key: items.length, phase: p.phase, state: "running" }] }));
-    if (p.phase === "hunting") return runChat.say("note", p.round > 1 ? `Hunt ${p.round}: a new bug hunter checks the fixes.` : "A bug hunter looks for bugs the tests do not catch.");
+    if (p.phase === "hunting") return runChat.say("note", p.round > 1 ? `Hunt ${p.round}: a new UAT agent checks the fixes.` : "The UAT agent looks for bugs the tests do not catch.");
     return;
   }
   if (p.kind === "hunt") {
     finishItem(p.bugs ? "failed" : "passed");
-    return runChat.say("note", p.bugs ? `The bug hunter found ${plural(p.bugs, "bug")} and wrote a specification for each.` : "The bug hunter found no bugs.");
+    return runChat.say("note", p.bugs ? `The UAT agent found ${plural(p.bugs, "bug")} and wrote a specification for each.` : "The UAT agent found no bugs.");
   }
   if (p.kind === "text") return runChat.say("assistant", p.text);
   if (p.kind === "note") runChat.say("note", p.text);
@@ -100,11 +100,11 @@ async function check(task) {
     }
     const list = bugs.map((b) => `- ${b.file}: ${b.title}`).join("\n");
     if (sentBack) {
-      runChat.say("note", `The bug hunter found ${plural(bugs.length, "bug")}. Its changes were thrown away, and the task goes back to Implement with a specification for each:\n${list}`);
+      runChat.say("note", `The UAT agent found ${plural(bugs.length, "bug")}. Its changes were thrown away, and the task goes back to Implement with a specification for each:\n${list}`);
       return run.set({ state: "sent-back", open: false });
     }
     finishItem("failed");
-    runChat.say("error", `UA Testing failed: the bug hunter still finds ${plural(bugs.length, "bug")} after the task went back to Implement ${maxGoBacks} times:\n${list}`);
+    runChat.say("error", `UA Testing failed: the UAT agent still finds ${plural(bugs.length, "bug")} after the task went back to Implement ${maxGoBacks} times:\n${list}`);
     run.set({ state: "failed" });
   } catch (e) {
     finishItem("failed");
@@ -113,12 +113,12 @@ async function check(task) {
   }
 }
 
-// The task went back to Implement: the step runs again with a new bug hunter. The run so far stays listed.
+// The task went back to Implement: the step runs again with a new UAT agent. The run so far stays listed.
 export function reopen() {
   run.set((s) => ({ history: s.ran ? [...s.history, runOf(s)] : s.history, ran: false, items: [], state: "idle", open: true }));
 }
 
-// Stops the bug hunter, if it is working. Its changes are put back.
+// Stops the UAT agent, if it is working. Its changes are put back.
 export function stopUat() {
   if (run.get().state === "working") api.stop();
 }

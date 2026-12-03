@@ -28,8 +28,8 @@ function readPrompt(name) {
   return fs.readFileSync(path.join(promptsDir, `${name}.md`), "utf8").trim();
 }
 
-test("the app has the writer, spec-verifier, tester, test-builder, test-writer, implementer, reviewer and bug-hunter agents", () => {
-  assert.deepEqual(agentNames, ["writer", "spec-verifier", "tester", "test-builder", "test-writer", "implementer", "reviewer", "bug-hunter"]);
+test("the app has the writer, spec-verifier, tester, test-builder, test-writer, implementer, uat and reviewer agents", () => {
+  assert.deepEqual(agentNames, ["writer", "spec-verifier", "tester", "test-builder", "test-writer", "implementer", "uat", "reviewer"]);
   assert.throws(() => agent("nobody"), /No agent named nobody/);
 });
 
@@ -54,7 +54,7 @@ test("each agent gets its own tools", async () => {
     "test-writer": "Bash,Edit,Write,Read,Glob,Grep",
     implementer: "Bash,Edit,Write,Read,Glob,Grep",
     reviewer: "Bash,Read,Glob,Grep",
-    "bug-hunter": "Bash,Read,Glob,Grep",
+    "uat": "Bash,Read,Glob,Grep",
   };
   for (const [name, tools] of Object.entries(expected)) {
     fake.respondJson({ result: "" });

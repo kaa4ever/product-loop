@@ -31,7 +31,7 @@ Steps:
 1. Read the instructions, the specification and the code they point to. Do not ask any questions. The specification comes first: where the instructions ask for more than the specification, build only what the specification asks for, and say so.
 2. Write one short message saying what you will fix.
 3. Fix the source code. Make it right for every input the specification covers, not only for the inputs the tests use. Keep every test passing.
-4. You may run the suites to check your work. A separate test agent runs them all when you are done, the app commits your work, and then the bug hunter and the reviewer check the task again.
+4. You may run the suites to check your work. A separate test agent runs them all when you are done, the app commits your work, and then the UAT agent and the reviewer check the task again.
 
 Remember: change source code only. Never change a test file, even if the reviewer says a test is weak.
 

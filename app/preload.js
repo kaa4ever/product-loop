@@ -91,7 +91,7 @@ contextBridge.exposeInMainWorld("work", {
     // Stopping puts all files back to HEAD.
     run: (task) => ipcRenderer.invoke("uat:run", task),
     stop: () => ipcRenderer.invoke("uat:stop"),
-    // Calls fn with each progress event of the bug hunter.
+    // Calls fn with each progress event of the UAT agent.
     onProgress: (fn) => ipcRenderer.on("uat:progress", (_event, progress) => fn(progress)),
     // The step's agent runs for a task ("status/name"), made readable: { result: [run] } (see parseRun in shared/logs.js).
     log: (task) => ipcRenderer.invoke("uat:log", task),
