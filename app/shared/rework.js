@@ -1,4 +1,4 @@
-// Pending rework: when Review or Review correctness finds problems, it does not fix them itself. It saves its
+// Pending rework: when UA Testing or Review finds problems, it does not fix them itself. It saves its
 // findings in the task folder (<task folder>/rework.json) and sends the task back to the Implement step,
 // which builds from them in a new implementer conversation. Saved in the task folder, so it survives a
 // pause and an app restart. The file also keeps every earlier go-back, so the limit (maxGoBacks) counts
@@ -15,7 +15,7 @@ const reworkFileName = "rework.json";
 const maxGoBacks = 3;
 
 // The names the commit messages and the window use for each reviewer.
-const reviewers = { review: "Review", correctness: "Correctness review" };
+const reviewers = { review: "Review", correctness: "UA Testing" };
 
 const file = (task) => path.join(taskPath(task), reworkFileName);
 
@@ -52,7 +52,7 @@ function clearRework(task) {
   if (data.pending) write(task, { ...data, pending: null });
 }
 
-// "Review: " or "Correctness review: " for commits made while building a reviewer's rework, else "".
+// "Review: " or "UA Testing: " for commits made while building a reviewer's rework, else "".
 const commitPrefix = (from) => (reviewers[from] ? `${reviewers[from]}: ` : "");
 
 module.exports = { reworkFileName, maxGoBacks, reviewers, pendingRework, reworkRounds, goBacks, sendBack, clearRework, commitPrefix };

@@ -5,13 +5,13 @@
 // The title stays the same, and the step stays open while it works. Earlier runs (also those saved in the
 // task folder) stay listed above the latest one. A step with a finished run (also one sent back, or saved earlier) has a "+ Log details" link at its
 // bottom, for the step's agent log.
-// The step is locked until the task is implemented.
+// The step is locked until the task passed UA Testing.
 // The CSS shows only the icon for the current data-state.
 import { html, shell } from "../../../ui/shell.js";
 import { LogDetails } from "../../../ui/components/LogDetails.js";
 import { onKey } from "../../testing/renderer.js";
 import { Suite } from "../../testing/components/Suite.js";
-import { store as implementation } from "../../implementation/renderer.js";
+import { store as correctness } from "../../correctness/renderer.js";
 import { store, canStart, readLog, openLog } from "../renderer.js";
 
 const results = { done: ["Approved", "passed"], failed: ["Review failed", "failed"], "sent-back": ["Sent back to Implement", "returned"] };
@@ -30,7 +30,7 @@ function RunItems({ state, items = [], earlier }) {
 
 export function ReviewStep() {
   const { state, open: opened, items, ran, history } = store.use();
-  implementation.use(); // re-render when the "Implement" step changes, which unlocks this one
+  correctness.use(); // re-render when the "UA Testing" step changes, which unlocks this one
   const { active } = shell.use();
   const working = state === "working";
   const open = opened || working; // the active step is always open

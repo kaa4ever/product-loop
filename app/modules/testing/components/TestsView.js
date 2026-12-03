@@ -26,8 +26,8 @@ export function TestsView() {
         <${GitStep} id="git-commit-tests-step" step="commitTests" title="Git: Committing" />
         <${ImplementStep} />
         <${GitStep} id="git-commit-implement-step" step="commitImpl" title="Git: Committing" />
-        <${ReviewStep} />
         <${CorrectnessStep} />
+        <${ReviewStep} />
         <${GitStep} id="git-merge-step" step="merge" title="Git: Merging to main" />
       </div>
     </div>

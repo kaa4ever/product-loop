@@ -4,7 +4,7 @@
 //      (prompts/4-1-implement.md). It does not ask questions.
 //      When a reviewer sent the task back (pending rework, shared/rework.js), a new implementer conversation
 //      builds from the reviewer's findings instead: prompts/5-2-address-review.md after Review,
-//      prompts/6-2-fix-bugs.md after Review correctness.
+//      prompts/6-2-fix-bugs.md after UA Testing.
 //   2. A separate "tester" agent runs all configured suites (prompts/4-2-run-tests.md). Both the existing
 //      tests and the task's new tests must pass.
 //   3. If any test fails, the implementer fixes the code in the same conversation
@@ -15,7 +15,7 @@
 // back as it was when the step started (shared/snapshot.js), and it is told so.
 // Git (shared/git.js): each fix round that leaves changes is committed once its test run is done
 // ("<prefix>Implement - Fix tests"), and when all tests pass the step commits "<prefix>Implement". The prefix
-// names the reviewer that sent the task back ("Review: ", "Correctness review: "), if any.
+// names the reviewer that sent the task back ("Review: ", "UA Testing: "), if any.
 // When all tests pass, what was built and the source files it changed are saved in
 // <task folder>/3-implementation.md (shared/spec.js), for the reviewers, and the pending rework is cleared.
 // When the user stops the step, the branch goes back to the commit it was on when the step started: the
@@ -45,7 +45,7 @@ const reworkPromptFiles = {
   review: path.join(promptsDir, "5-2-address-review.md"),
   correctness: path.join(promptsDir, "6-2-fix-bugs.md"),
 };
-const reworkHeadings = { review: "After review", correctness: "After correctness review" };
+const reworkHeadings = { review: "After review", correctness: "After UA Testing" };
 const maxFixRounds = 10;
 const implementer = agent("implementer");
 const tester = agent("tester");

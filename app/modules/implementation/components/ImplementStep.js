@@ -5,7 +5,7 @@
 // The title stays the same, and the step stays open while it works. Earlier runs (also those saved in the
 // task folder) stay listed above the latest one. A step with a finished run (also one sent back, or saved earlier) has a "+ Log details" link at its
 // bottom, for the step's agent log.
-// A run that builds a reviewer's findings starts with a "Sent back by Review" (or Review correctness) item,
+// A run that builds a reviewer's findings starts with a "Sent back by Review" (or UA Testing) item,
 // and while it works the title has the same line below it.
 // The step is locked until the failing tests are written.
 // The CSS shows only the icon for the current data-state.

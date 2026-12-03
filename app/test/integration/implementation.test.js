@@ -490,7 +490,7 @@ test("pending rework from Review is built in a new conversation, committed as Re
   assert.equal(status(), "");
 });
 
-test("pending rework from Review correctness uses the bug specifications and is committed as Correctness review: Implement", async () => {
+test("pending rework from UA Testing uses the bug specifications and is committed as UA Testing: Implement", async () => {
   write(taskFile("3-implementation.md"), "# Implementation\n\nAdded the name.\n\n## Changed files\n\n- `src/greet.js`\n");
   const bug = { title: "Empty name", kind: "edge-case", file: "src/greet.js", specification: "**Problem**: says 'hi undefined'." };
   rework.sendBack(task, "correctness", { bugs: [bug] });
@@ -500,8 +500,8 @@ test("pending rework from Review correctness uses the bug specifications and is 
   assert.equal((await run()).result.ok, true);
   const prompt = flag(fake.calls()[0].args, "-p");
   assert.ok(prompt.includes("### Bug 1: Empty name") && prompt.includes("says 'hi undefined'"));
-  assert.deepEqual(subjects().slice(-1), ["Correctness review: Implement"]);
-  assert.ok(read(taskFile("3-implementation.md")).includes("## After correctness review"));
+  assert.deepEqual(subjects().slice(-1), ["UA Testing: Implement"]);
+  assert.ok(read(taskFile("3-implementation.md")).includes("## After UA Testing"));
 });
 
 test("stopping a rework run keeps the pending rework for the next run", async () => {

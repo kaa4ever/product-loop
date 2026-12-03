@@ -1,4 +1,4 @@
-// Review correctness: connects the step (correctness.js) to the window.
+// UA Testing: connects the step (correctness.js) to the window.
 const { ipcMain } = require("electron");
 const { reviewCorrectness, stop, stopAndRollBack } = require("./correctness");
 const { registerStepLogs } = require("../../shared/logs");

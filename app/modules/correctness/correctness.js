@@ -1,5 +1,5 @@
-// Review correctness: the step after "Review" for a ready task. All tests pass and the tests have been
-// reviewed; this step hunts for the bugs that survive a green test suite. It is read-only, like Review:
+// UA Testing: the step after "Implement" for a ready task; "Review" follows. All tests pass; this step
+// hunts for the bugs that survive a green test suite. It is read-only, like Review:
 //   1. The task branch starts clean: Implement committed its work.
 //   2. A fresh "bug-hunter" agent starts from what the task was supposed to do (the spec), then reads the
 //      code changes (diffed against the task's base commit, shared/git.js), and looks for bugs no test
@@ -8,10 +8,10 @@
 //      from the spec (prompts/6-1-review-correctness.md). It may run the code to reproduce a bug.
 //   3. When it is done, every file outside the task folder is put back to HEAD. If that fails, the step
 //      fails, listing the files.
-//   4. If it finds no bugs, the step is done, and the loop merges the task (Git: Merging to main).
+//   4. If it finds no bugs, the step is done, and the loop continues with Review.
 //   5. For each bug it writes a bug specification. The specifications are saved as pending rework
 //      (shared/rework.js) and the step ends "sent back": the loop goes back to Implement, which fixes them
-//      and commits, and then Review and Review correctness run again. After maxGoBacks go-backs (both
+//      and commits, and then UA Testing and Review run again. After maxGoBacks go-backs (both
 //      reviewers together), a hunt that still finds bugs fails the step.
 // Each hunt, with every bug specification, is added to <task folder>/5-correctness.md.
 // When the user stops the step, all files are put back to HEAD; the step makes no commits.
@@ -95,7 +95,7 @@ function addToReport(task, { outcome, summary, bugs }) {
   try {
     text = fs.readFileSync(file, "utf8").trimEnd();
   } catch {
-    text = "# Review correctness";
+    text = "# UA Testing";
   }
   const number = (text.match(/^## Hunt \d+/gm) || []).length + 1;
   const parts = [`## Hunt ${number}: ${outcome}`, summary.trim()];

@@ -1,12 +1,12 @@
 // Review: state and actions for the "Review" step (components/ReviewStep.js).
-// It runs as part of the loop (modules/loop/) after the "Implement" step is done.
+// It runs as part of the loop (modules/loop/) after the "UA Testing" step is done; "Git: Merging to main" follows.
 // A fresh reviewer agent checks whether the tests could pass while the behaviour is wrong. It changes nothing:
 // when it finds issues, the step ends "sent back" and the loop goes back to Implement, which builds them; then
-// this step runs again with a new reviewer (reopen). After maxGoBacks go-backs, issues fail the step.
+// UA Testing and this step run again (reopen). After maxGoBacks go-backs, issues fail the step.
 // The step lists one line per review ("Reviewing"), and the result.
 // The Agent Chat shows only high-level progress: the agents' short messages and the app's notes.
 import { onTaskOpened } from "../testing/renderer.js";
-import { store as implementation } from "../implementation/renderer.js";
+import { store as correctness } from "../correctness/renderer.js";
 import { createStore, shell, runChat, isCompleted, savingRun, savedRuns } from "../../ui/shell.js";
 
 const api = window.work.review;
@@ -31,9 +31,9 @@ const run = savingRun(store, api, (s) => ({ runs: [...s.history, ...(s.ran ? [ru
 export const readLog = () => api.log?.(shell.get().active);
 export const openLog = (agent) => api.openLog?.(shell.get().active, agent);
 
-// The step can start only after the task is implemented.
+// The step can start only after the task passed UA Testing.
 // `at` reads a store: the open task's state by default, or the running task's with (s) => s.run.get().
-export const canStart = (at = (s) => s.get()) => at(implementation).state === "done";
+export const canStart = (at = (s) => s.get()) => at(correctness).state === "done";
 
 // Marks the running item as passed (or `state`).
 const finishItem = (state = "passed") =>
@@ -58,7 +58,7 @@ api.onProgress((p) => {
 });
 
 // Called with the task ("ready/name") right after it was reviewed and approved, open or in the background.
-// The next step, Review correctness, follows it in the loop.
+// The loop's last step, Git: Merging to main, follows it.
 const doneListeners = new Set();
 export const onReviewed = (fn) => doneListeners.add(fn);
 

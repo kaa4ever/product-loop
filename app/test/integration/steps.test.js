@@ -344,15 +344,16 @@ test("Implement keeps its title, keeps one item per round, and adds Implementati
 
 // --- Review -----------------------------------------------------------------------
 
-test("Review is locked until the task is implemented, lists each review and fix, and adds Approved as the last item", async () => {
+test("Review is locked until the task passed UA Testing, lists each review and fix, and adds Approved as the last item", async () => {
   testing.store.set({ testState: "passed" });
   testWriting.store.set({ state: "done" });
+  implementation.store.set({ state: "done" });
   await settle();
   assert.equal(titleOf("review-step"), "Review");
-  assert.equal(step("review-step").getAttribute("data-state"), "locked", "locked until the task is implemented");
-  assert.equal(await reviewing.review(task), "idle", "it does not start before the task is implemented");
+  assert.equal(step("review-step").getAttribute("data-state"), "locked", "locked until the task passed UA Testing");
+  assert.equal(await reviewing.review(task), "idle", "it does not start before the task passed UA Testing");
 
-  implementation.store.set({ state: "done" });
+  correctness.store.set({ state: "done" });
   await settle();
   assert.equal(step("review-step").getAttribute("data-state"), "idle");
 
@@ -378,7 +379,7 @@ test("Review is locked until the task is implemented, lists each review and fix,
 });
 
 test("a failed Review adds Review failed as the last item", async () => {
-  implementation.store.set({ state: "done" });
+  correctness.store.set({ state: "done" });
   await settle();
   const run = reviewing.review(task);
   await settle();
@@ -390,18 +391,17 @@ test("a failed Review adds Review failed as the last item", async () => {
   assert.deepEqual(labelsOf("review-step"), ["Reviewing", "Review failed"]);
 });
 
-// --- Review correctness -----------------------------------------------------------
+// --- UA Testing -------------------------------------------------------------------
 
-test("Review correctness is locked until the task is reviewed, lists each hunt and fix, and adds No bugs found as the last item", async () => {
+test("UA Testing is locked until the task is implemented, lists each hunt and fix, and adds No bugs found as the last item", async () => {
   testing.store.set({ testState: "passed" });
   testWriting.store.set({ state: "done" });
-  implementation.store.set({ state: "done" });
   await settle();
-  assert.equal(titleOf("correctness-step"), "Review correctness");
-  assert.equal(step("correctness-step").getAttribute("data-state"), "locked", "locked until the task is reviewed");
-  assert.equal(await correctness.reviewCorrectness(task), "idle", "it does not start before the task is reviewed");
+  assert.equal(titleOf("correctness-step"), "UA Testing");
+  assert.equal(step("correctness-step").getAttribute("data-state"), "locked", "locked until the task is implemented");
+  assert.equal(await correctness.reviewCorrectness(task), "idle", "it does not start before the task is implemented");
 
-  reviewing.store.set({ state: "done" });
+  implementation.store.set({ state: "done" });
   await settle();
   assert.equal(step("correctness-step").getAttribute("data-state"), "idle");
 
@@ -426,8 +426,8 @@ test("Review correctness is locked until the task is reviewed, lists each hunt a
   assert.deepEqual(labelsOf("correctness-step"), ["Hunting for bugs", "Fixing bugs", "Running tests", "Hunting for bugs", "No bugs found"]);
 });
 
-test("a failed Review correctness adds Correctness review failed as the last item", async () => {
-  reviewing.store.set({ state: "done" });
+test("a failed UA Testing adds UA Testing failed as the last item", async () => {
+  implementation.store.set({ state: "done" });
   await settle();
   const run = correctness.reviewCorrectness(task);
   await settle();
@@ -436,7 +436,7 @@ test("a failed Review correctness adds Correctness review failed as the last ite
   assert.equal(await run, "failed");
   await settle();
   assert.equal(step("correctness-step").getAttribute("data-state"), "failed");
-  assert.deepEqual(labelsOf("correctness-step"), ["Hunting for bugs", "Correctness review failed"]);
+  assert.deepEqual(labelsOf("correctness-step"), ["Hunting for bugs", "UA Testing failed"]);
 });
 
 // --- Log details ------------------------------------------------------------------

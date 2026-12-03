@@ -1,7 +1,7 @@
 // A task's specification file, <task folder>/1-specification.md, shared by all modules,
 // the name of the list of failing tests written for it, <task folder>/2-failing-tests.md,
 // what the Implement step built, <task folder>/3-implementation.md, the Review step's
-// report, <task folder>/4-review.md, and the Review correctness step's report with the bug
+// report, <task folder>/4-review.md, and the UA Testing step's report with the bug
 // specifications it wrote, <task folder>/5-correctness.md.
 const fs = require("node:fs");
 const path = require("node:path");

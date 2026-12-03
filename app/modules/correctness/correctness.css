@@ -1,4 +1,4 @@
-/* The "Review correctness" step. It reuses the step and suite styles from testing.css. */
+/* The "UA Testing" step. It reuses the step and suite styles from testing.css. */
 #correctness-step .step-icon svg { display: none; }
 #correctness-step[data-state="idle"] .icon-idle,
 #correctness-step[data-state="locked"] .icon-idle,

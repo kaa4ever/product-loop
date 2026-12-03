@@ -1,4 +1,4 @@
-// Integration tests for the "Review correctness" step (modules/correctness/correctness.js) against a fake
+// Integration tests for the "UA Testing" step (modules/correctness/correctness.js) against a fake
 // `claude` CLI, in a temporary git project on the task's branch, with the task implemented, committed and reviewed.
 // The fake answers each agent run in turn (fake.queue) and can change files like an agent would.
 // The step is read-only: the bugs it finds are saved as pending rework and send the task back.

@@ -6,10 +6,10 @@
 // task/<short-name>, is committed after the steps that change code, and is merged into main as the last
 // step. A halted task continues on its branch: the clean check and the branch checkout do not run again.
 // Pausing stops the step that is running (its agent and the commands it started). Implement undoes its
-// commits and changes; Review and Review correctness put all files back. The step runs again from its
+// commits and changes; UA Testing and Review put all files back. The step runs again from its
 // start when the loop continues.
-// When Review or Review correctness finds problems, it ends "sent back": Implement, its commit, Review and
-// Review correctness are marked not done (their earlier runs stay viewable), and the loop continues at
+// When UA Testing or Review finds problems, it ends "sent back": Implement, its commit, UA Testing and
+// Review are marked not done (their earlier runs stay viewable), and the loop continues at
 // Implement, which builds the reviewer's findings.
 // A step with failed() true blocks the loop: it does not continue past it, and the play button is disabled.
 // To add a step: add it to `steps`, with run(task) resolving with the step's state afterwards.
@@ -31,8 +31,8 @@ import { store as git, commits, verifyClean, checkoutBranch, commitStep, mergeTa
 const view = (s) => s.get();
 const ofRun = (s) => s.run.get();
 
-// The prefix of a commit made after a reviewer sent the task back: "Review: " or "Correctness review: ".
-const prefixes = { review: "Review: ", correctness: "Correctness review: " };
+// The prefix of a commit made after a reviewer sent the task back: "Review: " or "UA Testing: ".
+const prefixes = { review: "Review: ", correctness: "UA Testing: " };
 const reworkPrefix = () => prefixes[implementation.run.get().sentBackBy] || "";
 
 // A git mini step: a failed one does not block the loop, so the play button runs it again.
@@ -74,6 +74,15 @@ export const steps = [
   },
   gitStep("commitImpl", "Git: Committing", () => commitStep("commitImpl", `${reworkPrefix()}Implement`)),
   {
+    name: "UA Testing",
+    done: (at = view) => at(correctness).state === "done",
+    started: (at = view) => at(correctness).state !== "idle",
+    // Like Implement: what the user can do after a failed UA test is not decided yet, so the loop stops here.
+    failed: (at = view) => at(correctness).state === "failed",
+    run: (task) => reviewCorrectness(task),
+    stop: stopCorrectness,
+  },
+  {
     name: "Review",
     done: (at = view) => at(reviewing).state === "done",
     started: (at = view) => at(reviewing).state !== "idle",
@@ -81,15 +90,6 @@ export const steps = [
     failed: (at = view) => at(reviewing).state === "failed",
     run: (task) => review(task),
     stop: stopReviewing,
-  },
-  {
-    name: "Review correctness",
-    done: (at = view) => at(correctness).state === "done",
-    started: (at = view) => at(correctness).state !== "idle",
-    // Like Implement: what the user can do after a failed correctness review is not decided yet, so the loop stops here.
-    failed: (at = view) => at(correctness).state === "failed",
-    run: (task) => reviewCorrectness(task),
-    stop: stopCorrectness,
   },
   gitStep("merge", "Git: Merging to main", (task) => completeTask(task)),
 ];
@@ -107,14 +107,14 @@ export const started = (at = view) => steps.some((s) => s.started(at));
 // A step has failed in a way the loop cannot continue from.
 export const blocked = (at = view) => steps.some((s) => s.failed?.(at));
 
-// A reviewer sent the task back: Implement, its commit, Review and Review correctness run again, in order.
+// A reviewer sent the task back: Implement, its commit, UA Testing and Review run again, in order.
 // Their earlier runs stay viewable above the new ones.
 function goBackToImplement(from) {
   reopenImplement(from);
   reopenCommit();
-  reopenReview();
   reopenCorrectness();
-  runChat.say("note", `${from === "review" ? "Review" : "Review correctness"} sent the task back to Implement.`);
+  reopenReview();
+  runChat.say("note", `${from === "review" ? "Review" : "UA Testing"} sent the task back to Implement.`);
 }
 
 // Runs the open task's steps that are not done yet, in order, until one does not finish (it failed

@@ -1,4 +1,4 @@
-Hunt for bugs in a task that was just built. All the project's test suites pass, and the tests have been reviewed. Find the bugs that survive a green test suite. This is hunt {{round}} of at most {{rounds}}. You only hunt: you do not fix anything. Your bug specifications send the task back to the implementer, and a new review follows.
+Hunt for bugs in a task that was just built. All the project's test suites pass. Find the bugs that survive a green test suite. This is hunt {{round}} of at most {{rounds}}. You only hunt: you do not fix anything. Your bug specifications send the task back to the implementer, and a new hunt follows.
 
 Work in this order.
 

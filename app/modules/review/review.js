@@ -1,17 +1,17 @@
-// Review: the step after "Implement" for a ready task. All tests pass now; the review asks whether
-// they could pass while the behaviour is wrong. It starts when the task is implemented
-// (<task folder>/3-implementation.md, written by the Implement step). The step is read-only:
-//   1. The task branch starts clean: Implement just committed its work.
+// Review: the step after "UA Testing" for a ready task, and the last before the merge. All tests pass and no
+// bugs were found; the review asks whether the tests could pass while the behaviour is wrong. It needs the
+// task implemented (<task folder>/3-implementation.md, written by the Implement step). The step is read-only:
+//   1. The task branch starts clean: Implement committed its work.
 //   2. A fresh "reviewer" agent reads the plan (the spec), then the code changes (diffed against the task's
 //      base commit, shared/git.js), then the tests written for the task, and looks for test gaming and
 //      overfitting, test tampering, weak mutation adequacy and coverage gaps in property-based and oracle
 //      tests (prompts/5-1-review.md). It may change files and run the suites to try mutations.
 //   3. When it is done, every file outside the task folder is put back to HEAD. If that fails, the step
 //      fails, listing the files: it never sends the task back on top of a dirty tree.
-//   4. If it approves, the step is done.
+//   4. If it approves, the step is done, and the loop merges the task (Git: Merging to main).
 //   5. If it finds issues, its instructions are saved as pending rework (shared/rework.js) and the step ends
-//      "sent back": the loop goes back to Implement, which builds them and commits, and then Review and
-//      Review correctness run again. After maxGoBacks go-backs (both reviewers together), a review that
+//      "sent back": the loop goes back to Implement, which builds them and commits, and then UA Testing and
+//      Review run again. After maxGoBacks go-backs (both reviewers together), a review that
 //      still finds issues fails the step.
 // Each review is added to <task folder>/4-review.md. Weak tests behind correct code are reported as test
 // gaps for the user, not sent back: the implementer may not change tests.
@@ -80,7 +80,7 @@ function earlierFindings(rounds) {
   if (!rounds.length) return "";
   const parts = rounds.map((r, i) => {
     if (r.from === "review") return `Go-back ${i + 1}, sent back by Review:\n${bullets((r.issues || []).map(issueLine))}`;
-    return `Go-back ${i + 1}, sent back by Review correctness:\n${bullets((r.bugs || []).map(bugLine))}`;
+    return `Go-back ${i + 1}, sent back by UA Testing:\n${bullets((r.bugs || []).map(bugLine))}`;
   });
   return `\nEarlier reviews sent the task back to the implementer, which has worked on their findings since. Check that each one is really fixed, and look for new issues, also in the fixes:\n\n${parts.join("\n\n")}\n`;
 }

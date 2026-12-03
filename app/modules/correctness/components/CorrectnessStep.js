@@ -1,20 +1,20 @@
-// The "Review correctness" step. Its icon only shows the step's state: the step is run, paused and stopped
+// The "UA Testing" step. Its icon only shows the step's state: the step is run, paused and stopped
 // from the loop's play / pause button next to the task title (modules/loop/).
 // Clicking the rest of the card shows or hides its items: one status line per bug hunt, round of fixing bugs,
 // test run and fix, and the result as the last item. The details are in the Agent Chat.
 // The title stays the same, and the step stays open while it works. Earlier runs (also those saved in the
 // task folder) stay listed above the latest one. A step with a finished run (also one sent back, or saved earlier) has a "+ Log details" link at its
 // bottom, for the step's agent log.
-// The step is locked until the task is reviewed.
+// The step is locked until the task is implemented.
 // The CSS shows only the icon for the current data-state.
 import { html, shell } from "../../../ui/shell.js";
 import { LogDetails } from "../../../ui/components/LogDetails.js";
 import { onKey } from "../../testing/renderer.js";
 import { Suite } from "../../testing/components/Suite.js";
-import { store as reviewing } from "../../review/renderer.js";
+import { store as implementation } from "../../implementation/renderer.js";
 import { store, canStart, readLog, openLog } from "../renderer.js";
 
-const results = { done: ["No bugs found", "passed"], failed: ["Correctness review failed", "failed"], "sent-back": ["Sent back to Implement", "returned"] };
+const results = { done: ["No bugs found", "passed"], failed: ["UA Testing failed", "failed"], "sent-back": ["Sent back to Implement", "returned"] };
 const itemNames = { hunting: "Hunting for bugs", "fixing-bugs": "Fixing bugs", testing: "Running tests", fixing: "Fixing failing tests" };
 
 // The items of one run: one line per round, and the result.
@@ -30,7 +30,7 @@ function RunItems({ state, items = [], earlier }) {
 
 export function CorrectnessStep() {
   const { state, open: opened, items, ran, history } = store.use();
-  reviewing.use(); // re-render when the "Review" step changes, which unlocks this one
+  implementation.use(); // re-render when the "Implement" step changes, which unlocks this one
   const { active } = shell.use();
   const working = state === "working";
   const open = opened || working; // the active step is always open
@@ -61,7 +61,7 @@ export function CorrectnessStep() {
           <svg class="icon-done" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.3l2.4 2.4 4.6-5"/></svg>
           <svg class="icon-failed" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>
         </div>
-        <h2 class=${working ? "dots" : ""}>Review correctness</h2>
+        <h2 class=${working ? "dots" : ""}>UA Testing</h2>
         <svg class="step-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>
       </div>
       ${open && history.map((r, i) => html`<${RunItems} key=${i} ...${r} earlier=${ran || i < history.length - 1} />`)}

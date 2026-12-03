@@ -3,7 +3,7 @@
 // An implementer agent writes the source code, then a tester agent runs all suites; while tests fail,
 // the implementer fixes them and the tests run again, up to 10 rounds. Implement commits as it goes.
 // When a reviewer sends the task back, the loop reopens this step (reopen): the run before stays listed above,
-// and the new run builds the reviewer's findings, shown as "Sent back by Review" (or Review correctness).
+// and the new run builds the reviewer's findings, shown as "Sent back by Review" (or UA Testing).
 // The step lists one line per round ("Writing source code", "Running tests", "Fixing failing tests").
 // The Agent Chat shows only high-level progress: the implementer's short messages and the app's notes.
 import { onTaskOpened } from "../testing/renderer.js";
@@ -43,7 +43,7 @@ export const canStart = (at = (s) => s.get()) => at(testWriting).state === "done
 const finishItem = (state = "passed") =>
   run.set(({ items }) => ({ items: items.map((i) => (i.state === "running" ? { ...i, state } : i)) }));
 
-export const reviewerNames = { review: "Review", correctness: "Review correctness" };
+export const reviewerNames = { review: "Review", correctness: "UA Testing" };
 
 api.onProgress((p) => {
   if (run.get().state !== "working") return;
