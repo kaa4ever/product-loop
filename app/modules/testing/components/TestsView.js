@@ -1,4 +1,4 @@
-// The content area for a ready task: its title with the loop's play button, its finished spec, and the
+// The content area for a ready task: its title with the loop's revert and play buttons, its finished spec, and the
 // steps of the loop in order, with the git mini steps between them (modules/git/).
 import { html } from "../../../ui/shell.js";
 import { store } from "../renderer.js";
@@ -9,13 +9,14 @@ import { ImplementStep } from "../../implementation/components/ImplementStep.js"
 import { ReviewStep } from "../../review/components/ReviewStep.js";
 import { CorrectnessStep } from "../../correctness/components/CorrectnessStep.js";
 import { LoopButton } from "../../loop/components/LoopButton.js";
+import { RevertButton } from "../../loop/components/RevertButton.js";
 import { GitStep } from "../../git/components/GitStep.js";
 
 export function TestsView() {
   const { title } = store.use();
   return html`
     <div class="view test-view">
-      <div class="content-head"><h1>${title}</h1><${LoopButton} /></div>
+      <div class="content-head"><h1>${title}</h1><${RevertButton} /><${LoopButton} /></div>
       <div class="steps">
         <${SpecStep} />
         <${GitStep} id="git-verify-step" step="verify" title="Git: Verifying clean branch" />

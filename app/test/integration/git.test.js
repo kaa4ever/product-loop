@@ -262,3 +262,63 @@ test("a merge with conflicts stops with an error and leaves main mid-merge and t
   assert.ok(exists(".git/MERGE_HEAD"), "main is left mid-merge");
   assert.match(read("src/a.js"), /<<<<<<<.*\n/);
 });
+
+// --- Reverting a task ----------------------------------------------------------------
+
+test("reverting a task on its branch checks out main, deletes the branch and keeps only the spec", () => {
+  write(taskFile("images/a.png"), "png");
+  write(taskFile(".session"), "abc\n");
+  sh("add", ".");
+  sh("commit", "-q", "-m", "spec images");
+  git.checkoutTaskBranch(task);
+  write("src/a.js", "changed\n");
+  write(taskFile("2-failing-tests.md"), "tests\n");
+  git.commit("Write failing tests");
+  write("src/new.js", "uncommitted\n");
+  write(taskFile("logs/tester.log"), "log\n");
+  write("build/out.js", "ignored\n");
+
+  const { branch } = git.revertTask(task, ["1-specification.md", "images", ".session"]);
+  assert.equal(branch, "task/git-task-branches");
+  assert.equal(git.currentBranch(), "main");
+  assert.equal(sh("branch", "--list", branch).trim(), "", "the branch is deleted");
+  assert.equal(read("src/a.js"), "a\n");
+  assert.equal(exists("src/new.js"), false);
+  assert.equal(exists("build/out.js"), true, "ignored files are kept");
+  assert.deepEqual(fs.readdirSync(file(`.product-loop/tasks/${task}`)).sort(), [".session", "1-specification.md", "images"]);
+  assert.equal(read(taskFile("images/a.png")), "png");
+  assert.equal(status(), "", "main is clean");
+});
+
+test("reverting a task that is not on its branch deletes the branch and leaves the checked out branch alone", () => {
+  git.checkoutTaskBranch(task);
+  write("src/a.js", "changed\n");
+  git.commit("Implement");
+  sh("checkout", "-q", "main");
+  write(taskFile("logs/tester.log"), "log\n");
+  const { branch } = git.revertTask(task, ["1-specification.md"]);
+  assert.equal(branch, "task/git-task-branches");
+  assert.equal(sh("branch", "--list", branch).trim(), "");
+  assert.equal(git.currentBranch(), "main");
+  assert.equal(read(taskFile("1-specification.md")), "# Spec\n");
+  assert.equal(status(), "");
+});
+
+test("reverting keeps other tasks written while the task ran, also ones committed on its branch", () => {
+  git.checkoutTaskBranch(task);
+  write(".product-loop/tasks/drafts/12-next/1-specification.md", "# Next\n");
+  git.commit("Write failing tests");
+  write(".product-loop/tasks/drafts/13-later/1-specification.md", "# Later\n");
+  git.revertTask(task, ["1-specification.md"]);
+  assert.equal(git.currentBranch(), "main");
+  assert.equal(read(".product-loop/tasks/drafts/12-next/1-specification.md"), "# Next\n");
+  assert.equal(read(".product-loop/tasks/drafts/13-later/1-specification.md"), "# Later\n");
+});
+
+test("reverting a task that never got a branch only cleans its folder", () => {
+  write(taskFile("logs/tester.log"), "log\n");
+  const { branch } = git.revertTask(task, ["1-specification.md"]);
+  assert.equal(branch, null);
+  assert.equal(exists(taskFile("logs/tester.log")), false);
+  assert.equal(read(taskFile("1-specification.md")), "# Spec\n");
+});

@@ -20,13 +20,13 @@
 // running, failed (until the task is opened) or completed.
 // The step checks take `at`, which reads a store: the open task's state by default (view),
 // or the running task's state (ofRun).
-import { createStore, shell, runChat, refreshTasks, readOnly, dropParked, setStatus, clearStatus } from "../../ui/shell.js";
-import { store as testing, runTests, stopTests, onTaskOpened } from "../testing/renderer.js";
+import { createStore, shell, runChat, say, refreshTasks, readOnly, dropParked, setStatus, clearStatus } from "../../ui/shell.js";
+import { store as testing, runTests, stopTests, onTaskOpened, open as openTask } from "../testing/renderer.js";
 import { store as writing, writeTests, stopWriting } from "../test-writing/renderer.js";
 import { store as implementation, implement, stopImplementing, reopen as reopenImplement } from "../implementation/renderer.js";
 import { store as reviewing, review, stopReviewing, reopen as reopenReview } from "../review/renderer.js";
 import { store as correctness, reviewCorrectness, stopCorrectness, reopen as reopenCorrectness } from "../correctness/renderer.js";
-import { store as git, verifyClean, checkoutBranch, commitStep, mergeTask, resumeBranch, reopenCommit } from "../git/renderer.js";
+import { store as git, commits, verifyClean, checkoutBranch, commitStep, mergeTask, resumeBranch, reopenCommit } from "../git/renderer.js";
 
 const view = (s) => s.get();
 const ofRun = (s) => s.run.get();
@@ -162,6 +162,24 @@ export function pauseLoop() {
   if (!store.get().running || store.get().pausing) return;
   store.set({ pausing: true });
   current?.stop();
+}
+
+// The open task has progress to revert: a step has run (also one that was paused), or its branch has commits.
+export const hasProgress = () =>
+  started() || [testing, writing, implementation, reviewing, correctness].some((s) => s.get().history?.length) || commits.get().list.length > 0;
+
+// Reverts the open ready task to before it was started, after the main process has asked the user to confirm:
+// its branch is deleted and its task folder keeps only the spec. The task is then opened again, with no progress.
+export async function revertTask() {
+  const task = shell.get().active;
+  if (store.get().running || shell.get().running || shell.get().busy || readOnly() || !String(task).startsWith("ready/")) return;
+  const data = await window.work.revertTask(task);
+  if (data.cancelled) return;
+  if (data.error) return say("error", "Could not revert the task: " + data.error);
+  dropParked(task);
+  clearStatus(task);
+  await openTask(task, { reload: true });
+  say("note", `The task was reverted${data.branch ? ` and its branch ${data.branch} deleted` : ""}. Only the task specification is kept.`);
 }
 
 export function toggleLoop() {

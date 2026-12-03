@@ -7,7 +7,7 @@
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
-const { projectDir, taskPath, completeTask } = require("./project");
+const { projectDir, dataDir, taskPath, completeTask } = require("./project");
 
 const mainBranch = "main";
 const baseFileName = ".git-base";
@@ -342,6 +342,60 @@ function completeAndMerge(task) {
   }
 }
 
+// --- Reverting a task -----------------------------------------------------------------------
+// Puts a ready task back to before it was started: its branch is deleted (after main is checked out, when
+// the branch is checked out: the branch's commits and uncommitted changes are thrown away), and its task
+// folder keeps only the files in `keep` (relative names, e.g. the spec, its images and the writer's
+// .session). Returns { branch } (the deleted branch, or null when there was none).
+// The rest of the .product-loop folder (other tasks, e.g. drafts written while the task ran and committed on
+// its branch, and the project configuration) is left exactly as it was before the revert.
+function revertTask(task, keep) {
+  const dir = taskPath(task);
+  const kept = new Map([...readFolder(dir)].filter(([rel]) => keep.some((k) => rel === k || rel.startsWith(k + path.sep))));
+  const data = dataDir();
+  const own = path.relative(data, dir) + path.sep;
+  const others = () => new Map([...readFolder(data)].filter(([rel]) => !rel.startsWith(own)));
+  const before = others();
+  const branch = branchName(task);
+  let deleted = null;
+  if (isRepo()) {
+    if (currentBranch() === branch) {
+      // Everything else changed since the branch left main belongs to the task: throw it away, ignored files
+      // and the .product-loop folder excepted.
+      try {
+        git(["reset", "-q", "--hard"], { cwd: root() });
+        git(["clean", "-q", "-f", "-d", "--", ".", `:(exclude)${path.relative(root(), data).split(path.sep).join("/")}`], { cwd: root() });
+        git(["checkout", "-q", mainBranch]);
+      } catch (e) {
+        throw new Error(`Could not check out ${mainBranch}: ${gitError(e)}`);
+      }
+    }
+    if (branchExists(branch)) {
+      try {
+        git(["branch", "-q", "-D", branch]);
+      } catch (e) {
+        throw new Error(`Could not delete the branch ${branch}: ${gitError(e)}`);
+      }
+      deleted = branch;
+    }
+    // The rest of the .product-loop folder as it was.
+    for (const rel of others().keys()) {
+      if (before.has(rel)) continue;
+      fs.rmSync(path.join(data, rel), { force: true });
+      removeEmptyFolders(path.dirname(path.join(data, rel)), data);
+    }
+    for (const [rel, content] of before) {
+      const abs = path.join(data, rel);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, content);
+    }
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  writeFolder(dir, kept);
+  return { branch: deleted };
+}
+
 // --- The task's commits -------------------------------------------------------------------
 // The task's commits, oldest first: the commits on its branch since it left main, then the merge commit
 // once it exists. [{ sha, subject }]. [] before the branch exists (or outside a git repository).
@@ -375,5 +429,5 @@ module.exports = {
   checkClean, checkoutTaskBranch, readBase, resumeTaskBranch,
   commit, onCommit, isRuntimeFile,
   resetTo, restoreToHead, changedOutside, changedSinceBase,
-  mergeTaskBranch, completeAndMerge, taskCommits,
+  mergeTaskBranch, completeAndMerge, taskCommits, revertTask,
 };

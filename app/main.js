@@ -9,6 +9,8 @@ const { app, BrowserWindow, ipcMain, dialog } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const project = require("./shared/project");
+const git = require("./shared/git");
+const { specFileName } = require("./shared/spec");
 const { agent } = require("./shared/agents");
 const writing = require("./modules/writing/main");
 const testing = require("./modules/testing/main");
@@ -54,6 +56,30 @@ ipcMain.handle("delete-task", async (event, task) => {
   try {
     fs.rmSync(project.taskPath(value), { recursive: true, force: true });
     return { deleted: true };
+  } catch (e) {
+    return { error: e.message };
+  }
+});
+
+// Reverts a ready task ("ready/name") to before it was started, after a warning dialog: its task branch is
+// deleted (main is checked out first when the branch is), and its task folder keeps only the spec, its images
+// and the writer's session. Resolves with { reverted: true, branch }, { cancelled: true } or { error }.
+ipcMain.handle("revert-task", async (event, task) => {
+  const value = String(task || "");
+  const [status, name] = value.split("/");
+  if (status !== "ready" || !name || !project.taskExists(value)) return { error: `No ready task named ${value}` };
+  const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
+    type: "warning",
+    buttons: ["Revert", "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+    message: `Revert "${name.replace(/^\d+-/, "").replace(/-/g, " ")}"?`,
+    detail: `All progress is reset: the test runs, tests, implementation, reviews and logs are deleted, and the branch ${git.branchName(value)} with all its commits and changes is deleted. The task specification is kept. This cannot be undone.`,
+  });
+  if (response !== 0) return { cancelled: true };
+  try {
+    const { branch } = git.revertTask(value, [specFileName, "images", ".session"]);
+    return { reverted: true, branch };
   } catch (e) {
     return { error: e.message };
   }

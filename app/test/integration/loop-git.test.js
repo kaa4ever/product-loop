@@ -74,6 +74,10 @@ before(async () => {
   window.work = anything({
     project: async () => ({ name: "demo" }),
     listTasks: async () => ({ drafts: [], ready: ["1-greet-by-name"], completed: [] }),
+    revertTask: async (t) => {
+      calls.push(`revert:${t}`);
+      return gitAnswers.revert || { reverted: true, branch: "task/greet-by-name" };
+    },
     completeTask: async (t) => {
       calls.push("merge");
       return gitAnswers.merge || { task: `completed/${t.split("/")[1]}` };
@@ -307,4 +311,58 @@ test("the sidebar lists the task's commits by their short message, and refreshes
   changed();
   await settle();
   assert.deepEqual($$(".commits .commit-subject").map((el) => el.textContent), ["Write failing tests", "Implement", "Review: Implement"]);
+});
+
+// --- Reverting a started task -------------------------------------------------------------
+
+test("the revert button shows only once the task has been started, left of the play button", async () => {
+  assert.equal($(".revert-button"), null, "a task that never ran has nothing to revert");
+  const run = loop.startLoop();
+  await settle();
+  await answer(testingApi, { error: "Unit failed." });
+  await run;
+  const head = $$(".test-view .content-head > *").map((el) => el.className);
+  assert.deepEqual(head.slice(0, 3), ["", "revert-button", "loop-button"], "title, revert, play");
+  assert.equal($(".revert-button").disabled, false);
+});
+
+test("the revert button is disabled while the loop runs", async () => {
+  const run = loop.startLoop();
+  await settle();
+  assert.equal($(".revert-button").disabled, true);
+  await answer(testingApi, { stopped: true });
+  await run;
+  assert.equal($(".revert-button").disabled, false);
+});
+
+test("reverting resets every step of the task, and says the branch was deleted", async () => {
+  const run = loop.startLoop();
+  await settle();
+  await answer(testingApi, passedTests);
+  await answer(testWritingApi, { error: "Could not write tests." });
+  await run;
+  assert.equal(stateOf("git-checkout-step"), "done");
+  calls = [];
+  await loop.revertTask();
+  await settle();
+  assert.deepEqual(calls, ["revert:ready/1-greet-by-name"]);
+  assert.equal(shell.get().active, task);
+  assert.equal(stateOf("git-verify-step"), "idle");
+  assert.equal(stateOf("git-checkout-step"), "idle");
+  assert.equal(testing.store.get().testState, "idle");
+  assert.equal(loop.started(), false);
+  assert.equal($(".revert-button"), null, "nothing is left to revert");
+  assert.match(messages(), /reverted and its branch task\/greet-by-name deleted/);
+});
+
+test("a cancelled revert changes nothing", async () => {
+  const run = loop.startLoop();
+  await settle();
+  await answer(testingApi, { error: "Unit failed." });
+  await run;
+  gitAnswers.revert = { cancelled: true };
+  await loop.revertTask();
+  await settle();
+  assert.equal(testing.store.get().testState, "failed");
+  assert.ok($(".revert-button"));
 });

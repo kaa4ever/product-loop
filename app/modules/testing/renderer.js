@@ -131,11 +131,12 @@ export function stopTests() {
 // --- Opening a ready or completed task -----------------------------------------
 // Called when a ready or completed task ("ready/name", "completed/name") is clicked in the task list.
 // A completed task opens read-only, with all its steps shown as passed.
-export async function open(value) {
+// With { reload: true } the open task is read again from its folder (e.g. after it was reverted).
+export async function open(value, { reload = false } = {}) {
   const { busy, view, active } = shell.get();
-  if (busy || (view === "tests" && value === active)) return;
+  if (busy || (view === "tests" && value === active && !reload)) return;
   // The running task (or one whose loop ended while the user was elsewhere) opens as it is.
-  if (unpark(value)) {
+  if (!reload && unpark(value)) {
     show("tests");
     return refreshTasks();
   }

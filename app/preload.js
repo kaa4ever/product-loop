@@ -8,6 +8,9 @@ contextBridge.exposeInMainWorld("work", {
   completeTask: (task) => ipcRenderer.invoke("complete-task", task),
   // Asks for confirmation, then deletes a draft or ready task ("status/name").
   deleteTask: (task) => ipcRenderer.invoke("delete-task", task),
+  // Asks for confirmation, then reverts a ready task to before it was started: its branch is deleted and
+  // only its spec is kept. Resolves with { reverted: true, branch }, { cancelled: true } or { error }.
+  revertTask: (task) => ipcRenderer.invoke("revert-task", task),
   writing: {
     openTask: (name) => ipcRenderer.invoke("writing:open-task", name),
     newTask: () => ipcRenderer.invoke("writing:new-task"),

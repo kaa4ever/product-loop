@@ -25,3 +25,15 @@
 .loop-button[data-state="pausing"] .icon-pausing { animation: spin 0.9s linear infinite; }
 .loop-note { color: var(--muted); font-size: 13px; }
 .loop-button[data-state="done"] { background: rgba(124, 196, 164, 0.14); color: var(--accent); opacity: 1; }
+/* The revert button just left of the play button: quieter than it, a ring with the icon. */
+.revert-button {
+  flex: none; display: flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; padding: 0; border: 1px solid var(--border); border-radius: 50%;
+  background: transparent; color: var(--muted); cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s, transform 0.1s;
+}
+.revert-button svg { width: 15px; height: 15px; }
+.revert-button:not(:disabled):hover { color: var(--text); border-color: #555; background: var(--hover); }
+.revert-button:not(:disabled):active { transform: scale(0.96); }
+.revert-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.revert-button:disabled { opacity: 0.4; cursor: default; }
