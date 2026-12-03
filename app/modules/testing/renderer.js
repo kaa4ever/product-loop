@@ -30,6 +30,7 @@ const run = savingRun(store, api, (s) => ({ runs: [...s.history, ...(s.ran ? [ru
 
 // The step's agent log for the open task (see components/TestStep.js).
 export const readLog = () => api.log?.(shell.get().active);
+export const openLog = (agent) => api.openLog?.(shell.get().active, agent);
 
 // The next steps of the loop reset themselves when a task is opened (fn gets "status/name").
 const openedListeners = new Set();

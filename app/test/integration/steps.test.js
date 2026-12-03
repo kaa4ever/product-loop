@@ -440,15 +440,15 @@ test("a failed Review correctness adds Correctness review failed as the last ite
 });
 
 // --- Log details ------------------------------------------------------------------
-// A completed (passed or failed) step has a small "Log details +" link at its bottom. It expands the
+// A completed (passed or failed) step has a small "+ Log details" link at its bottom. It expands the
 // step further to show the agent log for that step, and collapses it again.
 
 // The "Log details" link in a step, or undefined.
 const logLinkOf = (id) =>
-  [...step(id).querySelectorAll("a, button, [role=button]")].find((el) => /^Log details/.test(el.textContent.trim()));
+  [...step(id).querySelectorAll("a, button, [role=button]")].find((el) => /^[+−] Log details/.test(el.textContent.trim()));
 const sizeOf = (id) => step(id).querySelectorAll("*").length;
 
-test("a passed step has a Log details + link at its bottom that expands and collapses the step's agent log", async () => {
+test("a passed step has a + Log details link at its bottom that expands and collapses the step's agent log", async () => {
   assert.equal(Boolean(logLinkOf("test-step")), false, "an idle step has no Log details link");
   const run = testing.runTests();
   await settle();
@@ -462,7 +462,7 @@ test("a passed step has a Log details + link at its bottom that expands and coll
   assert.ok(isExpanded("test-step"));
   const link = logLinkOf("test-step");
   assert.ok(link, "the completed step shows a Log details link");
-  assert.equal(link.textContent.replace(/\s+/g, " ").trim(), "Log details +");
+  assert.equal(link.textContent.replace(/\s+/g, " ").trim(), "+ Log details");
   const all = [...step("test-step").querySelectorAll("*")];
   const items = itemsOf("test-step");
   assert.ok(all.indexOf(link) > all.indexOf(items.at(-1)), "the link is below the step's items");
@@ -479,10 +479,10 @@ test("a passed step has a Log details + link at its bottom that expands and coll
   await settle();
   assert.ok(isExpanded("test-step"), "collapsing the log does not collapse the step");
   assert.equal(sizeOf("test-step"), collapsed, "the log is collapsed again");
-  assert.equal(logLinkOf("test-step").textContent.replace(/\s+/g, " ").trim(), "Log details +");
+  assert.equal(logLinkOf("test-step").textContent.replace(/\s+/g, " ").trim(), "+ Log details");
 });
 
-test("a failed step has a Log details + link too", async () => {
+test("a failed step has a + Log details link too", async () => {
   testing.store.set({ testState: "passed" });
   testWriting.store.set({ state: "done" });
   await settle();

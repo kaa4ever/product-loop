@@ -3,7 +3,7 @@
 // Clicking the rest of the card shows or hides its items: one status line per bug hunt, round of fixing bugs,
 // test run and fix, and the result as the last item. The details are in the Agent Chat.
 // The title stays the same, and the step stays open while it works. Earlier runs (also those saved in the
-// task folder) stay listed above the latest one. A done or failed step has a "Log details +" link at its
+// task folder) stay listed above the latest one. A done or failed step has a "+ Log details" link at its
 // bottom, for the step's agent log.
 // The step is locked until the task is reviewed.
 // The CSS shows only the icon for the current data-state.
@@ -12,7 +12,7 @@ import { LogDetails } from "../../../ui/components/LogDetails.js";
 import { onKey } from "../../testing/renderer.js";
 import { Suite } from "../../testing/components/Suite.js";
 import { store as reviewing } from "../../review/renderer.js";
-import { store, canStart, readLog } from "../renderer.js";
+import { store, canStart, readLog, openLog } from "../renderer.js";
 
 const results = { done: ["No bugs found", "passed"], failed: ["Correctness review failed", "failed"], "sent-back": ["Sent back to Implement", "returned"] };
 const itemNames = { hunting: "Hunting for bugs", "fixing-bugs": "Fixing bugs", testing: "Running tests", fixing: "Fixing failing tests" };
@@ -66,7 +66,7 @@ export function CorrectnessStep() {
       </div>
       ${open && history.map((r, i) => html`<${RunItems} key=${i} ...${r} earlier=${ran || i < history.length - 1} />`)}
       ${open && ran && (items.length > 0 || result) && html`<${RunItems} state=${state} items=${items} />`}
-      ${open && result && html`<${LogDetails} key=${active} load=${readLog} />`}
+      ${open && result && html`<${LogDetails} key=${active} load=${readLog} openRaw=${openLog} />`}
     </div>
   `;
 }

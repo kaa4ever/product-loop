@@ -3,7 +3,7 @@
 // Clicking the rest of the card shows or hides its items: one status line per round of writing,
 // running tests and fixing, and the result as the last item. The details are in the Agent Chat.
 // The title stays the same, and the step stays open while it works. Earlier runs (also those saved in the
-// task folder) stay listed above the latest one. A done or failed step has a "Log details +" link at its
+// task folder) stay listed above the latest one. A done or failed step has a "+ Log details" link at its
 // bottom, for the step's agent log.
 // A run that builds a reviewer's findings starts with a "Sent back by Review" (or Review correctness) item,
 // and while it works the title has the same line below it.
@@ -14,7 +14,7 @@ import { LogDetails } from "../../../ui/components/LogDetails.js";
 import { onKey } from "../../testing/renderer.js";
 import { Suite } from "../../testing/components/Suite.js";
 import { store as testWriting } from "../../test-writing/renderer.js";
-import { store, canStart, readLog, reviewerNames } from "../renderer.js";
+import { store, canStart, readLog, openLog, reviewerNames } from "../renderer.js";
 
 const results = { done: ["Implemented", "passed"], failed: ["Implementation failed", "failed"] };
 const itemNames = { writing: "Writing source code", testing: "Running tests", fixing: "Fixing failing tests" };
@@ -72,7 +72,7 @@ export function ImplementStep() {
       </div>
       ${open && history.map((r, i) => html`<${RunItems} key=${i} ...${r} earlier=${ran || i < history.length - 1} />`)}
       ${open && ran && (items.length > 0 || result) && html`<${RunItems} state=${state} items=${items} sentBackBy=${sentBackBy} />`}
-      ${open && result && html`<${LogDetails} key=${active} load=${readLog} />`}
+      ${open && result && html`<${LogDetails} key=${active} load=${readLog} openRaw=${openLog} />`}
     </div>
   `;
 }

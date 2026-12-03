@@ -27,6 +27,7 @@ const run = savingRun(store, api, (s) => ({ runs: [...s.history, ...(s.phase ? [
 
 // The step's agent log for the open task (see components/WriteTestsStep.js).
 export const readLog = () => api.log?.(shell.get().active);
+export const openLog = (agent) => api.openLog?.(shell.get().active, agent);
 
 // The step can start only after every configured suite passed in the "Run test suite" step.
 // `at` reads a store: the open task's state by default, or the running task's with (s) => s.run.get().

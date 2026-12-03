@@ -1,31 +1,95 @@
-// The "Log details +" link at the bottom of a completed (passed or failed) step. Clicking it expands the
-// step further to show the raw input and output of the step's agents (their logs in the task folder),
-// and clicking it again collapses the log. Clicks here do not expand or collapse the step itself.
-// load() resolves with { result: text }.
+// The "+ Log details" link at the bottom of a completed (passed or failed) step. Clicking it expands the
+// step further to show what the step's agents did, made readable (see parseRun in shared/logs.js): per run,
+// a heading (agent, time, how long, how it ended), what the agent said, and one line per thing it did.
+// Clicking a line shows its full input and output; "Show prompt" shows what the agent was asked, and
+// "Raw log" opens the agent's log file. Clicking the link again collapses the log. Clicks here do not
+// expand or collapse the step itself.
+// load() resolves with { result: [run] }; openRaw(agent) opens that agent's raw log file.
 import { useState } from "preact/hooks";
 import { html } from "../shell.js";
 
-export function LogDetails({ load }) {
+const agentTitle = (name) => name.charAt(0).toUpperCase() + name.slice(1).replace(/-/g, " ");
+const time = (iso) => {
+  const d = new Date(iso);
+  return isNaN(d) ? "" : d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+};
+function duration(ms) {
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+}
+const statusMark = { passed: "✓", failed: "✗", stopped: "■" };
+const statusText = { passed: "done", failed: "failed", stopped: "stopped" };
+
+function Tool({ event }) {
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
+  return html`
+    <li class="log-tool" data-error=${String(event.error)}>
+      <button class="log-tool-line" aria-expanded=${String(open)} onClick=${() => setOpen(!open)}>
+        <span class="log-tool-label">${event.label}</span>
+      </button>
+      ${open &&
+      html`<div class="log-tool-body">
+        ${event.detail && html`<pre class="log-pre">${event.detail}</pre>`}
+        ${event.output && html`<pre class="log-pre log-output">${event.output}</pre>`}
+      </div>`}
+    </li>
+  `;
+}
+
+function Run({ run, openRaw }) {
+  const [showPrompt, setShowPrompt] = useState(false);
+  const facts = [time(run.at), run.durationMs && duration(run.durationMs), run.filesChanged && `${run.filesChanged} file${run.filesChanged === 1 ? "" : "s"} changed`].filter(Boolean);
+  return html`
+    <section class="log-run">
+      <header class="log-run-head">
+        <span class="log-status" data-status=${run.status} title=${statusText[run.status]}>${statusMark[run.status]}</span>
+        <strong>${agentTitle(run.agent)}</strong>
+        <span class="log-facts">${facts.join(" · ")}</span>
+        <span class="log-actions">
+          <button class="log-action" aria-expanded=${String(showPrompt)} onClick=${() => setShowPrompt(!showPrompt)}>${showPrompt ? "Hide prompt" : "Show prompt"}</button>
+          ${openRaw && html`<button class="log-action" onClick=${() => openRaw(run.agent)}>Raw log</button>`}
+        </span>
+      </header>
+      ${showPrompt && html`<pre class="log-pre log-prompt">${run.prompt}</pre>`}
+      <ol class="log-events">
+        ${run.events.map((e) =>
+          e.kind === "text" ? html`<li class="log-say">${e.text}</li>` : html`<${Tool} event=${e} />`,
+        )}
+        ${!run.events.length && html`<li class="log-empty">The agent did nothing that was logged.</li>`}
+      </ol>
+    </section>
+  `;
+}
+
+export function LogDetails({ load, openRaw }) {
+  const [open, setOpen] = useState(false);
+  const [runs, setRuns] = useState(null);
+  const [message, setMessage] = useState("");
 
   async function toggle(e) {
     e.preventDefault();
     if (open) return setOpen(false);
     setOpen(true);
-    setText("Loading…");
+    setRuns(null);
+    setMessage("Loading…");
     try {
       const data = await load();
-      setText(data?.result || "");
+      const result = Array.isArray(data?.result) ? data.result : [];
+      setRuns(result);
+      setMessage(result.length ? "" : "There is no log for this step.");
     } catch (err) {
-      setText("The log could not be read: " + err.message);
+      setMessage("The log could not be read: " + err.message);
     }
   }
 
   return html`
     <div class="log-details" onClick=${(e) => e.stopPropagation()}>
-      <a class="log-link" href="#" role="button" aria-expanded=${String(open)} onClick=${toggle}>Log details ${open ? "−" : "+"}</a>
-      ${open && html`<pre class="log-text">${text || "There is no log for this step."}</pre>`}
+      <a class="log-link" href="#" role="button" aria-expanded=${String(open)} onClick=${toggle}>${open ? "−" : "+"} Log details</a>
+      ${open &&
+      html`<div class="log-view">
+        ${message && html`<p class="log-empty">${message}</p>`}
+        ${runs?.map((run) => html`<${Run} key=${run.at + run.agent} run=${run} openRaw=${openRaw} />`)}
+      </div>`}
     </div>
   `;
 }

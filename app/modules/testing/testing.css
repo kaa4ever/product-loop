@@ -77,16 +77,37 @@
 .step-body h1 { font-size: 26px; } .step-body h2 { font-size: 21px; } .step-body h3 { font-size: 18px; }
 .step-body > :first-child { margin-top: 0; }
 
-/* "Log details +" at the bottom of a completed step (ui/components/LogDetails.js), and the agent log it shows. */
+/* "+ Log details" at the bottom of a completed step (ui/components/LogDetails.js), and the agent log it shows. */
 .log-details { padding: 0 24px 16px 84px; cursor: auto; }
 .suite-list + .log-details { margin-top: -8px; }
 .log-link { font-size: 12px; color: var(--muted); text-decoration: none; cursor: pointer; }
 .log-link:hover { color: var(--text); }
-.log-text {
-  margin: 8px 0 0; padding: 10px 12px; height: 320px; overflow: auto; border-radius: 8px; background: var(--editor-bg);
-  border: 1px solid var(--border); color: var(--muted); font: 11px/1.5 ui-monospace, Menlo, monospace;
-  white-space: pre-wrap; word-break: break-word;
+.log-view {
+  margin: 8px 0 0; padding: 4px 12px; max-height: 420px; overflow: auto; border-radius: 8px; background: var(--editor-bg);
+  border: 1px solid var(--border); font-size: 12px; color: var(--muted);
 }
+.log-run { padding: 8px 0; }
+.log-run + .log-run { border-top: 1px solid var(--border); }
+.log-run-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.log-run-head strong { color: var(--text); font-weight: 600; }
+.log-status[data-status="passed"] { color: var(--accent); }
+.log-status[data-status="failed"] { color: #e5534b; }
+.log-actions { margin-left: auto; display: flex; gap: 10px; }
+.log-action, .log-tool-line { border: 0; background: none; padding: 0; color: var(--muted); font: inherit; cursor: pointer; }
+.log-action:hover { color: var(--text); }
+.log-events { list-style: none; margin: 0; padding: 0; }
+.log-say { margin: 6px 0; color: var(--text); white-space: pre-wrap; word-break: break-word; }
+.log-tool-line { display: flex; gap: 8px; width: 100%; padding: 2px 0; text-align: left; font: 11px/1.5 ui-monospace, Menlo, monospace; }
+.log-tool-line:hover .log-tool-label { color: var(--text); }
+.log-tool-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-tool[data-error="true"] .log-tool-line { color: #e5534b; }
+.log-tool-body { padding: 2px 0 6px 12px; }
+.log-pre {
+  margin: 4px 0; padding: 6px 8px; max-height: 240px; overflow: auto; border-radius: 6px; background: var(--code-bg);
+  color: var(--muted); font: 11px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word;
+}
+.log-output { color: var(--text); }
+.log-empty { margin: 6px 0; font-style: italic; }
 /* An earlier run of a step, kept above the latest one. */
 .suite-list.earlier-run { opacity: 0.7; }
 /* An item for a run a reviewer sent back to Implement (and the review that sent it). */

@@ -32,8 +32,10 @@ contextBridge.exposeInMainWorld("work", {
     stop: () => ipcRenderer.invoke("testing:stop"),
     // Calls fn with each progress event of the running test agent.
     onProgress: (fn) => ipcRenderer.on("testing:progress", (_event, progress) => fn(progress)),
-    // The step's agent log for a task ("status/name"), resolves with { result: text }.
+    // The step's agent runs for a task ("status/name"), made readable: { result: [run] } (see parseRun in shared/logs.js).
     log: (task) => ipcRenderer.invoke("testing:log", task),
+    // Opens one agent's raw log file ("tester", "implementer", …) for a task.
+    openLog: (task, agent) => ipcRenderer.invoke("testing:open-log", task, agent),
     // The step's saved items for a task: { result: { runs } | null }; saveItems saves them.
     items: (task) => ipcRenderer.invoke("testing:items", task),
     saveItems: (task, data) => ipcRenderer.invoke("testing:save-items", task, data),
@@ -44,8 +46,10 @@ contextBridge.exposeInMainWorld("work", {
     stop: () => ipcRenderer.invoke("test-writing:stop"),
     // Calls fn with each progress event of the test writer and the tester that checks its tests.
     onProgress: (fn) => ipcRenderer.on("test-writing:progress", (_event, progress) => fn(progress)),
-    // The step's agent log for a task ("status/name"), resolves with { result: text }.
+    // The step's agent runs for a task ("status/name"), made readable: { result: [run] } (see parseRun in shared/logs.js).
     log: (task) => ipcRenderer.invoke("test-writing:log", task),
+    // Opens one agent's raw log file ("tester", "implementer", …) for a task.
+    openLog: (task, agent) => ipcRenderer.invoke("test-writing:open-log", task, agent),
     // The step's saved items for a task: { result: { runs } | null }; saveItems saves them.
     items: (task) => ipcRenderer.invoke("test-writing:items", task),
     saveItems: (task, data) => ipcRenderer.invoke("test-writing:save-items", task, data),
@@ -57,8 +61,10 @@ contextBridge.exposeInMainWorld("work", {
     stop: () => ipcRenderer.invoke("implementation:stop"),
     // Calls fn with each progress event of the implementer and the tester that checks its work.
     onProgress: (fn) => ipcRenderer.on("implementation:progress", (_event, progress) => fn(progress)),
-    // The step's agent log for a task ("status/name"), resolves with { result: text }.
+    // The step's agent runs for a task ("status/name"), made readable: { result: [run] } (see parseRun in shared/logs.js).
     log: (task) => ipcRenderer.invoke("implementation:log", task),
+    // Opens one agent's raw log file ("tester", "implementer", …) for a task.
+    openLog: (task, agent) => ipcRenderer.invoke("implementation:open-log", task, agent),
     // The step's saved items for a task: { result: { runs } | null }; saveItems saves them.
     items: (task) => ipcRenderer.invoke("implementation:items", task),
     saveItems: (task, data) => ipcRenderer.invoke("implementation:save-items", task, data),
@@ -69,8 +75,10 @@ contextBridge.exposeInMainWorld("work", {
     stop: () => ipcRenderer.invoke("review:stop"),
     // Calls fn with each progress event of the reviewer.
     onProgress: (fn) => ipcRenderer.on("review:progress", (_event, progress) => fn(progress)),
-    // The step's agent log for a task ("status/name"), resolves with { result: text }.
+    // The step's agent runs for a task ("status/name"), made readable: { result: [run] } (see parseRun in shared/logs.js).
     log: (task) => ipcRenderer.invoke("review:log", task),
+    // Opens one agent's raw log file ("tester", "implementer", …) for a task.
+    openLog: (task, agent) => ipcRenderer.invoke("review:open-log", task, agent),
     // The step's saved items for a task: { result: { runs } | null }; saveItems saves them.
     items: (task) => ipcRenderer.invoke("review:items", task),
     saveItems: (task, data) => ipcRenderer.invoke("review:save-items", task, data),
@@ -82,8 +90,10 @@ contextBridge.exposeInMainWorld("work", {
     stop: () => ipcRenderer.invoke("correctness:stop"),
     // Calls fn with each progress event of the bug hunter.
     onProgress: (fn) => ipcRenderer.on("correctness:progress", (_event, progress) => fn(progress)),
-    // The step's agent log for a task ("status/name"), resolves with { result: text }.
+    // The step's agent runs for a task ("status/name"), made readable: { result: [run] } (see parseRun in shared/logs.js).
     log: (task) => ipcRenderer.invoke("correctness:log", task),
+    // Opens one agent's raw log file ("tester", "implementer", …) for a task.
+    openLog: (task, agent) => ipcRenderer.invoke("correctness:open-log", task, agent),
     // The step's saved items for a task: { result: { runs } | null }; saveItems saves them.
     items: (task) => ipcRenderer.invoke("correctness:items", task),
     saveItems: (task, data) => ipcRenderer.invoke("correctness:save-items", task, data),

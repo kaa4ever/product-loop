@@ -3,11 +3,11 @@
 // Clicking the rest of the card shows or hides the items listed below it; while the tests run, the step stays open.
 // The title stays the same. Once the tests were run, a "Running tests" item lists the suites, and the result is the last item.
 // Earlier runs (also those saved in the task folder) stay listed above the latest one.
-// A passed or failed step has a "Log details +" link at its bottom, for the step's agent log.
+// A passed or failed step has a "+ Log details" link at its bottom, for the step's agent log.
 // The CSS shows only the icon for the current data-state.
 import { html, shell } from "../../../ui/shell.js";
 import { LogDetails } from "../../../ui/components/LogDetails.js";
-import { store, onKey, readLog } from "../renderer.js";
+import { store, onKey, readLog, openLog } from "../renderer.js";
 import { Suite } from "./Suite.js";
 import { ProgressItem } from "./ProgressItem.js";
 
@@ -66,7 +66,7 @@ export function TestStep() {
       ${open && history.map((r, i) => html`<${RunItems} key=${i} ...${r} earlier=${ran || i < history.length - 1} />`)}
       ${open && ran && html`<${RunItems} testState=${testState}>${hasSuites && suiteItems}<//>`}
       ${open && !ran && hasSuites && html`<ul class="suite-list">${suiteItems}</ul>`}
-      ${open && !running && results[testState] && html`<${LogDetails} key=${active} load=${readLog} />`}
+      ${open && !running && results[testState] && html`<${LogDetails} key=${active} load=${readLog} openRaw=${openLog} />`}
     </div>
   `;
 }
