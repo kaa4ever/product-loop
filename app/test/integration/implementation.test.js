@@ -1,5 +1,5 @@
 // Integration tests for the "Implement" step (modules/implementation/implement.js) against a fake
-// `claude` CLI, in a temporary git project with a ready task whose failing tests are written.
+// `claude` CLI, in a temporary git project on the task's branch, with the failing tests written and committed.
 // The fake answers each agent run in turn (fake.queue) and can change files like an agent would.
 const { test, beforeEach, afterEach, after } = require("node:test");
 const assert = require("node:assert/strict");
@@ -12,6 +12,7 @@ const { installFakeClaude, flag } = require("./fake-claude");
 const fake = installFakeClaude();
 const project = require("../../shared/project");
 const { implementTask, running, stop, maxFixRounds } = require("../../modules/implementation/implement");
+const rework = require("../../shared/rework");
 
 const task = "ready/1-greet";
 const spec = "# Greet by name\n\nThe greeting says the user's name.\n";
@@ -19,8 +20,8 @@ const failingTests = "# Failing tests\n\n- Unit | `test/new.test.js` | greets by
 const original = {
   "src/greet.js": "module.exports = () => 'hi';\n",
   "test/greet.test.js": "an existing test\n",
-  "test/new.test.js": "a new failing test\n", // written by the test writer, not committed
-  "notes.txt": "the user's own uncommitted work\n",
+  "test/new.test.js": "a new failing test\n", // written by the test writer, committed on the task branch
+  "notes.txt": "the user's own committed work\n",
 };
 
 let dir;
@@ -33,24 +34,32 @@ const write = (name, text) => {
   fs.mkdirSync(path.dirname(file(name)), { recursive: true });
   fs.writeFileSync(file(name), text);
 };
-const git = (...args) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });
+const git = (...args) => execFileSync("git", args, { cwd: dir, stdio: "pipe" }).toString();
+const subjects = () => git("log", "--format=%s", "main..HEAD").trim().split("\n").filter(Boolean).reverse();
+const status = () => git("status", "--porcelain", "-uall").trim();
+const taskFile = (name) => `.product-loop/tasks/${task}/${name}`;
 
 beforeEach(() => {
   dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "product-loop-implement-")));
   project.setProject(dir);
-  git("init", "-q");
+  git("init", "-q", "-b", "main");
   git("config", "user.email", "test@example.com");
   git("config", "user.name", "Test");
   write("src/greet.js", original["src/greet.js"]);
   write("test/greet.test.js", original["test/greet.test.js"]);
+  write("notes.txt", original["notes.txt"]);
   write(".product-loop/config.json", JSON.stringify({ testSuites: [{ name: "Unit", command: "npm test" }] }));
-  write(`.product-loop/tasks/${task}/1-specification.md`, spec);
+  write(taskFile("1-specification.md"), spec);
   git("add", ".");
   git("commit", "-q", "-m", "first");
-  // Uncommitted work from before the step: the failing tests and some of the user's own.
+  // The steps before: the task branch, then the failing tests, committed.
+  const base = git("rev-parse", "HEAD").trim();
+  git("checkout", "-q", "-b", "task/greet");
+  write(taskFile(".git-base"), base + "\n");
   write("test/new.test.js", original["test/new.test.js"]);
-  write(`.product-loop/tasks/${task}/2-failing-tests.md`, failingTests);
-  write("notes.txt", original["notes.txt"]);
+  write(taskFile("2-failing-tests.md"), failingTests);
+  git("add", "-A");
+  git("commit", "-q", "-m", "Write failing tests");
   events = [];
 });
 
@@ -133,7 +142,7 @@ test("when the tests pass, what was built and the source files changed are saved
   await run();
   const saved = read(`.product-loop/tasks/${task}/3-implementation.md`);
   assert.ok(saved.includes("Added the name."));
-  assert.match(saved, /## Changed files\n\n- `src\/greet.js`\n- `src\/name.js`\n$/, "only the files the step changed, no test files or earlier work");
+  assert.match(saved, /## Changed files\n\n- `src\/greet.js`\n- `src\/name.js`\n$/, "only the source files changed for the task, no test files");
 });
 
 test("a failed implementation saves no record for the Review step", async () => {
@@ -147,7 +156,7 @@ test("only the implementer's own messages reach the chat, not tool calls or comm
   fake.queue([implementer("Done."), tester()]);
   await run();
   assert.deepEqual(events.filter((e) => e.kind === "text").map((e) => e.text), ["Working on: Done."]);
-  assert.deepEqual([...new Set(events.map((e) => e.kind))].sort(), ["phase", "tests", "text"]);
+  assert.deepEqual([...new Set(events.map((e) => e.kind))].sort(), ["commit", "phase", "tests", "text"]);
 });
 
 // --- Fixing failing tests --------------------------------------------------------
@@ -245,7 +254,7 @@ test("a file in the failing tests list is protected even when it does not look l
 
 // --- Stopping --------------------------------------------------------------------
 
-test("stopping while the implementer works rolls back the code it wrote and keeps earlier work", async () => {
+test("stopping while the implementer works rolls back the code it wrote and keeps earlier work and the task folder", async () => {
   fake.queue([hang({ "src/greet.js": "half done\n", "src/helper.js": "new file\n", "notes.txt": null }), tester()]);
   const pending = run();
   await waitFor(() => exists("src/helper.js"), "the implementer to write code");
@@ -259,10 +268,13 @@ test("stopping while the implementer works rolls back the code it wrote and keep
   assert.deepEqual(answer.rolledBack.sort(), ["notes.txt", "src/greet.js", "src/helper.js"]);
   assert.equal(read("src/greet.js"), original["src/greet.js"]);
   assert.equal(exists("src/helper.js"), false);
-  // Work from before the step is kept: the failing tests, their list and the user's own changes.
+  // Work from before the step is kept: the failing tests, their list and the user's own work.
   assert.equal(read("notes.txt"), original["notes.txt"]);
   assert.equal(read("test/new.test.js"), original["test/new.test.js"]);
-  assert.equal(read(`.product-loop/tasks/${task}/2-failing-tests.md`), failingTests);
+  assert.equal(read(taskFile("2-failing-tests.md")), failingTests);
+  // The task folder is never rolled back: the implementer's log stays.
+  assert.ok(read(taskFile("logs/implementer.log")).includes("=== run · implement · implementer"));
+  assert.deepEqual(subjects(), ["Write failing tests"]);
   assert.equal(fake.queued(), 1, "no agent starts after stopping");
   assert.equal(running(), false);
 });
@@ -387,4 +399,117 @@ test("the step does not start without failing tests, a spec, test suites or a gi
   assert.match((await run()).error, /not a git repository/);
 
   assert.deepEqual(fake.calls(), [], "no agent ran");
+});
+
+// --- Git -------------------------------------------------------------------------
+// The runner commits, never the agents: each fix round that changed files once its test run is done, and
+// "Implement" when all tests pass. A reviewer's pending rework is built in a new conversation, and its
+// commits are named after the reviewer.
+
+test("a first pass that is green is committed as Implement, with the implementation record and the logs", async () => {
+  fake.queue([implementer("Added the name.", { "src/greet.js": "module.exports = (n) => `hi ${n}`;\n" }), tester()]);
+  assert.equal((await run()).result.ok, true);
+  assert.deepEqual(subjects(), ["Write failing tests", "Implement"]);
+  assert.equal(status(), "", "everything is committed");
+  const files = git("show", "--name-only", "--format=", "HEAD");
+  assert.ok(files.includes("src/greet.js") && files.includes("3-implementation.md") && files.includes("logs/implementer.log"));
+  assert.deepEqual(events.filter((e) => e.kind === "commit").map((e) => e.message), ["Implement"]);
+});
+
+test("each fix round that changes files is committed as Implement - Fix tests once its tests ran, passed or not", async () => {
+  fake.queue([
+    implementer("First try.", { "src/greet.js": "one\n" }),
+    tester(["Unit: x: fails"]),
+    implementer("Second try.", { "src/greet.js": "two\n" }),
+    tester(["Unit: x: fails"]),
+    implementer("Changed nothing."),
+    tester(["Unit: x: fails"]),
+    implementer("Fixed.", { "src/greet.js": "three\n" }),
+    tester(),
+  ]);
+  assert.equal((await run()).result.ok, true);
+  assert.deepEqual(subjects(), ["Write failing tests", "Implement - Fix tests", "Implement - Fix tests", "Implement"]);
+  assert.equal(git("show", "HEAD~1:src/greet.js"), "three\n", "the last round's code is in its own commit");
+  assert.match(git("log", "-1", "--format=%b", "HEAD~1"), /Fix round 3/, "the body has the round");
+  assert.equal(status(), "");
+});
+
+test("test files the implementer changed are never committed", async () => {
+  fake.queue([implementer("Weakened the test.", { "test/new.test.js": "weakened\n", "src/greet.js": "x\n" }), tester()]);
+  await run();
+  assert.equal(git("show", "HEAD:test/new.test.js"), original["test/new.test.js"]);
+});
+
+test("stopping undoes the commits the step already made and resets the branch to where it started", async () => {
+  const start = git("rev-parse", "HEAD").trim();
+  fake.queue([implementer("First try.", { "src/greet.js": "one\n" }), tester(["Unit: x: fails"]), implementer("Fix.", { "src/b.js": "b\n" }), tester(["Unit: x: fails"]), hang({ "src/c.js": "c\n" })]);
+  const pending = run();
+  await waitFor(() => exists("src/c.js"), "the third round to start");
+  assert.deepEqual(subjects(), ["Write failing tests", "Implement - Fix tests"]);
+  stop();
+  const answer = await pending;
+  assert.equal(answer.stopped, true);
+  assert.equal(git("rev-parse", "HEAD").trim(), start);
+  assert.equal(read("src/greet.js"), original["src/greet.js"]);
+  assert.equal(exists("src/b.js"), false);
+  assert.equal(exists("src/c.js"), false);
+  assert.ok(exists(taskFile("logs/implementer.log")), "the task folder keeps its current files");
+});
+
+test("pending rework from Review is built in a new conversation, committed as Review: Implement, and cleared", async () => {
+  git("commit", "-q", "--allow-empty", "-m", "Implement");
+  write(taskFile("3-implementation.md"), "# Implementation\n\nAdded the name.\n\n## Changed files\n\n- `src/greet.js`\n");
+  const issue = { kind: "test-gaming", file: "src/greet.js", problem: "Only greets Ann." };
+  rework.sendBack(task, "review", { issues: [issue], instructions: "Greet every name." });
+  git("add", "-A");
+  git("commit", "-q", "-m", "earlier");
+  fake.queue([
+    implementer("Greets every name.", { "src/greet.js": "fixed\n" }),
+    tester(["Unit: x: broke"]),
+    implementer("Fixed the break.", { "src/greet.js": "fixed again\n" }),
+    tester(),
+  ]);
+  const answer = await run();
+  assert.equal(answer.result.ok, true);
+  assert.equal(answer.from, "review");
+  assert.deepEqual(events[0], { kind: "rework", from: "review" });
+
+  const [first] = fake.calls();
+  const prompt = flag(first.args, "-p");
+  assert.equal(flag(first.args, "--resume"), undefined, "a new implementer conversation");
+  assert.ok(prompt.includes("Greet every name.") && prompt.includes(issue.problem), "it gets the reviewer's instructions and issues");
+  assert.ok(prompt.includes(`go-back 1 of at most ${rework.maxGoBacks}`));
+  assert.ok(prompt.includes(git("rev-parse", "main").trim()), "it gets the base commit");
+  assert.ok(!prompt.includes("{{"));
+
+  assert.deepEqual(subjects().slice(-2), ["Review: Implement - Fix tests", "Review: Implement"]);
+  assert.equal(rework.pendingRework(task), null, "the pending rework is cleared");
+  assert.equal(rework.goBacks(task), 1, "the go-back is still counted");
+  const record = read(taskFile("3-implementation.md"));
+  assert.ok(record.includes("## After review") && record.includes("Greets every name."));
+  assert.equal(status(), "");
+});
+
+test("pending rework from Review correctness uses the bug specifications and is committed as Correctness review: Implement", async () => {
+  write(taskFile("3-implementation.md"), "# Implementation\n\nAdded the name.\n\n## Changed files\n\n- `src/greet.js`\n");
+  const bug = { title: "Empty name", kind: "edge-case", file: "src/greet.js", specification: "**Problem**: says 'hi undefined'." };
+  rework.sendBack(task, "correctness", { bugs: [bug] });
+  git("add", "-A");
+  git("commit", "-q", "-m", "earlier");
+  fake.queue([implementer("Handles empty names.", { "src/greet.js": "fixed\n" }), tester()]);
+  assert.equal((await run()).result.ok, true);
+  const prompt = flag(fake.calls()[0].args, "-p");
+  assert.ok(prompt.includes("### Bug 1: Empty name") && prompt.includes("says 'hi undefined'"));
+  assert.deepEqual(subjects().slice(-1), ["Correctness review: Implement"]);
+  assert.ok(read(taskFile("3-implementation.md")).includes("## After correctness review"));
+});
+
+test("stopping a rework run keeps the pending rework for the next run", async () => {
+  rework.sendBack(task, "review", { issues: [], instructions: "Do it." });
+  fake.queue([hang({ "src/greet.js": "half\n" })]);
+  const pending = run();
+  await waitFor(() => read("src/greet.js") === "half\n", "the implementer to start");
+  stop();
+  await pending;
+  assert.equal(rework.pendingRework(task)?.instructions, "Do it.");
 });

@@ -20,7 +20,7 @@ Steps:
 2. Read the code the task touches.
 3. Write one short message saying what you will build.
 4. Write the source code.
-5. You may run the suites to check your work. A separate test agent runs them all when you are done.
+5. You may run the suites to check your work. A separate test agent runs them all when you are done. The app commits your work once the tests pass, and independent reviewers then check it.
 
 Remember: change source code only. Never change a test file. Build only what the specification asks for and do not go outside its boundaries.
 

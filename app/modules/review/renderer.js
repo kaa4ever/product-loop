@@ -1,21 +1,21 @@
 // Review: state and actions for the "Review" step (components/ReviewStep.js).
 // It runs as part of the loop (modules/loop/) after the "Implement" step is done.
-// A fresh reviewer agent checks whether the tests could pass while the behaviour is wrong. When it finds
-// issues, the implementer addresses them, the tests run (and failures are fixed) until they pass, and a
-// new reviewer reviews again, up to maxReviewRounds rounds of addressing.
-// The step lists one line per item ("Reviewing", "Addressing the review", "Running tests", "Fixing failing tests").
+// A fresh reviewer agent checks whether the tests could pass while the behaviour is wrong. It changes nothing:
+// when it finds issues, the step ends "sent back" and the loop goes back to Implement, which builds them; then
+// this step runs again with a new reviewer (reopen). After maxGoBacks go-backs, issues fail the step.
+// The step lists one line per review ("Reviewing"), and the result.
 // The Agent Chat shows only high-level progress: the agents' short messages and the app's notes.
 import { onTaskOpened } from "../testing/renderer.js";
 import { store as implementation } from "../implementation/renderer.js";
 import { createStore, shell, runChat, isCompleted, savingRun, savedRuns } from "../../ui/shell.js";
 
 const api = window.work.review;
-export const maxReviewRounds = 3;
+export const maxGoBacks = 3; // as in shared/rework.js
 
 const fresh = () => ({
-  state: "idle", // idle, working, done or failed
+  state: "idle", // idle, working, done, failed or sent-back (the loop then goes back to Implement)
   open: false, // whether the items are shown under the step
-  items: [], // [{ key, phase, state }], phase: reviewing, addressing, testing or fixing; state: pending, running, passed or failed
+  items: [], // [{ key, phase, state }], phase: reviewing (addressing, testing or fixing in older runs); state: pending, running, passed or failed
   ran: false, // whether the step ran (or was stopped) since the task was opened: shows its items and result
   history: [], // earlier runs, oldest first, kept viewable: [{ state, items }]
 });
@@ -46,18 +46,11 @@ api.onProgress((p) => {
     finishItem();
     run.set(({ items }) => ({ items: [...items, { key: items.length, phase: p.phase, state: "running" }] }));
     if (p.phase === "reviewing") return runChat.say("note", p.round > 1 ? `Review ${p.round}: a new reviewer checks the fixes.` : "A reviewer checks whether the tests could pass while the behaviour is wrong.");
-    if (p.phase === "addressing") return runChat.say("note", `Round ${p.round} of ${maxReviewRounds}: the implementer addresses the review.`);
-    if (p.phase === "testing") return runChat.say("note", "A test agent runs all test suites.");
-    if (p.phase === "fixing") return runChat.say("note", `The implementer fixes the failing tests (round ${p.round}).`);
     return;
   }
   if (p.kind === "review") {
     finishItem(p.approved ? "passed" : "failed");
     return runChat.say("note", p.approved ? "The reviewer approved the implementation." : `The reviewer found ${plural(p.issues || 0, "issue")}.`);
-  }
-  if (p.kind === "tests") {
-    finishItem(p.passed ? "passed" : "failed");
-    return runChat.say("note", p.passed ? "All tests pass." : `${p.failures || "Some"} test${p.failures === 1 ? "" : "s"} failing.`);
   }
   if (p.kind === "text") return runChat.say("assistant", p.text);
   if (p.kind === "note") runChat.say("note", p.text);
@@ -84,12 +77,12 @@ async function check(task) {
   const { state } = run.get();
   if (!canStart((s) => s.run.get()) || state === "working" || state === "failed" || state === "done") return;
   run.set((s) => ({ ...fresh(), history: s.ran ? [...s.history, runOf(s)] : s.history, ran: true, state: "working", open: true }));
-  runChat.say("note", "Review started. Click the pause button next to the task title to stop it: the changes made during the review are then rolled back.");
+  runChat.say("note", "Review started. Click the pause button next to the task title to stop it: the files are then put back as they were committed.");
   try {
     const data = await api.run(task);
     if (data.stopped) {
       if (data.rollbackError) runChat.say("error", "Stopped, but the changes could not be rolled back: " + data.rollbackError);
-      else runChat.say("note", `Stopped. The changes made during the review were rolled back${data.rolledBack?.length ? ` (${plural(data.rolledBack.length, "file")})` : ""}.`);
+      else runChat.say("note", `Stopped. The changes made during the review were put back${data.rolledBack?.length ? ` (${plural(data.rolledBack.length, "file")})` : ""}.`);
       finishItem("pending");
       return run.set({ state: "idle", open: false });
     }
@@ -98,16 +91,20 @@ async function check(task) {
       runChat.say("error", "Error: " + data.error);
       return run.set({ state: "failed" });
     }
-    const { ok, summary, issues = [], testGaps = [], failures = [] } = data.result;
+    const { ok, sentBack, summary, issues = [], testGaps = [] } = data.result;
     if (summary) runChat.say("assistant", summary);
     if (testGaps.length) runChat.say("note", `Weak tests (the code is right):\n${testGaps.map((g) => `- ${g}`).join("\n")}`);
     if (ok) {
       runChat.say("note", "The review passed. The task is implemented and reviewed.");
       return run.set({ state: "done", open: false });
     }
+    const list = issues.map((i) => `- ${i.file}: ${i.problem}`).join("\n");
+    if (sentBack) {
+      runChat.say("note", `The reviewer found ${plural(issues.length, "issue")}. Its changes were thrown away, and the task goes back to Implement with its instructions:\n${list}`);
+      return run.set({ state: "sent-back", open: false });
+    }
     finishItem("failed");
-    if (failures.length) runChat.say("error", "Review failed: tests still fail after fixing what the review found.");
-    else runChat.say("error", `Review failed: the reviewer still finds ${plural(issues.length, "issue")} after ${maxReviewRounds} rounds:\n${issues.map((i) => `- ${i.file}: ${i.problem}`).join("\n")}`);
+    runChat.say("error", `Review failed: the reviewer still finds ${plural(issues.length, "issue")} after the task went back to Implement ${maxGoBacks} times:\n${list}`);
     run.set({ state: "failed" });
   } catch (e) {
     finishItem("failed");
@@ -116,7 +113,12 @@ async function check(task) {
   }
 }
 
-// Stops the reviewer, implementer or tester, if one is working. Changes made during the review are rolled back.
+// The task went back to Implement: the step runs again with a new reviewer. The run so far stays listed.
+export function reopen() {
+  run.set((s) => ({ history: s.ran ? [...s.history, runOf(s)] : s.history, ran: false, items: [], state: "idle", open: true }));
+}
+
+// Stops the reviewer, if it is working. Its changes are put back.
 export function stopReviewing() {
   if (run.get().state === "working") api.stop();
 }

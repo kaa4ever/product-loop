@@ -2,6 +2,9 @@
 // test-driven development. It starts when the failing tests are written (<task folder>/2-failing-tests.md).
 //   1. The "implementer" agent reads the spec and the failing tests and writes the source code
 //      (prompts/4-1-implement.md). It does not ask questions.
+//      When a reviewer sent the task back (pending rework, shared/rework.js), a new implementer conversation
+//      builds from the reviewer's findings instead: prompts/5-2-address-review.md after Review,
+//      prompts/6-2-fix-bugs.md after Review correctness.
 //   2. A separate "tester" agent runs all configured suites (prompts/4-2-run-tests.md). Both the existing
 //      tests and the task's new tests must pass.
 //   3. If any test fails, the implementer fixes the code in the same conversation
@@ -10,26 +13,39 @@
 // Both agents' raw input and output is added to their logs in the task folder (shared/logs.js).
 // The implementer may change source code only. Before each test run, any test file it changed is put
 // back as it was when the step started (shared/snapshot.js), and it is told so.
+// Git (shared/git.js): each fix round that leaves changes is committed once its test run is done
+// ("<prefix>Implement - Fix tests"), and when all tests pass the step commits "<prefix>Implement". The prefix
+// names the reviewer that sent the task back ("Review: ", "Correctness review: "), if any.
 // When all tests pass, what was built and the source files it changed are saved in
-// <task folder>/3-implementation.md (shared/spec.js), for the Review step.
-// When the user stops the step, every change made since the step started is rolled back.
+// <task folder>/3-implementation.md (shared/spec.js), for the reviewers, and the pending rework is cleared.
+// When the user stops the step, the branch goes back to the commit it was on when the step started: the
+// step's commits and its uncommitted changes are undone. The task folder keeps its files.
 // No Electron here, so it can be tested on its own; main.js connects it to the window.
 // Progress is passed to send(progress) (the window gets it as "implementation:progress" events):
+//   { kind: "rework", from }                                            building a reviewer's rework
 //   { kind: "phase", phase: "writing" | "testing" | "fixing", round }   a new item in the step
 //   { kind: "tests", passed, failures }                                 how a test run ended
+//   { kind: "commit", message }                                         a commit was made
 //   { kind: "text", text }                                              the implementer's messages
 //   { kind: "note", text }                                              a note from the app
 const fs = require("node:fs");
 const path = require("node:path");
 const { agent } = require("../../shared/agents");
 const { readConfig, taskExists, taskPath, projectDir } = require("../../shared/project");
-const { readSpec, failingTestsFileName, writeImplementation } = require("../../shared/spec");
+const { readSpec, failingTestsFileName, writeImplementation, addToImplementation } = require("../../shared/spec");
 const { takeSnapshot, changedSince, restore, isTestFile } = require("../../shared/snapshot");
+const gitRepo = require("../../shared/git");
+const rework = require("../../shared/rework");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const implementPromptFile = path.join(promptsDir, "4-1-implement.md");
 const testPromptFile = path.join(promptsDir, "4-2-run-tests.md");
 const fixPromptFile = path.join(promptsDir, "4-3-fix-failing-tests.md");
+const reworkPromptFiles = {
+  review: path.join(promptsDir, "5-2-address-review.md"),
+  correctness: path.join(promptsDir, "6-2-fix-bugs.md"),
+};
+const reworkHeadings = { review: "After review", correctness: "After correctness review" };
 const maxFixRounds = 10;
 const implementer = agent("implementer");
 const tester = agent("tester");
@@ -41,7 +57,7 @@ const testSchema = {
   required: ["passed", "summary", "failures"],
 };
 
-let snapshot = null; // the project as it was when the step started, while the step runs
+let started = null; // { task, commit, snap } while the step runs: commit is HEAD when it started
 let current = null; // the running agent, if any
 let stopping = false; // stop was asked for: no new agent starts
 
@@ -71,14 +87,20 @@ function putBackTestFiles(snap, listed) {
   return restore(snap, touched);
 }
 
+const bullets = (items) => items.map((i) => `- ${i}`).join("\n");
+const issueLine = (i) => `${i.kind} | \`${i.file}\` | ${i.problem}`;
+const bugLine = (b) => `${b.kind} | \`${b.file}\` | ${b.title}`;
+// The bug specifications, numbered, each under its own heading.
+const bugSpecs = (bugs) => bugs.map((b, i) => `### Bug ${i + 1}: ${b.title}\n\n${b.kind} · \`${b.file}\`\n\n${String(b.specification || "").trim()}`).join("\n\n");
+
 const fill = (file, values) =>
   Object.entries(values).reduce((text, [k, v]) => text.replaceAll(`{{${k}}}`, () => v), fs.readFileSync(file, "utf8"));
 
 // Runs the tests, and while they fail lets the implementer (conversation sessionId) fix them, up to
 // maxFixRounds rounds. Test files the implementer changed are put back before each run.
-// runAgent runs one agent for the calling step (so that step can stop it).
+// afterFixRound(round) is called when the test run after fix round `round` is done, passed or not.
 // Resolves with { ok, summary, failures, summaries: [the implementer's fix summaries], sessionId }.
-async function buildUntilGreen({ runAgent, send, snap, listed, sessionId, suiteList, failingTests, log, onEvent }) {
+async function buildUntilGreen({ send, snap, listed, sessionId, suiteList, failingTests, log, onEvent, afterFixRound = () => {} }) {
   const testPrompt = fill(testPromptFile, { suites: suiteList, tests: failingTests });
   const summaries = [];
   for (let round = 0; ; round++) {
@@ -90,6 +112,7 @@ async function buildUntilGreen({ runAgent, send, snap, listed, sessionId, suiteL
     const failures = run.failures || [];
     const passed = run.passed && !failures.length;
     send({ kind: "tests", passed, failures: failures.length });
+    if (round > 0) afterFixRound(round);
     if (passed) return { ok: true, summary: run.summary, failures: [], summaries, sessionId };
     if (round === maxFixRounds) return { ok: false, summary: run.summary, failures, summaries, sessionId };
 
@@ -109,10 +132,34 @@ async function buildUntilGreen({ runAgent, send, snap, listed, sessionId, suiteL
   }
 }
 
-// Implements a ready task ("ready/name") until all tests pass. Resolves with
-// { result: { ok, summary, failures } }, { stopped: true, rolledBack: [files] | rollbackError } or { error }.
+// The prompt that starts the implementer: the task itself, or a reviewer's pending rework.
+function startPrompt({ task, pending, spec, failingTests, suiteList, files }) {
+  if (!pending) return fill(implementPromptFile, { spec, tests: failingTests, suites: suiteList });
+  const values = {
+    spec,
+    tests: failingTests,
+    suites: suiteList,
+    files,
+    base: gitRepo.readBase(task) || "(not recorded)",
+    round: String(rework.goBacks(task)),
+    rounds: String(rework.maxGoBacks),
+  };
+  if (pending.from === "review") {
+    const issues = Array.isArray(pending.issues) ? pending.issues : [];
+    return fill(reworkPromptFiles.review, {
+      ...values,
+      issues: bullets(issues.map(issueLine)) || "- (none listed)",
+      instructions: String(pending.instructions || "").trim() || bullets(issues.map(issueLine)),
+    });
+  }
+  return fill(reworkPromptFiles.correctness, { ...values, bugs: bugSpecs(Array.isArray(pending.bugs) ? pending.bugs : []) });
+}
+
+// Implements a ready task ("ready/name") until all tests pass, or builds a reviewer's pending rework.
+// Resolves with { result: { ok, summary, failures }, from? } (from: the reviewer whose rework was built),
+// { stopped: true, rolledBack: [files] | rollbackError } or { error }.
 async function implementTask(task, send = () => {}) {
-  if (snapshot) return { error: "The task is already being implemented." };
+  if (started) return { error: "The task is already being implemented." };
   if (!String(task).startsWith("ready/") || !taskExists(task)) return { error: `No ready task named ${task}` };
   const suites = readConfig()?.testSuites || [];
   if (!suites.length) return { error: "No test suites are configured. Add them in Project setup." };
@@ -124,49 +171,72 @@ async function implementTask(task, send = () => {}) {
   } catch {
     return { error: "The failing tests for this task have not been written yet." };
   }
-  let snap;
+  if (!gitRepo.isRepo()) return { error: "The project is not a git repository, so the changes made to it could not be rolled back." };
+  let snap, commit;
   try {
     snap = takeSnapshot(projectDir());
+    commit = gitRepo.head();
   } catch (e) {
     return { error: e.message };
   }
-  snapshot = snap;
+  started = { task, commit, snap };
   stopping = false;
 
+  const pending = rework.pendingRework(task);
+  const from = pending?.from && rework.reviewers[pending.from] ? pending.from : null;
+  const prefix = rework.commitPrefix(from);
   // Only the implementer's own messages reach the chat: no tool calls or command output.
   const onEvent = (p) => p.kind === "text" && send(p);
   const log = { task, step: "implement" };
   const suiteList = suites.map((s) => `- ${s.name}: ${s.command}`).join("\n");
   const listed = new Set(listedTestFiles(failingTests));
+  const isTest = (f) => isTestFile(f) || listed.has(path.normalize(f));
+  // The source files changed for the task: since its base commit, or since this step started.
+  const sourceFiles = () =>
+    (gitRepo.readBase(task) ? gitRepo.changedSinceBase(task) : gitRepo.changedOutside(task, commit).filter((f) => !f.startsWith(".product-loop/")))
+      .filter((f) => !isTest(f));
+  const commitWith = (message, body) => {
+    if (gitRepo.commit(message, body)) send({ kind: "commit", message });
+  };
   try {
+    if (from) send({ kind: "rework", from });
     send({ kind: "phase", phase: "writing" });
-    const implementPrompt = fill(implementPromptFile, { spec, tests: failingTests, suites: suiteList });
-    const answer = await runAgent(implementer, implementPrompt, { schema: summarySchema, onEvent, log });
+    const files = bullets(sourceFiles().map((f) => `\`${f}\``)) || "- (none)";
+    const answer = await runAgent(implementer, startPrompt({ task, pending: from && pending, spec, failingTests, suiteList, files }), { schema: summarySchema, onEvent, log });
     const summaries = [answer.result.summary.trim()];
-    const done = await buildUntilGreen({ runAgent, send, snap, listed, sessionId: answer.sessionId, suiteList, failingTests, log, onEvent });
+    const done = await buildUntilGreen({
+      send, snap, listed, sessionId: answer.sessionId, suiteList, failingTests, log, onEvent,
+      afterFixRound: (round) => commitWith(`${prefix}Implement - Fix tests`, `Fix round ${round}`),
+    });
     summaries.push(...done.summaries);
-    if (!done.ok) return { result: { ok: false, summary: done.summary, failures: done.failures } };
-    writeImplementation(task, summaries.join("\n\n"), changedSince(snap).filter((f) => !isTestFile(f) && !listed.has(path.normalize(f))));
-    return { result: { ok: true, summary: summaries.join("\n\n"), failures: [] } };
+    if (!done.ok) return { result: { ok: false, summary: done.summary, failures: done.failures }, ...(from && { from }) };
+    if (from) {
+      addToImplementation(task, reworkHeadings[from], summaries, sourceFiles());
+      rework.clearRework(task);
+    } else {
+      writeImplementation(task, summaries.join("\n\n"), sourceFiles());
+    }
+    commitWith(`${prefix}Implement`, from ? `Round ${rework.goBacks(task)} of going back to Implement` : "");
+    return { result: { ok: true, summary: summaries.join("\n\n"), failures: [] }, ...(from && { from }) };
   } catch (e) {
     if (!e?.stopped) return { error: e.message };
     try {
-      return { stopped: true, rolledBack: restore(snap) };
+      return { stopped: true, rolledBack: gitRepo.resetTo(task, commit) };
     } catch (err) {
       return { stopped: true, rollbackError: err.message };
     }
   } finally {
-    snapshot = null;
+    started = null;
     stopping = false;
   }
 }
 
 // True while a task is being implemented.
-const running = () => Boolean(snapshot);
+const running = () => Boolean(started);
 
 // Stops the running agent and the commands it started. The run then rolls its changes back.
 function stop() {
-  if (!snapshot) return;
+  if (!started) return;
   stopping = true;
   if (current) {
     current.stopped = true;
@@ -176,13 +246,14 @@ function stop() {
 
 // When the app quits: stops the step and rolls its changes back at once, without waiting for the run to end.
 function stopAndRollBack() {
-  if (!snapshot) return;
+  if (!started) return;
+  const { task, commit } = started;
   stop();
   try {
-    restore(snapshot);
+    gitRepo.resetTo(task, commit);
   } catch {
     // Nothing more can be done while quitting.
   }
 }
 
-module.exports = { implementTask, running, stop, stopAndRollBack, maxFixRounds, buildUntilGreen, listedTestFiles, fill, summarySchema };
+module.exports = { implementTask, running, stop, stopAndRollBack, maxFixRounds, listedTestFiles, fill, bullets, issueLine, bugLine, bugSpecs };

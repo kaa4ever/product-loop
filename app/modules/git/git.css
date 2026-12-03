@@ -1,0 +1,31 @@
+/* Git mini steps: half the height of a regular step (see .step in testing.css). */
+.step.mini { border-radius: 10px; }
+.step.mini .step-head { gap: 12px; padding: 9px 24px 9px 34px; }
+.step.mini .step-head h2 { flex: none; font: 500 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--muted); }
+.step.mini .step-icon { width: 24px; height: 24px; background: rgba(255, 255, 255, 0.05); color: var(--muted); }
+.step.mini .step-icon svg { display: none; width: 12px; height: 12px; margin: 0; }
+.step.mini[data-state="idle"] .icon-idle,
+.step.mini[data-state="working"] .icon-working,
+.step.mini[data-state="done"] .icon-done,
+.step.mini[data-state="failed"] .icon-failed { display: block; }
+.step.mini[data-state="working"] .icon-working { animation: spin 0.9s linear infinite; }
+.step.mini[data-state="working"] .step-icon,
+.step.mini[data-state="done"] .step-icon { background: rgba(124, 196, 164, 0.14); color: var(--accent); }
+.step.mini[data-state="working"] h2,
+.step.mini[data-state="done"] h2 { color: var(--text); }
+.step.mini[data-state="failed"] .step-icon { background: rgba(255, 123, 114, 0.14); color: #ff7b72; }
+.step.mini[data-state="failed"] h2 { color: #ff7b72; }
+.mini-note { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.step.mini[data-state="failed"] .mini-note { color: #ff7b72; white-space: normal; text-align: left; }
+
+/* Right: the task's commit history, like the Agent Chat sidebar. */
+.commits { border-left: 1px solid var(--border); background: var(--bg); }
+.commits .col-head { border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+.commit-list { flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: 16px; font-size: 14px; }
+.commit-list li.empty { color: var(--muted); font-style: italic; }
+.commit { position: relative; display: flex; align-items: baseline; gap: 10px; padding: 0 0 14px 18px; }
+.commit::before { content: ""; position: absolute; left: 4px; top: 12px; bottom: -2px; width: 1px; background: var(--border); }
+.commit:last-child::before { display: none; }
+.commit-dot { position: absolute; left: 0; top: 7px; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--accent); background: var(--bg); }
+.commit-subject { flex: 1; min-width: 0; word-break: break-word; }
+.commit-sha { flex: none; font: 12px/1.5 ui-monospace, Menlo, monospace; color: var(--muted); }

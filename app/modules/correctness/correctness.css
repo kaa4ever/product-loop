@@ -13,3 +13,4 @@
 /* While working, the icon is a red stop sign. */
 #correctness-step[data-state="working"] .step-icon { background: rgba(255, 123, 114, 0.14); color: #ff7b72; }
 #correctness-step[data-state="working"] .icon-stop { display: block; margin-left: 0; }
+#correctness-step[data-state="sent-back"] .icon-idle { display: block; }

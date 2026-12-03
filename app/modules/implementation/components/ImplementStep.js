@@ -5,6 +5,8 @@
 // The title stays the same, and the step stays open while it works. Earlier runs (also those saved in the
 // task folder) stay listed above the latest one. A done or failed step has a "Log details +" link at its
 // bottom, for the step's agent log.
+// A run that builds a reviewer's findings starts with a "Sent back by Review" (or Review correctness) item,
+// and while it works the title has the same line below it.
 // The step is locked until the failing tests are written.
 // The CSS shows only the icon for the current data-state.
 import { html, shell } from "../../../ui/shell.js";
@@ -12,16 +14,17 @@ import { LogDetails } from "../../../ui/components/LogDetails.js";
 import { onKey } from "../../testing/renderer.js";
 import { Suite } from "../../testing/components/Suite.js";
 import { store as testWriting } from "../../test-writing/renderer.js";
-import { store, canStart, readLog } from "../renderer.js";
+import { store, canStart, readLog, reviewerNames } from "../renderer.js";
 
 const results = { done: ["Implemented", "passed"], failed: ["Implementation failed", "failed"] };
 const itemNames = { writing: "Writing source code", testing: "Running tests", fixing: "Fixing failing tests" };
 
 // The items of one run: one line per round, and the result.
-function RunItems({ state, items = [], earlier }) {
+function RunItems({ state, items = [], sentBackBy, earlier }) {
   const result = results[state];
   return html`
     <ul class=${earlier ? "suite-list earlier-run" : "suite-list"}>
+      ${reviewerNames[sentBackBy] && html`<${Suite} key="sent-back" name=${`Sent back by ${reviewerNames[sentBackBy]}`} state="returned" />`}
       ${items.map((i) => html`<${Suite} key=${i.key} name=${itemNames[i.phase]} state=${i.state} />`)}
       ${result && html`<${Suite} key="result" name=${result[0]} state=${result[1]} />`}
     </ul>
@@ -29,7 +32,7 @@ function RunItems({ state, items = [], earlier }) {
 }
 
 export function ImplementStep() {
-  const { state, open: opened, items, ran, history } = store.use();
+  const { state, open: opened, items, ran, history, sentBackBy } = store.use();
   testWriting.use(); // re-render when the "Write failing tests" step changes, which unlocks this one
   const { active } = shell.use();
   const working = state === "working";
@@ -61,11 +64,14 @@ export function ImplementStep() {
           <svg class="icon-done" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.3l2.4 2.4 4.6-5"/></svg>
           <svg class="icon-failed" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>
         </div>
-        <h2 class=${working ? "dots" : ""}>Implement</h2>
+        <div class="step-titles">
+          <h2 class=${working ? "dots" : ""}>Implement</h2>
+          ${state !== "done" && reviewerNames[sentBackBy] && html`<p class="step-subtitle">Sent back by ${reviewerNames[sentBackBy]}</p>`}
+        </div>
         <svg class="step-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>
       </div>
       ${open && history.map((r, i) => html`<${RunItems} key=${i} ...${r} earlier=${ran || i < history.length - 1} />`)}
-      ${open && ran && (items.length > 0 || result) && html`<${RunItems} state=${state} items=${items} />`}
+      ${open && ran && (items.length > 0 || result) && html`<${RunItems} state=${state} items=${items} sentBackBy=${sentBackBy} />`}
       ${open && result && html`<${LogDetails} key=${active} load=${readLog} />`}
     </div>
   `;

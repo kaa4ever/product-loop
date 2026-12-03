@@ -1,4 +1,4 @@
-You built this task earlier, all its tests pass and its tests were reviewed, but an independent bug hunter found bugs the tests do not catch. Fix them from the bug specifications below. This is round {{round}} of {{rounds}}.
+You built this task earlier, all its tests pass and its tests were reviewed, but an independent bug hunter found bugs the tests do not catch, and sent the task back to you. Fix them from the bug specifications below. This is go-back {{round}} of at most {{rounds}} for the task.
 
 The task specification:
 
@@ -15,7 +15,7 @@ The tests written for the task. Those marked "(updated)" are existing tests that
 The project's configured test suites (name: command):
 {{suites}}
 
-The source files changed for the task so far:
+The task's work so far is committed on its own branch, which started from commit {{base}} (see it with `git diff {{base}}..HEAD`). The source files changed for the task so far:
 {{files}}
 
 The bug specifications:
@@ -28,7 +28,7 @@ Steps:
 1. Read the bug specifications, the task specification and the code they point to. Do not ask any questions. The task specification comes first: where a bug specification asks for more than the task specification, fix only what the task needs, and say so.
 2. Write one short message saying what you will fix.
 3. Fix each bug in the source code. Meet every acceptance criterion, for the whole class of input it describes, not only the example. Keep every test passing.
-4. You may run the code and the suites to check your work. A separate test agent runs them all when you are done, and a new bug hunter then checks your fixes.
+4. You may run the code and the suites to check your work. A separate test agent runs them all when you are done, the app commits your work, and then the reviewer and the bug hunter check the task again.
 
 Remember: change source code only. Never change a test file, even to add a test for a bug you fixed.
 

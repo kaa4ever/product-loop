@@ -1,4 +1,4 @@
-Hunt for bugs in a task that was just built. All the project's test suites pass, and the tests have been reviewed. Find the bugs that survive a green test suite. This is hunt {{round}} of at most {{rounds}}.
+Hunt for bugs in a task that was just built. All the project's test suites pass, and the tests have been reviewed. Find the bugs that survive a green test suite. This is hunt {{round}} of at most {{rounds}}. You only hunt: you do not fix anything. Your bug specifications send the task back to the implementer, and a new review follows.
 
 Work in this order.
 
@@ -13,9 +13,9 @@ Before you read any code, list for yourself every behaviour the specification as
 2. Read the code changes. These source files were changed to build the task (relative to the project folder):
 {{files}}
 
-Read their diffs with `git diff -- <file>` (a new file: `git status` and read the whole file), and read the code around the changes and the code they call. The project may have other uncommitted work from before the task: leave it out unless the task's code depends on it.
+The task's work is committed on its own branch. It started from commit {{base}}: read the diffs with `git diff {{base}}..HEAD -- <file>` (the whole change set: `git diff {{base}}..HEAD`, the commits: `git log {{base}}..HEAD`), and read the code around the changes and the code they call. Plain `git diff -- <file>` shows nothing, because the work is committed.
 
-3. Hunt. Walk each behaviour from step 1 through the code, and look for off-by-one errors, edge cases nobody wrote a test for, error paths that leak (swallowed errors, resources not released, half-written state, secrets in messages), user input that makes it fail, and behaviour that differs from the specification (see your role). Where you suspect a bug, try to reproduce it: run the code with that input, or write a throwaway script, then undo it.
+3. Hunt. Walk each behaviour from step 1 through the code, and look for off-by-one errors, edge cases nobody wrote a test for, error paths that leak (swallowed errors, resources not released, half-written state, secrets in messages), user input that makes it fail, and behaviour that differs from the specification (see your role). Where you suspect a bug, try to reproduce it: run the code with that input, or write a throwaway script, then undo it. Every change you leave is thrown away when you are done.
 
 4. Only then look at the tests, to make sure what you found is not already covered. These tests were written for the task. Those marked "(updated)" are existing tests that were changed to check the new behaviour:
 

@@ -2,12 +2,19 @@
 // (components/LoopButton.js). Each step runs only when the ones before it are done, so the loop
 // starts at the beginning the first time, and later picks up at the first step that is not done:
 // one that failed, or one that was paused.
-// Pausing stops the step that is running (its agent and the commands it started). Work that step
-// already did stays; the step runs again from its start when the loop continues.
+// Git is part of the loop (modules/git/): the task is checked for a clean main, runs on its own branch
+// task/<short-name>, is committed after the steps that change code, and is merged into main as the last
+// step. A halted task continues on its branch: the clean check and the branch checkout do not run again.
+// Pausing stops the step that is running (its agent and the commands it started). Implement undoes its
+// commits and changes; Review and Review correctness put all files back. The step runs again from its
+// start when the loop continues.
+// When Review or Review correctness finds problems, it ends "sent back": Implement, its commit, Review and
+// Review correctness are marked not done (their earlier runs stay viewable), and the loop continues at
+// Implement, which builds the reviewer's findings.
 // A step with failed() true blocks the loop: it does not continue past it, and the play button is disabled.
 // To add a step: add it to `steps`, with run(task) resolving with the step's state afterwards.
-// When the last step passes, the task moves to the completed folder at once, and stays open there,
-// read-only (nothing runs from a completed task). A new last step must call completeTask when it passes.
+// When the last step (Git: Merging to main) passes, the task has moved to the completed folder, and stays
+// open there, read-only (nothing runs from a completed task).
 // One loop runs at a time. While it runs, the user can open other tasks: the loop keeps going in the
 // background (see park() in ui/shell.js), and the task list shows its state at the right of the task:
 // running, failed (until the task is opened) or completed.
@@ -16,14 +23,30 @@
 import { createStore, shell, runChat, refreshTasks, readOnly, dropParked, setStatus, clearStatus } from "../../ui/shell.js";
 import { store as testing, runTests, stopTests, onTaskOpened } from "../testing/renderer.js";
 import { store as writing, writeTests, stopWriting } from "../test-writing/renderer.js";
-import { store as implementation, implement, stopImplementing } from "../implementation/renderer.js";
-import { store as reviewing, review, stopReviewing } from "../review/renderer.js";
-import { store as correctness, reviewCorrectness, stopCorrectness, onCorrect } from "../correctness/renderer.js";
+import { store as implementation, implement, stopImplementing, reopen as reopenImplement } from "../implementation/renderer.js";
+import { store as reviewing, review, stopReviewing, reopen as reopenReview } from "../review/renderer.js";
+import { store as correctness, reviewCorrectness, stopCorrectness, reopen as reopenCorrectness } from "../correctness/renderer.js";
+import { store as git, verifyClean, checkoutBranch, commitStep, mergeTask, resumeBranch, reopenCommit } from "../git/renderer.js";
 
 const view = (s) => s.get();
 const ofRun = (s) => s.run.get();
 
+// The prefix of a commit made after a reviewer sent the task back: "Review: " or "Correctness review: ".
+const prefixes = { review: "Review: ", correctness: "Correctness review: " };
+const reworkPrefix = () => prefixes[implementation.run.get().sentBackBy] || "";
+
+// A git mini step: a failed one does not block the loop, so the play button runs it again.
+const gitStep = (key, name, run) => ({
+  name,
+  mini: true,
+  done: (at = view) => at(git)[key] === "done",
+  started: (at = view) => at(git)[key] !== "idle",
+  run,
+  stop: () => {},
+});
+
 export const steps = [
+  gitStep("verify", "Git: Verifying clean branch", () => verifyClean()),
   {
     name: "Run test suite",
     done: (at = view) => at(testing).testState === "passed",
@@ -31,6 +54,7 @@ export const steps = [
     run: () => runTests(),
     stop: stopTests,
   },
+  gitStep("checkout", "Git: Checking out task branch", (task) => checkoutBranch(task)),
   {
     name: "Write failing tests",
     done: (at = view) => at(writing).state === "done",
@@ -38,6 +62,7 @@ export const steps = [
     run: (task) => writeTests(task),
     stop: stopWriting,
   },
+  gitStep("commitTests", "Git: Committing", () => commitStep("commitTests", "Write failing tests")),
   {
     name: "Implement",
     done: (at = view) => at(implementation).state === "done",
@@ -47,6 +72,7 @@ export const steps = [
     run: (task) => implement(task),
     stop: stopImplementing,
   },
+  gitStep("commitImpl", "Git: Committing", () => commitStep("commitImpl", `${reworkPrefix()}Implement`)),
   {
     name: "Review",
     done: (at = view) => at(reviewing).state === "done",
@@ -65,6 +91,7 @@ export const steps = [
     run: (task) => reviewCorrectness(task),
     stop: stopCorrectness,
   },
+  gitStep("merge", "Git: Merging to main", (task) => completeTask(task)),
 ];
 
 export const store = createStore({
@@ -80,6 +107,16 @@ export const started = (at = view) => steps.some((s) => s.started(at));
 // A step has failed in a way the loop cannot continue from.
 export const blocked = (at = view) => steps.some((s) => s.failed?.(at));
 
+// A reviewer sent the task back: Implement, its commit, Review and Review correctness run again, in order.
+// Their earlier runs stay viewable above the new ones.
+function goBackToImplement(from) {
+  reopenImplement(from);
+  reopenCommit();
+  reopenReview();
+  reopenCorrectness();
+  runChat.say("note", `${from === "review" ? "Review" : "Review correctness"} sent the task back to Implement.`);
+}
+
 // Runs the open task's steps that are not done yet, in order, until one does not finish (it failed
 // or was paused). Nothing starts while another task's loop runs.
 export async function startLoop() {
@@ -91,15 +128,25 @@ export async function startLoop() {
   store.run.set({ running: true, pausing: false });
   let failed = false;
   try {
-    for (const step of steps) {
+    // A halted task continues on its own branch.
+    if (!(await resumeBranch(task))) {
+      failed = true;
+      return;
+    }
+    for (let i = 0; i < steps.length; i++) {
+      const step = steps[i];
       if (step.done(ofRun)) continue;
       if (store.run.get().pausing) break;
       current = step;
       const state = await step.run(task);
-      if (!step.done(ofRun)) {
-        failed = state === "failed";
-        break;
+      if (step.done(ofRun)) continue;
+      if (state === "sent-back") {
+        goBackToImplement(step === steps.find((s) => s.name === "Review") ? "review" : "correctness");
+        i = -1; // the first step that is not done is Implement
+        continue;
       }
+      failed = state === "failed";
+      break;
     }
   } finally {
     current = null;
@@ -122,25 +169,21 @@ export function toggleLoop() {
   else startLoop();
 }
 
-// Moves the running ready task ("ready/name") to the completed folder once all its steps are done,
-// and shows a completed icon on it in the task list. If it is open, it stays open, with its steps
-// as they are, under its new name.
+// Git: Merging to main, the last step. Moves the running ready task ("ready/name") to the completed folder,
+// commits that on the task branch and merges the branch into main (see mergeTask in modules/git/), then shows
+// a completed icon on it in the task list. If it is open, it stays open, with its steps as they are, under
+// its new name. Resolves with the step's state.
 export async function completeTask(task) {
-  if (!String(task).startsWith("ready/") || !allDone(ofRun)) return;
-  try {
-    const data = await window.work.completeTask(task);
-    if (data?.error) return runChat.say("error", "Could not move the task to Completed: " + data.error);
-    runChat.say("note", "All steps passed. The task was moved to Completed.");
-    if (shell.get().active === task) shell.set({ active: data.task });
+  if (!String(task).startsWith("ready/") || !steps.slice(0, -1).every((s) => s.done(ofRun))) return git.run.get().merge;
+  const { state, task: completed } = await mergeTask(task);
+  if (completed) {
+    if (state === "done") runChat.say("note", "All steps passed. The task was moved to Completed and merged into main.");
+    if (shell.get().active === task) shell.set({ active: completed });
     dropParked(task); // a completed task opens read-only, with all its steps passed
-    setStatus(data.task, "completed");
-  } catch (e) {
-    runChat.say("error", "Could not move the task to Completed: " + e.message);
+    if (state === "done") setStatus(completed, "completed");
   }
   await refreshTasks();
+  return state;
 }
-
-// Review correctness is the last step.
-onCorrect(completeTask);
 
 onTaskOpened(() => store.set({ running: false, pausing: false }));

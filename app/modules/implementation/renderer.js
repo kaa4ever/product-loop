@@ -1,7 +1,9 @@
 // Implementation: state and actions for the "Implement" step (components/ImplementStep.js).
 // It runs as part of the loop (modules/loop/) after the "Write failing tests" step is done.
 // An implementer agent writes the source code, then a tester agent runs all suites; while tests fail,
-// the implementer fixes them and the tests run again, up to 10 rounds.
+// the implementer fixes them and the tests run again, up to 10 rounds. Implement commits as it goes.
+// When a reviewer sends the task back, the loop reopens this step (reopen): the run before stays listed above,
+// and the new run builds the reviewer's findings, shown as "Sent back by Review" (or Review correctness).
 // The step lists one line per round ("Writing source code", "Running tests", "Fixing failing tests").
 // The Agent Chat shows only high-level progress: the implementer's short messages and the app's notes.
 import { onTaskOpened } from "../testing/renderer.js";
@@ -16,13 +18,14 @@ const fresh = () => ({
   open: false, // whether the items are shown under the step
   items: [], // [{ key, phase, state }], phase: writing, testing or fixing; state: pending, running, passed or failed
   ran: false, // whether the step ran (or was stopped) since the task was opened: shows its items and result
-  history: [], // earlier runs, oldest first, kept viewable: [{ state, items }]
+  history: [], // earlier runs, oldest first, kept viewable: [{ state, items, sentBackBy }]
+  sentBackBy: null, // "review" or "correctness" while this run builds a reviewer's findings
 });
 
 export const store = createStore(fresh(), { run: true });
 
 // One run's items, as shown in the step and saved in the task folder.
-const runOf = ({ state, items }) => ({ state, items });
+const runOf = ({ state, items, sentBackBy }) => ({ state, items, sentBackBy });
 
 // The running task's state (see createStore in ui/shell.js): the run and its progress write here,
 // and the step's runs are saved in the task folder after each change.
@@ -39,8 +42,15 @@ export const canStart = (at = (s) => s.get()) => at(testWriting).state === "done
 const finishItem = (state = "passed") =>
   run.set(({ items }) => ({ items: items.map((i) => (i.state === "running" ? { ...i, state } : i)) }));
 
+export const reviewerNames = { review: "Review", correctness: "Review correctness" };
+
 api.onProgress((p) => {
   if (run.get().state !== "working") return;
+  if (p.kind === "rework") {
+    run.set({ sentBackBy: p.from });
+    return runChat.say("note", `${reviewerNames[p.from] || "A reviewer"} sent the task back: the implementer builds its findings.`);
+  }
+  if (p.kind === "commit") return runChat.say("note", `Committed: ${p.message}`);
   if (p.kind === "phase") {
     finishItem();
     run.set(({ items }) => ({ items: [...items, { key: items.length, phase: p.phase, state: "running" }] }));
@@ -76,8 +86,8 @@ async function build(task) {
   const { state } = run.get();
   if (!canStart((s) => s.run.get()) || state === "working" || state === "failed" || state === "done") return;
   // An earlier run is kept above this one.
-  run.set((s) => ({ ...fresh(), history: s.ran ? [...s.history, runOf(s)] : s.history, ran: true, state: "working", open: true }));
-  runChat.say("note", "Implementer started. It builds the task until all tests pass. Click the pause button next to the task title to stop it: the code it wrote is then rolled back.");
+  run.set((s) => ({ ...fresh(), history: s.ran ? [...s.history, runOf(s)] : s.history, ran: true, state: "working", open: true, sentBackBy: s.sentBackBy }));
+  runChat.say("note", "Implementer started. It builds the task until all tests pass. Click the pause button next to the task title to stop it: its commits and the code it wrote are then rolled back.");
   try {
     const data = await api.run(task);
     if (data.stopped) {
@@ -106,6 +116,12 @@ async function build(task) {
     runChat.say("error", "Error: " + e.message);
     run.set({ state: "failed" });
   }
+}
+
+// A reviewer ("review" or "correctness") sent the task back: the step runs again. The run so far stays
+// listed above the next one.
+export function reopen(from) {
+  run.set((s) => ({ history: s.ran ? [...s.history, runOf(s)] : s.history, ran: false, items: [], state: "idle", open: true, sentBackBy: from || null }));
 }
 
 // Stops the implementer or the tester, if one is working. The code written so far is rolled back.

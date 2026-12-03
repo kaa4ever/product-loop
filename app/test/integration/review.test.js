@@ -1,6 +1,7 @@
 // Integration tests for the "Review" step (modules/review/review.js) against a fake `claude` CLI, in a
-// temporary git project with a ready task that is implemented (its 3-implementation.md is written).
+// temporary git project on the task's branch, with the task implemented and committed.
 // The fake answers each agent run in turn (fake.queue) and can change files like an agent would.
+// The step is read-only: what the reviewer finds is saved as pending rework and sends the task back.
 const { test, beforeEach, afterEach, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
@@ -11,8 +12,8 @@ const { installFakeClaude, flag } = require("./fake-claude");
 
 const fake = installFakeClaude();
 const project = require("../../shared/project");
-const { reviewTask, running, stop, maxReviewRounds } = require("../../modules/review/review");
-const { maxFixRounds } = require("../../modules/implementation/implement");
+const { reviewTask, running, stop } = require("../../modules/review/review");
+const rework = require("../../shared/rework");
 
 const task = "ready/1-greet";
 const spec = "# Greet by name\n\nThe greeting says the user's name.\n";
@@ -30,13 +31,15 @@ const write = (name, text) => {
   fs.mkdirSync(path.dirname(file(name)), { recursive: true });
   fs.writeFileSync(file(name), text);
 };
-const git = (...args) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });
+const git = (...args) => execFileSync("git", args, { cwd: dir, stdio: "pipe" }).toString();
+const status = () => git("status", "--porcelain", "-uall").trim();
+let base;
 const taskFile = (name) => `.product-loop/tasks/${task}/${name}`;
 
 beforeEach(() => {
   dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "product-loop-review-")));
   project.setProject(dir);
-  git("init", "-q");
+  git("init", "-q", "-b", "main");
   git("config", "user.email", "test@example.com");
   git("config", "user.name", "Test");
   write("src/greet.js", "module.exports = () => 'hi';\n");
@@ -45,11 +48,18 @@ beforeEach(() => {
   write(taskFile("1-specification.md"), spec);
   git("add", ".");
   git("commit", "-q", "-m", "first");
-  // Uncommitted work from the steps before: the failing tests and the implementation.
+  // The steps before, committed on the task branch: the failing tests and the implementation.
+  base = git("rev-parse", "HEAD").trim();
+  git("checkout", "-q", "-b", "task/greet");
+  write(taskFile(".git-base"), base + "\n");
   write("test/new.test.js", "a new test\n");
   write(taskFile("2-failing-tests.md"), failingTests);
+  git("add", "-A");
+  git("commit", "-q", "-m", "Write failing tests");
   write("src/greet.js", built);
   write(taskFile("3-implementation.md"), implementation);
+  git("add", "-A");
+  git("commit", "-q", "-m", "Implement");
   events = [];
 });
 
@@ -80,10 +90,6 @@ const reject = (issues = [issue], instructions = "Use the name that is passed in
   stdout: streamed({ approved: false, summary: "The code is overfitted.", issues, testGaps: [], instructions }, { session: "rev" }),
   writes,
 });
-const implementer = (summary, writes = {}) => ({ stdout: streamed({ summary }, { session: "impl-r", text: `Working on: ${summary}` }), writes });
-const tester = (failures = []) => ({
-  stdout: streamed({ passed: !failures.length, summary: failures.length ? "Some tests fail." : "All tests pass.", failures }),
-});
 const hang = (writes = {}) => ({ hang: true, writes });
 
 const systemPrompt = (call) => flag(call.args, "--system-prompt");
@@ -104,153 +110,133 @@ async function waitFor(check, what) {
 
 // --- Approved --------------------------------------------------------------------
 
-test("a fresh reviewer reads the plan, then the code changes, then the tests, and an approval finishes the step", async () => {
+test("a fresh reviewer reads the plan, then the code changes against the base commit, then the tests, and an approval finishes the step", async () => {
   fake.queue([approve("Checked the greeting.", ["The test only uses one name."])]);
   const answer = await run();
 
-  assert.deepEqual(answer, { result: { ok: true, summary: "Checked the greeting.", issues: [], testGaps: ["The test only uses one name."], failures: [] } });
+  assert.deepEqual(answer, { result: { ok: true, sentBack: false, summary: "Checked the greeting.", issues: [], testGaps: ["The test only uses one name."] } });
   assert.deepEqual(phases(), ["reviewing"]);
   assert.deepEqual(events.find((e) => e.kind === "review"), { kind: "review", approved: true, issues: 0 });
 
   const [call] = fake.calls();
+  assert.equal(fake.calls().length, 1, "only the reviewer runs");
   assert.equal(who(call), "reviewer");
   assert.equal(flag(call.args, "--tools"), "Bash,Read,Glob,Grep", "the reviewer cannot edit files with Edit or Write");
   assert.equal(flag(call.args, "--resume"), undefined, "the reviewer starts a new conversation");
   const prompt = flag(call.args, "-p");
   const at = (text) => prompt.indexOf(text);
   assert.ok(at(spec.trim()) >= 0, "the reviewer gets the spec");
-  assert.ok(at("`src/greet.js`") >= 0, "the reviewer gets the changed files");
+  assert.ok(at("`src/greet.js`") >= 0, "the reviewer gets the files changed since the base commit");
+  assert.ok(!prompt.includes("- `test/new.test.js`"), "test files are not listed as code changes");
+  assert.ok(at(`git diff ${base}..HEAD -- <file>`) >= 0, "the reviewer diffs against the base commit");
   assert.ok(at(failingTests.trim()) >= 0, "the reviewer gets the tests");
   assert.ok(at(spec.trim()) < at("`src/greet.js`") && at("`src/greet.js`") < at(failingTests.trim()), "plan, then code, then tests");
   for (const topic of ["test gaming", "tampering", "mutation", "property-based"]) assert.ok(prompt.toLowerCase().includes(topic), topic);
   assert.ok(!prompt.includes("{{"), "every placeholder is filled in");
 
   const report = read(taskFile("4-review.md"));
-  assert.match(report, /Approved after 1 review/);
+  assert.match(report, /## Review 1: Approved/);
   assert.ok(report.includes("The test only uses one name."), "test gaps are in the report");
+  assert.equal(rework.pendingRework(task), null);
   assert.equal(running(), false);
 });
 
-test("changes the reviewer leaves behind while trying mutations are put back", async () => {
-  fake.queue([approve("Mutations are caught.", [], { "src/greet.js": "mutated\n", "src/tmp.js": "probe\n" })]);
+test("everything the reviewer changes outside the task folder is thrown away, and the task folder is kept", async () => {
+  fake.queue([approve("Mutations are caught.", [], { "src/greet.js": "mutated\n", "src/tmp.js": "probe\n", "test/greet.test.js": null })]);
   assert.equal((await run()).result.ok, true);
   assert.equal(read("src/greet.js"), built);
   assert.equal(exists("src/tmp.js"), false);
+  assert.equal(read("test/greet.test.js"), "an existing test\n");
   const note = events.find((e) => e.kind === "note");
   assert.ok(note?.text.includes("src/greet.js") && note.text.includes("src/tmp.js"));
+  // Only the task folder changed: the reviewer's log and the report.
+  assert.ok(status().split("\n").every((line) => line.includes(".product-loop/tasks/ready/1-greet/")), status());
+  assert.ok(exists(taskFile("logs/reviewer.log")));
 });
 
-// --- Issues go back to the implementer ---------------------------------------------
-
-test("issues go to a new implementer conversation as instructions, the tests run, and a new reviewer reviews again", async () => {
-  const fixed = "module.exports = (n) => `hi ${n}`;\n";
-  fake.queue([
-    reject(),
-    implementer("Greets every name.", { "src/greet.js": fixed, "src/names.js": "helper\n" }),
-    tester(),
-    approve("Fixed."),
-  ]);
-  const answer = await run();
-
-  assert.equal(answer.result.ok, true);
-  assert.deepEqual(phases(), ["reviewing", "addressing", "testing", "reviewing"]);
-  assert.deepEqual(events.filter((e) => e.kind === "review").map((e) => e.approved), [false, true]);
-  assert.equal(read("src/greet.js"), fixed, "the fix stays");
-
-  const calls = fake.calls();
-  assert.deepEqual(calls.map(who), ["reviewer", "implementer", "tester", "reviewer"]);
-  const address = flag(calls[1].args, "-p");
-  assert.equal(flag(calls[1].args, "--resume"), undefined, "the implementer starts a new conversation");
-  assert.ok(address.includes("Use the name that is passed in for every name."), "the implementer gets the instructions");
-  assert.ok(address.includes(issue.problem), "and the issues");
-  assert.ok(address.includes(spec.trim()) && address.includes(failingTests.trim()));
-  assert.ok(address.includes(`round 1 of ${maxReviewRounds}`));
-  assert.ok(!address.includes("{{"));
-
-  const second = flag(calls[3].args, "-p");
-  assert.equal(flag(calls[3].args, "--resume"), undefined, "every review is a fresh reviewer");
-  assert.ok(second.includes("An earlier review found these issues") && second.includes(issue.problem), "the next reviewer checks the earlier issues");
-  assert.ok(second.includes("`src/names.js`"), "files changed during the review are listed for the next reviewer");
-
-  assert.ok(read(taskFile("3-implementation.md")).includes("`src/names.js`"), "the implementation record lists the new file");
-  assert.ok(read(taskFile("3-implementation.md")).includes("Greets every name."));
-});
-
-test("failing tests after addressing the review are fixed in the implementer's conversation first", async () => {
-  fake.queue([reject(), implementer("Changed it."), tester(["Unit: greets by name: broke"]), implementer("Fixed the break."), tester(), approve()]);
-  const answer = await run();
-  assert.equal(answer.result.ok, true);
-  assert.deepEqual(phases(), ["reviewing", "addressing", "testing", "fixing", "testing", "reviewing"]);
-  const fix = fake.calls()[3];
-  assert.equal(who(fix), "implementer");
-  assert.equal(flag(fix.args, "--resume"), "impl-r", "the fix continues the conversation that addressed the review");
-  assert.ok(flag(fix.args, "-p").includes("- Unit: greets by name: broke"));
-});
-
-test("test files the implementer changes while addressing the review are put back before the tests run", async () => {
-  fake.queue([reject(), implementer("Weakened the test.", { "test/new.test.js": "weakened\n", "src/greet.js": "x\n" }), tester(), approve()]);
+test("ignored files are never deleted", async () => {
+  write(".gitignore", "build/\n");
+  git("add", ".gitignore");
+  git("commit", "-q", "-m", "ignore");
+  write("build/out.js", "built\n");
+  fake.queue([approve("Fine.", [], { "build/more.js": "more\n" })]);
   await run();
-  assert.equal(read("test/new.test.js"), "a new test\n");
-  assert.equal(read("src/greet.js"), "x\n");
-  assert.ok(events.some((e) => e.kind === "note" && e.text.includes("test/new.test.js")));
+  assert.ok(exists("build/out.js") && exists("build/more.js"));
 });
 
-test(`the step fails when the review still finds issues after ${maxReviewRounds} rounds, and keeps the code`, async () => {
-  assert.equal(maxReviewRounds, 3);
-  const rounds = Array.from({ length: maxReviewRounds }, (_, i) => [reject(), implementer(`Try ${i + 1}.`, { "src/greet.js": `try ${i + 1}\n` }), tester()]).flat();
-  fake.queue([...rounds, reject(), implementer("Never asked for.")]);
+// --- Issues send the task back to Implement ------------------------------------------
+
+test("issues are saved as pending rework and the step ends sent back, without running the implementer", async () => {
+  fake.queue([reject([issue], "Use the name that is passed in for every name.", { "src/greet.js": "mutated\n" })]);
   const answer = await run();
 
-  assert.equal(answer.result.ok, false);
-  assert.deepEqual(answer.result.issues, [issue]);
-  assert.equal(phases().filter((p) => p === "reviewing").length, maxReviewRounds + 1);
-  assert.equal(phases().filter((p) => p === "addressing").length, maxReviewRounds);
-  assert.equal(fake.queued(), 1, "the implementer is not asked after the last review");
-  assert.equal(read("src/greet.js"), `try ${maxReviewRounds}\n`, "a failed step is not rolled back");
-  assert.match(read(taskFile("4-review.md")), /Not approved after 4 reviews[\s\S]*Only greets Ann/);
-});
-
-test("the step fails when the tests still fail after addressing the review", async () => {
-  const failing = Array.from({ length: maxFixRounds }, () => [implementer("Fix."), tester(["Unit: x: fails"])]).flat();
-  fake.queue([reject(), implementer("Changed it."), tester(["Unit: x: fails"]), ...failing, approve()]);
-  const answer = await run();
-  assert.equal(answer.result.ok, false);
-  assert.deepEqual(answer.result.failures, ["Unit: x: fails"]);
-  assert.equal(fake.queued(), 1, "no review after tests that still fail");
+  assert.deepEqual(answer, { result: { ok: false, sentBack: true, summary: "The code is overfitted.", issues: [issue], testGaps: [] } });
+  assert.deepEqual(fake.calls().map(who), ["reviewer"], "the reviewer only reviews");
+  assert.equal(read("src/greet.js"), built, "the reviewer's changes are gone");
+  assert.deepEqual(rework.pendingRework(task), { from: "review", issues: [issue], instructions: "Use the name that is passed in for every name." });
+  assert.equal(rework.goBacks(task), 1);
+  assert.match(read(taskFile("4-review.md")), /## Review 1: Sent back to Implement[\s\S]*Only greets Ann/);
 });
 
 test("an approval with issues listed is not an approval", async () => {
-  const mixed = { stdout: streamed({ approved: true, summary: "Hm.", issues: [issue], testGaps: [], instructions: "Fix it." }) };
-  fake.queue([mixed, implementer("Fixed."), tester(), approve()]);
+  const mixed = { stdout: streamed({ approved: true, summary: "Hm.", issues: [issue], testGaps: [], instructions: "" }) };
+  fake.queue([mixed]);
+  const answer = await run();
+  assert.equal(answer.result.sentBack, true);
+  assert.deepEqual(events.filter((e) => e.kind === "review").map((e) => e.approved), [false]);
+  assert.ok(rework.pendingRework(task).instructions.includes(issue.problem), "without instructions, the issues are the instructions");
+});
+
+test("a later review gets the findings of every earlier go-back, and its report is added to the earlier ones", async () => {
+  fake.queue([reject()]);
   await run();
-  assert.deepEqual(events.filter((e) => e.kind === "review").map((e) => e.approved), [false, true]);
+  rework.clearRework(task); // Implement built it
+  const bug = { title: "Empty name", kind: "edge-case", file: "src/greet.js", specification: "x" };
+  rework.sendBack(task, "correctness", { bugs: [bug] });
+  rework.clearRework(task);
+
+  events = [];
+  fake.queue([approve("Fixed.")]);
+  assert.equal((await run()).result.ok, true);
+  assert.deepEqual(events.find((e) => e.kind === "phase"), { kind: "phase", phase: "reviewing", round: 3 });
+  const prompt = flag(fake.calls()[0].args, "-p");
+  assert.ok(prompt.includes(issue.problem), "the earlier review's issue");
+  assert.ok(prompt.includes("Empty name"), "and the bug hunter's bug");
+  assert.ok(prompt.includes(`review 3 of at most ${rework.maxGoBacks + 1}`));
+  const report = read(taskFile("4-review.md"));
+  assert.match(report, /## Review 1: Sent back to Implement[\s\S]*## Review 2: Approved/);
+});
+
+test(`after ${rework.maxGoBacks} go-backs, counting both reviewers, a review that still finds issues fails the step`, async () => {
+  assert.equal(rework.maxGoBacks, 3);
+  rework.sendBack(task, "review", { issues: [issue], instructions: "1" });
+  rework.sendBack(task, "correctness", { bugs: [] });
+  rework.sendBack(task, "review", { issues: [issue], instructions: "3" });
+  rework.clearRework(task);
+  fake.queue([reject()]);
+  const answer = await run();
+  assert.deepEqual(answer.result, { ok: false, sentBack: false, summary: "The code is overfitted.", issues: [issue], testGaps: [] });
+  assert.equal(rework.pendingRework(task), null, "nothing is sent back");
+  assert.equal(rework.goBacks(task), 3);
+  assert.match(read(taskFile("4-review.md")), /Not approved after 3 go-backs/);
 });
 
 // --- Stopping --------------------------------------------------------------------
 
-test("stopping rolls back every change made during the review and keeps the implementation", async () => {
-  fake.queue([reject(), hang({ "src/greet.js": "half done\n", "src/new.js": "new\n" })]);
+test("stopping the reviewer puts every file back to HEAD and sends nothing back", async () => {
+  fake.queue([hang({ "src/greet.js": "mutated\n", "src/new.js": "new\n" })]);
   const pending = run();
-  await waitFor(() => exists("src/new.js"), "the implementer to change code");
+  await waitFor(() => exists("src/new.js"), "the reviewer to try a mutation");
   assert.equal(running(), true);
   assert.deepEqual(await reviewTask(task), { error: "The task is already being reviewed." });
-
   stop();
   const answer = await pending;
   assert.equal(answer.stopped, true);
   assert.deepEqual(answer.rolledBack.sort(), ["src/greet.js", "src/new.js"]);
-  assert.equal(read("src/greet.js"), built, "the Implement step's code is kept");
-  assert.equal(exists("src/new.js"), false);
-  assert.equal(running(), false);
-});
-
-test("stopping the reviewer puts back what it changed", async () => {
-  fake.queue([hang({ "src/greet.js": "mutated\n" })]);
-  const pending = run();
-  await waitFor(() => read("src/greet.js") === "mutated\n", "the reviewer to try a mutation");
-  stop();
-  assert.equal((await pending).stopped, true);
   assert.equal(read("src/greet.js"), built);
+  assert.equal(exists("src/new.js"), false);
+  assert.equal(rework.pendingRework(task), null);
+  assert.equal(running(), false);
 });
 
 // --- Logs and errors -------------------------------------------------------------
@@ -262,7 +248,7 @@ test("the reviewer has its own log in the task folder", async () => {
   assert.ok(log.includes("Marker-review-1.") && log.includes("=== run · review · reviewer"));
 });
 
-test("the step does not start before the task is implemented, or without a spec, tests, suites or git", async () => {
+test("the step does not start before the task is implemented, or without a spec, tests, suites, base commit or git", async () => {
   fake.queue([]);
   assert.deepEqual(await reviewTask("drafts/1-greet"), { error: "No ready task named drafts/1-greet" });
 
@@ -281,6 +267,9 @@ test("the step does not start before the task is implemented, or without a spec,
   write(".product-loop/config.json", JSON.stringify({ testSuites: [] }));
   assert.deepEqual(await run(), { error: "No test suites are configured. Add them in Project setup." });
   write(".product-loop/config.json", JSON.stringify({ testSuites: [{ name: "Unit", command: "npm test" }] }));
+
+  fs.rmSync(file(taskFile(".git-base")));
+  assert.match((await run()).error, /base commit is not recorded/);
 
   fs.rmSync(file(".git"), { recursive: true, force: true });
   assert.match((await run()).error, /not a git repository/);

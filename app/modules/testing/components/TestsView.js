@@ -1,6 +1,5 @@
-// The content area for a ready task: its title with the loop's play button, its finished spec,
-// the "Run test suite" step, the "Write failing tests" step, the "Implement" step, the "Review" step
-// and the "Review correctness" step.
+// The content area for a ready task: its title with the loop's play button, its finished spec, and the
+// steps of the loop in order, with the git mini steps between them (modules/git/).
 import { html } from "../../../ui/shell.js";
 import { store } from "../renderer.js";
 import { SpecStep } from "./SpecStep.js";
@@ -10,6 +9,7 @@ import { ImplementStep } from "../../implementation/components/ImplementStep.js"
 import { ReviewStep } from "../../review/components/ReviewStep.js";
 import { CorrectnessStep } from "../../correctness/components/CorrectnessStep.js";
 import { LoopButton } from "../../loop/components/LoopButton.js";
+import { GitStep } from "../../git/components/GitStep.js";
 
 export function TestsView() {
   const { title } = store.use();
@@ -18,11 +18,16 @@ export function TestsView() {
       <div class="content-head"><h1>${title}</h1><${LoopButton} /></div>
       <div class="steps">
         <${SpecStep} />
+        <${GitStep} id="git-verify-step" step="verify" title="Git: Verifying clean branch" />
         <${TestStep} />
+        <${GitStep} id="git-checkout-step" step="checkout" title="Git: Checking out task branch" />
         <${WriteTestsStep} />
+        <${GitStep} id="git-commit-tests-step" step="commitTests" title="Git: Committing" />
         <${ImplementStep} />
+        <${GitStep} id="git-commit-implement-step" step="commitImpl" title="Git: Committing" />
         <${ReviewStep} />
         <${CorrectnessStep} />
+        <${GitStep} id="git-merge-step" step="merge" title="Git: Merging to main" />
       </div>
     </div>
   `;

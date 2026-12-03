@@ -1,6 +1,7 @@
 // Integration tests for the "Review correctness" step (modules/correctness/correctness.js) against a fake
-// `claude` CLI, in a temporary git project with a ready task that is implemented and reviewed.
+// `claude` CLI, in a temporary git project on the task's branch, with the task implemented, committed and reviewed.
 // The fake answers each agent run in turn (fake.queue) and can change files like an agent would.
+// The step is read-only: the bugs it finds are saved as pending rework and send the task back.
 const { test, beforeEach, afterEach, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
@@ -11,8 +12,8 @@ const { installFakeClaude, flag } = require("./fake-claude");
 
 const fake = installFakeClaude();
 const project = require("../../shared/project");
-const { reviewCorrectness, running, stop, maxBugRounds } = require("../../modules/correctness/correctness");
-const { maxFixRounds } = require("../../modules/implementation/implement");
+const { reviewCorrectness, running, stop } = require("../../modules/correctness/correctness");
+const rework = require("../../shared/rework");
 
 const task = "ready/1-page";
 const spec = "# Page through results\n\nShow 10 results per page. Page numbers start at 1.\n";
@@ -30,13 +31,15 @@ const write = (name, text) => {
   fs.mkdirSync(path.dirname(file(name)), { recursive: true });
   fs.writeFileSync(file(name), text);
 };
-const git = (...args) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });
+const git = (...args) => execFileSync("git", args, { cwd: dir, stdio: "pipe" }).toString();
+const status = () => git("status", "--porcelain", "-uall").trim();
+let base;
 const taskFile = (name) => `.product-loop/tasks/${task}/${name}`;
 
 beforeEach(() => {
   dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "product-loop-correctness-")));
   project.setProject(dir);
-  git("init", "-q");
+  git("init", "-q", "-b", "main");
   git("config", "user.email", "test@example.com");
   git("config", "user.name", "Test");
   write("src/page.js", "module.exports = (rows) => rows;\n");
@@ -44,12 +47,20 @@ beforeEach(() => {
   write(taskFile("1-specification.md"), spec);
   git("add", ".");
   git("commit", "-q", "-m", "first");
-  // Uncommitted work from the steps before: the failing tests, the implementation and the review.
+  // The steps before, committed on the task branch: the failing tests and the implementation. The review's
+  // report is not committed yet: it goes into the next commit.
+  base = git("rev-parse", "HEAD").trim();
+  git("checkout", "-q", "-b", "task/page");
+  write(taskFile(".git-base"), base + "\n");
   write("test/page.test.js", "a new test\n");
   write(taskFile("2-failing-tests.md"), failingTests);
+  git("add", "-A");
+  git("commit", "-q", "-m", "Write failing tests");
   write("src/page.js", built);
   write(taskFile("3-implementation.md"), implementation);
-  write(taskFile("4-review.md"), "# Review\n\nApproved after 1 review.\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "Implement");
+  write(taskFile("4-review.md"), "# Review\n\n## Review 1: Approved\n");
   events = [];
 });
 
@@ -75,10 +86,6 @@ const bugSpec = "**Problem**: each page shows 11 results.\n\n**Reproduce**: page
 const bug = { title: "Each page has one result too many", kind: "off-by-one", file: "src/page.js", specification: bugSpec };
 const clean = (summary = "No bugs.", writes = {}) => ({ stdout: streamed({ summary, bugs: [] }, { session: "hunt" }), writes });
 const buggy = (bugs = [bug], writes = {}) => ({ stdout: streamed({ summary: "Found bugs.", bugs }, { session: "hunt" }), writes });
-const implementer = (summary, writes = {}) => ({ stdout: streamed({ summary }, { session: "impl-c", text: `Working on: ${summary}` }), writes });
-const tester = (failures = []) => ({
-  stdout: streamed({ passed: !failures.length, summary: failures.length ? "Some tests fail." : "All tests pass.", failures }),
-});
 const hang = (writes = {}) => ({ hang: true, writes });
 
 const systemPrompt = (call) => flag(call.args, "--system-prompt");
@@ -99,156 +106,103 @@ async function waitFor(check, what) {
 
 // --- No bugs ---------------------------------------------------------------------
 
-test("a fresh bug hunter starts from the spec, then the code changes, and finding no bugs finishes the step", async () => {
+test("a fresh bug hunter starts from the spec, then the code changes against the base commit, and finding no bugs finishes the step", async () => {
   fake.queue([clean("Checked paging at the boundaries.")]);
   const answer = await run();
 
-  assert.deepEqual(answer, { result: { ok: true, summary: "Checked paging at the boundaries.", bugs: [], failures: [] } });
+  assert.deepEqual(answer, { result: { ok: true, sentBack: false, summary: "Checked paging at the boundaries.", bugs: [] } });
   assert.deepEqual(phases(), ["hunting"]);
   assert.deepEqual(events.find((e) => e.kind === "hunt"), { kind: "hunt", bugs: 0 });
 
   const [call] = fake.calls();
+  assert.equal(fake.calls().length, 1, "only the bug hunter runs");
   assert.equal(who(call), "bug-hunter");
   assert.equal(flag(call.args, "--tools"), "Bash,Read,Glob,Grep", "the bug hunter cannot edit files with Edit or Write");
   assert.equal(flag(call.args, "--resume"), undefined, "the bug hunter starts a new conversation");
   const prompt = flag(call.args, "-p");
   const at = (text) => prompt.indexOf(text);
   assert.ok(at(spec.trim()) >= 0, "it gets the spec");
-  assert.ok(at("`src/page.js`") >= 0, "it gets the changed files");
+  assert.ok(at("`src/page.js`") >= 0, "it gets the files changed since the base commit");
+  assert.ok(at(`git diff ${base}..HEAD -- <file>`) >= 0, "it diffs against the base commit");
   assert.ok(at(failingTests.trim()) >= 0, "it gets the tests");
   assert.ok(at(spec.trim()) < at("`src/page.js`") && at("`src/page.js`") < at(failingTests.trim()), "spec first, then code, tests last");
   for (const topic of ["off-by-one", "edge case", "error paths that leak", "input"]) assert.ok(prompt.toLowerCase().includes(topic), topic);
   assert.ok(!prompt.includes("{{"), "every placeholder is filled in");
 
-  assert.match(read(taskFile("5-correctness.md")), /No bugs found after 1 hunt\./);
+  assert.match(read(taskFile("5-correctness.md")), /## Hunt 1: No bugs found/);
   assert.equal(read(taskFile("3-implementation.md")), implementation, "the implementation record is unchanged");
   assert.equal(running(), false);
 });
 
-test("changes the bug hunter leaves behind while reproducing bugs are put back", async () => {
+test("everything the bug hunter changes outside the task folder is thrown away", async () => {
   fake.queue([clean("Could not break it.", { "src/page.js": "probe\n", "repro.js": "script\n" })]);
   assert.equal((await run()).result.ok, true);
   assert.equal(read("src/page.js"), built);
   assert.equal(exists("repro.js"), false);
   const note = events.find((e) => e.kind === "note");
   assert.ok(note?.text.includes("src/page.js") && note.text.includes("repro.js"));
+  assert.ok(status().split("\n").every((line) => line.includes(".product-loop/tasks/ready/1-page/")), status());
+  assert.ok(read(taskFile("4-review.md")).includes("Review 1"), "the task folder is kept");
 });
 
-// --- Bugs go back to the implementer as specifications ---------------------------------
+// --- Bugs send the task back to Implement ---------------------------------------------
 
-test("each bug becomes a specification for a new implementer conversation, the tests run, and a new hunter checks the fixes", async () => {
-  const fixed = "module.exports = (rows, n) => rows.slice((n - 1) * 10, n * 10);\n";
-  fake.queue([buggy(), implementer("Fixed the page size.", { "src/page.js": fixed, "src/limits.js": "x\n" }), tester(), clean("Fixed.")]);
+test("the bug specifications are saved as pending rework and the step ends sent back, without running the implementer", async () => {
+  fake.queue([buggy([bug], { "repro.js": "script\n" })]);
   const answer = await run();
-
-  assert.equal(answer.result.ok, true);
-  assert.deepEqual(phases(), ["hunting", "fixing-bugs", "testing", "hunting"]);
-  assert.deepEqual(events.filter((e) => e.kind === "hunt").map((e) => e.bugs), [1, 0]);
-  assert.equal(read("src/page.js"), fixed, "the fix stays");
-
-  const calls = fake.calls();
-  assert.deepEqual(calls.map(who), ["bug-hunter", "implementer", "tester", "bug-hunter"]);
-  const fix = flag(calls[1].args, "-p");
-  assert.equal(flag(calls[1].args, "--resume"), undefined, "the implementer starts a new conversation");
-  assert.ok(fix.includes("### Bug 1: Each page has one result too many"), "the implementer gets each bug under its title");
-  assert.ok(fix.includes(bugSpec), "and its full specification");
-  assert.ok(fix.includes(spec.trim()) && fix.includes(failingTests.trim()));
-  assert.ok(fix.includes(`round 1 of ${maxBugRounds}`));
-  assert.ok(!fix.includes("{{"));
-
-  const second = flag(calls[3].args, "-p");
-  assert.equal(flag(calls[3].args, "--resume"), undefined, "every hunt is a fresh bug hunter");
-  assert.ok(second.includes("An earlier hunt found these bugs") && second.includes(bug.title), "the next hunter checks the earlier bugs");
-  assert.ok(second.includes("`src/limits.js`"), "files changed during the step are listed for the next hunter");
-
+  assert.deepEqual(answer, { result: { ok: false, sentBack: true, summary: "Found bugs.", bugs: [bug] } });
+  assert.deepEqual(fake.calls().map(who), ["bug-hunter"]);
+  assert.equal(exists("repro.js"), false);
+  assert.deepEqual(rework.pendingRework(task), { from: "correctness", bugs: [bug] });
   const report = read(taskFile("5-correctness.md"));
-  assert.match(report, /No bugs found after 2 hunts/);
-  assert.ok(report.includes("## Hunt 1: 1 bug, sent to the implementer") && report.includes(bugSpec), "the bug specifications are kept in the report");
-  const record = read(taskFile("3-implementation.md"));
-  assert.ok(record.includes("## After correctness review") && record.includes("Fixed the page size."));
-  assert.ok(record.includes("Added paging."), "what the Implement step built stays in the record");
-  assert.ok(record.includes("`src/limits.js`"), "the implementation record lists the new file");
+  assert.ok(report.includes("## Hunt 1: 1 bug, sent back to Implement") && report.includes(bugSpec), "the bug specifications are kept in the report");
 });
 
-test("failing tests after fixing the bugs are fixed in the implementer's conversation first", async () => {
-  fake.queue([buggy(), implementer("Changed it."), tester(["Unit: first page: broke"]), implementer("Fixed the break."), tester(), clean()]);
-  const answer = await run();
-  assert.equal(answer.result.ok, true);
-  assert.deepEqual(phases(), ["hunting", "fixing-bugs", "testing", "fixing", "testing", "hunting"]);
-  const fix = fake.calls()[3];
-  assert.equal(who(fix), "implementer");
-  assert.equal(flag(fix.args, "--resume"), "impl-c", "the fix continues the conversation that fixed the bugs");
-  assert.ok(flag(fix.args, "-p").includes("- Unit: first page: broke"));
-});
-
-test("test files the implementer changes while fixing bugs are put back before the tests run", async () => {
-  fake.queue([buggy(), implementer("Changed the test too.", { "test/page.test.js": "weakened\n", "src/page.js": "x\n" }), tester(), clean()]);
+test("a later hunt gets the earlier findings, and its report is added to the earlier ones", async () => {
+  fake.queue([buggy()]);
   await run();
-  assert.equal(read("test/page.test.js"), "a new test\n");
-  assert.equal(read("src/page.js"), "x\n");
-  assert.ok(events.some((e) => e.kind === "note" && e.text.includes("test/page.test.js")));
+  rework.clearRework(task);
+  events = [];
+  fake.queue([clean("Fixed.")]);
+  assert.equal((await run()).result.ok, true);
+  const prompt = flag(fake.calls()[0].args, "-p");
+  assert.ok(prompt.includes(bug.title), "the next hunter checks the earlier bug");
+  assert.ok(prompt.includes(`hunt 2 of at most ${rework.maxGoBacks + 1}`));
+  assert.match(read(taskFile("5-correctness.md")), /## Hunt 1: 1 bug, sent back[\s\S]*## Hunt 2: No bugs found/);
 });
 
-test(`the step fails when the bug hunter still finds bugs after ${maxBugRounds} rounds, and keeps the code`, async () => {
-  assert.equal(maxBugRounds, 3);
-  const rounds = Array.from({ length: maxBugRounds }, (_, i) => [buggy(), implementer(`Try ${i + 1}.`, { "src/page.js": `try ${i + 1}\n` }), tester()]).flat();
-  fake.queue([...rounds, buggy(), implementer("Never asked for.")]);
+test(`after ${rework.maxGoBacks} go-backs, counting both reviewers, a hunt that still finds bugs fails the step`, async () => {
+  for (let i = 0; i < rework.maxGoBacks; i++) rework.sendBack(task, i % 2 ? "correctness" : "review", { issues: [], bugs: [] });
+  rework.clearRework(task);
+  fake.queue([buggy()]);
   const answer = await run();
-
-  assert.equal(answer.result.ok, false);
-  assert.deepEqual(answer.result.bugs, [bug]);
-  assert.equal(phases().filter((p) => p === "hunting").length, maxBugRounds + 1);
-  assert.equal(phases().filter((p) => p === "fixing-bugs").length, maxBugRounds);
-  assert.equal(fake.queued(), 1, "the implementer is not asked after the last hunt");
-  assert.equal(read("src/page.js"), `try ${maxBugRounds}\n`, "a failed step is not rolled back");
-  const report = read(taskFile("5-correctness.md"));
-  assert.match(report, /Bugs remain after 4 hunts/);
-  assert.ok(report.includes("## Hunt 4: 1 bug, not fixed"));
-});
-
-test("the step fails when the tests still fail after fixing the bugs", async () => {
-  const failing = Array.from({ length: maxFixRounds }, () => [implementer("Fix."), tester(["Unit: x: fails"])]).flat();
-  fake.queue([buggy(), implementer("Changed it."), tester(["Unit: x: fails"]), ...failing, clean()]);
-  const answer = await run();
-  assert.equal(answer.result.ok, false);
-  assert.deepEqual(answer.result.failures, ["Unit: x: fails"]);
-  assert.equal(fake.queued(), 1, "no hunt after tests that still fail");
+  assert.deepEqual(answer.result, { ok: false, sentBack: false, summary: "Found bugs.", bugs: [bug] });
+  assert.equal(rework.pendingRework(task), null);
+  assert.ok(read(taskFile("5-correctness.md")).includes("not fixed after 3 go-backs"));
 });
 
 test("bugs without a title or specification are dropped, and an unknown kind becomes other", async () => {
   const odd = [{ title: "", kind: "edge-case", file: "a.js", specification: "x" }, { title: "Empty list", kind: "weird", file: "src/page.js", specification: "Crashes on []." }];
-  fake.queue([buggy(odd), implementer("Fixed."), tester(), clean()]);
-  await run();
-  const fix = flag(fake.calls()[1].args, "-p");
-  assert.ok(fix.includes("### Bug 1: Empty list") && fix.includes("other · `src/page.js`"));
-  assert.ok(!fix.includes("### Bug 2"));
+  fake.queue([buggy(odd)]);
+  const answer = await run();
+  assert.deepEqual(answer.result.bugs, [{ title: "Empty list", kind: "other", file: "src/page.js", specification: "Crashes on []." }]);
 });
 
 // --- Stopping --------------------------------------------------------------------
 
-test("stopping rolls back every change made during the step and keeps the implementation", async () => {
-  fake.queue([buggy(), hang({ "src/page.js": "half done\n", "src/new.js": "new\n" })]);
+test("stopping the bug hunter puts every file back to HEAD", async () => {
+  fake.queue([hang({ "src/page.js": "probe\n", "src/new.js": "new\n" })]);
   const pending = run();
-  await waitFor(() => exists("src/new.js"), "the implementer to change code");
+  await waitFor(() => exists("src/new.js"), "the bug hunter to try something");
   assert.equal(running(), true);
   assert.deepEqual(await reviewCorrectness(task), { error: "The task's correctness is already being reviewed." });
-
   stop();
   const answer = await pending;
   assert.equal(answer.stopped, true);
   assert.deepEqual(answer.rolledBack.sort(), ["src/new.js", "src/page.js"]);
-  assert.equal(read("src/page.js"), built, "the earlier steps' code is kept");
+  assert.equal(read("src/page.js"), built);
   assert.equal(exists("src/new.js"), false);
   assert.equal(running(), false);
-});
-
-test("stopping the bug hunter puts back what it changed", async () => {
-  fake.queue([hang({ "src/page.js": "probe\n" })]);
-  const pending = run();
-  await waitFor(() => read("src/page.js") === "probe\n", "the bug hunter to try something");
-  stop();
-  assert.equal((await pending).stopped, true);
-  assert.equal(read("src/page.js"), built);
 });
 
 // --- Logs and errors -------------------------------------------------------------

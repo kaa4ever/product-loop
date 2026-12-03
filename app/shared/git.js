@@ -1,0 +1,379 @@
+// Git in the task cycle. Each ready task runs on its own branch, task/<short-name>, made from main.
+// The runner commits after the steps that change code (agents never commit), and merges the branch into
+// main with a merge commit when the task is done. The commit on main the branch started from (the base)
+// is kept in the task folder (baseFileName), so the reviewers can diff the task's whole change set.
+// Rollbacks never touch the task folder: its logs, reports and pending rework are kept.
+// Everything is synchronous, so it also works while the app quits. No Electron here.
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const { projectDir, taskPath, completeTask } = require("./project");
+
+const mainBranch = "main";
+const baseFileName = ".git-base";
+const commitListeners = new Set();
+
+function git(args, { cwd = projectDir(), input } = {}) {
+  return execFileSync("git", args, { cwd, input, maxBuffer: 512 * 1024 * 1024, stdio: ["pipe", "pipe", "pipe"] }).toString();
+}
+
+// The first line of git's error output, for messages.
+const gitError = (e) => String(e?.stderr || e?.message || e).trim().split("\n")[0];
+
+// The root of the git repository the project folder is in, or null. Git looks in the parent folders too.
+const repoRoot = () => {
+  try {
+    return fs.realpathSync(git(["rev-parse", "--show-toplevel"]).trim());
+  } catch {
+    return null;
+  }
+};
+
+// True when the project folder itself is a git repository. A repository further up (e.g. one in the home
+// folder) does not count: its branch and changes have nothing to do with the project.
+const isRepo = () => {
+  const top = repoRoot();
+  try {
+    return Boolean(top) && top === fs.realpathSync(projectDir());
+  } catch {
+    return false;
+  }
+};
+
+const root = () => git(["rev-parse", "--show-toplevel"]).trim();
+
+// The task folder relative to the repository root, with a trailing slash ("sub/.product-loop/tasks/ready/1-x/").
+function taskFolder(task) {
+  return path.relative(root(), taskPath(task)).split(path.sep).join("/") + "/";
+}
+
+// "ready/11-git-task-branches" -> "task/git-task-branches"
+function branchName(task) {
+  const name = String(task).split("/").pop();
+  return `task/${name.replace(/^\d+-/, "")}`;
+}
+
+const currentBranch = () => {
+  try {
+    return git(["symbolic-ref", "--quiet", "--short", "HEAD"]).trim();
+  } catch {
+    return ""; // detached HEAD, or no commit yet
+  }
+};
+
+const head = () => git(["rev-parse", "HEAD"]).trim();
+
+const branchExists = (name) => {
+  try {
+    git(["rev-parse", "--verify", "--quiet", `refs/heads/${name}`]);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// Paths that differ from HEAD (changed, added, deleted, untracked; not ignored), relative to the repository root.
+function dirtyPaths() {
+  const parts = git(["status", "--porcelain=v1", "-z", "-uall"], { cwd: root() }).split("\0");
+  const paths = [];
+  for (let i = 0; i < parts.length; i++) {
+    const entry = parts[i];
+    if (entry.length < 4) continue;
+    paths.push({ status: entry.slice(0, 2), path: entry.slice(3) });
+    // A rename or copy is followed by the path it came from.
+    if (/[RC]/.test(entry.slice(0, 2)) && parts[i + 1]) paths.push({ status: "D ", path: parts[++i] });
+  }
+  return paths;
+}
+
+// --- Git: Verifying clean branch --------------------------------------------------------
+// Resolves with null when the project is a git repository on main without uncommitted changes, or with
+// the reason it is not. The .product-loop folder is not ignored: main must really be clean.
+function checkClean() {
+  if (!isRepo()) {
+    const outer = repoRoot();
+    return outer
+      ? `The project folder is not a git repository of its own: it is inside the git repository at ${outer}. Product Loop needs git in the project folder: run \`git init\` there and commit your work first.`
+      : "The project is not a git repository. Product Loop needs git: run `git init` and commit your work first.";
+  }
+  const branch = currentBranch();
+  if (branch !== mainBranch) return `The project is not on the ${mainBranch} branch${branch ? ` (it is on ${branch})` : ""}. Check out ${mainBranch} first.`;
+  const dirty = dirtyPaths();
+  if (dirty.length) return `The project has uncommitted changes. Commit or stash them first: ${dirty.slice(0, 5).map((d) => d.path).join(", ")}${dirty.length > 5 ? ` and ${dirty.length - 5} more` : ""}.`;
+  return null;
+}
+
+// --- Git: Checking out task branch --------------------------------------------------------
+// Creates task/<short-name> from main, checks it out and records the base commit in the task folder.
+function checkoutTaskBranch(task) {
+  const branch = branchName(task);
+  if (branchExists(branch)) throw new Error(`The branch ${branch} already exists. Rename or delete it, then start the task again.`);
+  const base = git(["rev-parse", mainBranch]).trim();
+  try {
+    git(["checkout", "-q", "-b", branch, mainBranch]);
+  } catch (e) {
+    throw new Error(`Could not check out ${branch}: ${gitError(e)}`);
+  }
+  fs.writeFileSync(path.join(taskPath(task), baseFileName), base + "\n");
+  return { branch, base };
+}
+
+// The base commit recorded for a task, or null before its branch was made.
+function readBase(task) {
+  try {
+    return fs.readFileSync(path.join(taskPath(task), baseFileName), "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+// True when `branch` has the task's base file committed: the branch Product Loop made for this task
+// (e.g. found while another branch, like main, is checked out).
+function baseOnBranch(task, branch) {
+  try {
+    git(["cat-file", "-e", `${branch}:${taskFolder(task)}${baseFileName}`], { cwd: root() });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Resuming a halted task: checks out its branch if another one is checked out. Uncommitted changes stay.
+// Resolves with { branch } when the task has a branch, or null when it has not started on one yet.
+function resumeTaskBranch(task) {
+  const branch = branchName(task);
+  if (!readBase(task) && !(branchExists(branch) && baseOnBranch(task, branch))) return null;
+  if (currentBranch() === branch) return { branch };
+  if (!branchExists(branch)) throw new Error(`The task's branch ${branch} no longer exists.`);
+  try {
+    git(["checkout", "-q", branch]);
+  } catch (e) {
+    throw new Error(`Could not check out ${branch}: ${gitError(e)}`);
+  }
+  return { branch };
+}
+
+// --- Committing --------------------------------------------------------------------------
+// Logs written while agents run: committed with whichever commit comes next, but never a reason for a commit.
+const isRuntimeFile = (p) => /(^|\/)\.product-loop\/tasks\/[^/]+\/[^/]+\/(logs\/|\.session$)/.test(p);
+
+// Commits every change (git add -A) with `message` (and an optional body). Skips the commit when nothing
+// changed but logs. Resolves with the new commit's hash, or null when it was skipped.
+function commit(message, body = "") {
+  if (!dirtyPaths().some((d) => !isRuntimeFile(d.path))) return null;
+  git(["add", "-A"], { cwd: root() });
+  const args = ["commit", "-q", "--no-verify", "-m", message];
+  if (body) args.push("-m", body);
+  try {
+    git(args, { cwd: root() });
+  } catch (e) {
+    throw new Error(`Could not commit "${message}": ${gitError(e)}`);
+  }
+  const sha = head();
+  for (const fn of commitListeners) fn(sha);
+  return sha;
+}
+
+// Calls fn(sha) after each commit or merge the runner makes (e.g. to refresh the commit list in the window).
+const onCommit = (fn) => commitListeners.add(fn);
+
+// --- Rolling back ------------------------------------------------------------------------
+// Reads every file in a folder (relative paths -> content), to put it back after a reset.
+function readFolder(dir) {
+  const files = new Map();
+  const walk = (d) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const abs = path.join(d, e.name);
+      if (e.isDirectory()) walk(abs);
+      else if (e.isFile()) files.set(path.relative(dir, abs), fs.readFileSync(abs));
+    }
+  };
+  walk(dir);
+  return files;
+}
+
+// Makes a folder hold exactly `files` again (as read by readFolder).
+function writeFolder(dir, files) {
+  for (const rel of readFolder(dir).keys()) if (!files.has(rel)) fs.rmSync(path.join(dir, rel), { force: true });
+  for (const [rel, content] of files) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), content);
+  }
+}
+
+// Files outside the task folder that differ from `commit` (or HEAD), relative to the project folder.
+function changedOutside(task, commit = "HEAD") {
+  const keep = taskFolder(task);
+  const prefix = git(["rev-parse", "--show-prefix"]).trim();
+  const diff = git(["diff", "--name-only", "-z", commit], { cwd: root() }).split("\0").filter(Boolean);
+  const untracked = git(["ls-files", "--others", "--exclude-standard", "-z"], { cwd: root() }).split("\0").filter(Boolean);
+  return [...new Set([...diff, ...untracked])]
+    .filter((p) => !p.startsWith(keep) && p.startsWith(prefix))
+    .map((p) => p.slice(prefix.length))
+    .sort();
+}
+
+// Stopping Implement: the branch goes back to the commit it was on when the step started, with the
+// step's commits and uncommitted changes undone. The task folder keeps its current files.
+// Ignored files are never deleted. Returns the files (outside the task folder) it put back.
+function resetTo(task, commit) {
+  const files = changedOutside(task, commit);
+  const dir = taskPath(task);
+  const kept = readFolder(dir);
+  const keep = taskFolder(task);
+  git(["reset", "-q", "--hard", commit], { cwd: root() });
+  git(["clean", "-q", "-f", "-d", "--", ".", `:(exclude)${keep}`], { cwd: root() });
+  writeFolder(dir, kept);
+  return files;
+}
+
+// The reviewers' cleanup: puts every file outside the task folder back to HEAD. Changed files are restored,
+// files added since are deleted, and the index is reset for them. Ignored files are never deleted.
+// Returns the files it put back (relative to the project folder); throws, listing the files, when some
+// could not be put back.
+function restoreToHead(task) {
+  const keep = taskFolder(task);
+  const top = root();
+  const prefix = git(["rev-parse", "--show-prefix"]).trim();
+  const outside = () => [...new Set(dirtyPaths().map((d) => d.path).filter((p) => !p.startsWith(keep)))];
+  const inHead = (p) => {
+    try {
+      git(["cat-file", "-e", `HEAD:${p}`], { cwd: top });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const failed = new Set();
+  const restored = new Set();
+  // First the files in HEAD (also .gitignore files, so what is ignored is as committed), then the files added since.
+  for (const p of outside().filter(inHead)) {
+    try {
+      git(["checkout", "-q", "HEAD", "--", p], { cwd: top });
+      restored.add(p);
+    } catch {
+      failed.add(p);
+    }
+  }
+  for (const p of outside().filter((p) => !inHead(p))) {
+    try {
+      git(["rm", "-q", "--cached", "--ignore-unmatch", "--", p], { cwd: top });
+      fs.rmSync(path.join(top, p), { recursive: true, force: true });
+      removeEmptyFolders(path.dirname(path.join(top, p)), top);
+      if (fs.existsSync(path.join(top, p))) throw new Error("still there");
+      restored.add(p);
+    } catch {
+      failed.add(p);
+    }
+  }
+  const notRestored = [...new Set([...failed, ...outside()])];
+  if (notRestored.length) throw new Error(`These files could not be put back: ${notRestored.join(", ")}`);
+  return [...restored].filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length));
+}
+
+// Removes dir and its parents while they are empty, up to (not including) top.
+function removeEmptyFolders(dir, top) {
+  while (dir.startsWith(top + path.sep)) {
+    try {
+      if (fs.readdirSync(dir).length) return;
+      fs.rmdirSync(dir);
+    } catch {
+      return;
+    }
+    dir = path.dirname(dir);
+  }
+}
+
+// The source files changed for the task since its base commit (committed or not), relative to the project
+// folder, outside the .product-loop folder.
+function changedSinceBase(task) {
+  const base = readBase(task);
+  if (!base) return [];
+  return changedOutside(task, base).filter((f) => !f.startsWith(".product-loop/"));
+}
+
+// --- Git: Merging to main ---------------------------------------------------------------
+// Checks out main and merges the task branch with a merge commit. main stays checked out and the task
+// branch is kept. On conflicts everything is left as it is (main mid-merge), for the user to resolve.
+function mergeTaskBranch(task) {
+  const branch = branchName(task);
+  try {
+    git(["checkout", "-q", mainBranch]);
+  } catch (e) {
+    throw new Error(`Could not check out ${mainBranch}: ${gitError(e)}`);
+  }
+  try {
+    git(["merge", "-q", "--no-ff", "--no-edit", "-m", `Merge ${branch}`, branch]);
+  } catch (e) {
+    const conflicts = git(["diff", "--name-only", "--diff-filter=U"]).trim().split("\n").filter(Boolean);
+    if (conflicts.length) {
+      throw new Error(`The merge of ${branch} into ${mainBranch} has conflicts, because ${mainBranch} changed while the task ran. ${mainBranch} is left mid-merge for you to resolve: ${conflicts.join(", ")}`);
+    }
+    throw new Error(`Could not merge ${branch} into ${mainBranch}: ${gitError(e)}`);
+  }
+  const sha = head();
+  for (const fn of commitListeners) fn(sha);
+  return sha;
+}
+
+// The ready task ("ready/name") whose steps all passed: moves its folder to completed/ and commits that
+// ("Complete task"), with every log and runtime file still uncommitted, then merges the task branch into main.
+// After the "Complete task" commit nothing may write to the task folder, so main is clean after the merge.
+// Returns { task: "completed/name" }, or { error } (with task when the folder was already moved).
+function completeAndMerge(task) {
+  let target;
+  try {
+    target = completeTask(task);
+  } catch (e) {
+    return { error: e.message };
+  }
+  try {
+    commit("Complete task");
+    mergeTaskBranch(target);
+    return { task: target };
+  } catch (e) {
+    return { task: target, error: e.message };
+  }
+}
+
+// --- The task's commits -------------------------------------------------------------------
+// The task's commits, oldest first: the commits on its branch since it left main, then the merge commit
+// once it exists. [{ sha, subject }]. [] before the branch exists (or outside a git repository).
+function taskCommits(task) {
+  const base = readBase(task);
+  const branch = branchName(task);
+  if (!base || !isRepo() || !branchExists(branch)) return [];
+  const parse = (out) => out.split("\0").filter((l) => l.trim()).map((l) => {
+    const [sha, subject] = l.replace(/^\n/, "").split("\x01");
+    return { sha, subject };
+  });
+  const commits = parse(git(["log", "--reverse", "-z", "--format=%H%x01%s", `${base}..${branch}`]));
+  const tip = git(["rev-parse", branch]).trim();
+  try {
+    for (const line of git(["log", "-z", "--merges", "--first-parent", "-n", "200", "--format=%H %P%x01%s", mainBranch]).split("\0")) {
+      const [ids, subject] = line.replace(/^\n/, "").split("\x01");
+      const [sha, ...parents] = (ids || "").trim().split(" ");
+      if (parents.slice(1).includes(tip)) {
+        commits.push({ sha, subject });
+        break;
+      }
+    }
+  } catch {
+    // No main branch: no merge commit.
+  }
+  return commits;
+}
+
+module.exports = {
+  mainBranch, baseFileName, branchName, currentBranch, head, isRepo,
+  checkClean, checkoutTaskBranch, readBase, resumeTaskBranch,
+  commit, onCommit, isRuntimeFile,
+  resetTo, restoreToHead, changedOutside, changedSinceBase,
+  mergeTaskBranch, completeAndMerge, taskCommits,
+};

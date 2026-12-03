@@ -14,7 +14,7 @@ import { Suite } from "../../testing/components/Suite.js";
 import { store as reviewing } from "../../review/renderer.js";
 import { store, canStart, readLog } from "../renderer.js";
 
-const results = { done: ["No bugs found", "passed"], failed: ["Correctness review failed", "failed"] };
+const results = { done: ["No bugs found", "passed"], failed: ["Correctness review failed", "failed"], "sent-back": ["Sent back to Implement", "returned"] };
 const itemNames = { hunting: "Hunting for bugs", "fixing-bugs": "Fixing bugs", testing: "Running tests", fixing: "Fixing failing tests" };
 
 // The items of one run: one line per round, and the result.

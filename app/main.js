@@ -17,6 +17,7 @@ const implementation = require("./modules/implementation/main");
 const review = require("./modules/review/main");
 const correctness = require("./modules/correctness/main");
 const setup = require("./modules/setup/main");
+const gitSteps = require("./modules/git/main");
 
 function argValue(name) {
   const args = process.argv.slice(1);
@@ -30,15 +31,10 @@ function argValue(name) {
 ipcMain.handle("project", () => ({ path: project.projectDir(), name: path.basename(project.projectDir()) }));
 ipcMain.handle("list-tasks", () => project.listTasks());
 
-// Moves a ready task ("ready/name") whose last step passed to the completed folder, without asking.
-// Resolves with { task: "completed/name" } or { error }.
-ipcMain.handle("complete-task", (_event, task) => {
-  try {
-    return { task: project.completeTask(task) };
-  } catch (e) {
-    return { error: e.message };
-  }
-});
+// Git: Merging to main. Moves a ready task ("ready/name") whose steps all passed to the completed folder,
+// without asking, commits that on the task branch and merges the branch into main (modules/git/main.js).
+// Resolves with { task: "completed/name" } or { error } (with task when the folder was moved).
+ipcMain.handle("complete-task", (_event, task) => gitSteps.completeAndMerge(task));
 
 // Deletes a draft or ready task ("status/name") and its folder, after a warning dialog.
 // Resolves with { deleted: true }, { cancelled: true } or { error }.
@@ -70,6 +66,7 @@ implementation.register();
 review.register();
 correctness.register();
 setup.register();
+gitSteps.register();
 
 // Dev mode (--dev): reload the window when a renderer file (index.html, *.css,
 // renderer.js, ui/**, components/**) changes, and restart the whole app when any other .js file changes.

@@ -1,7 +1,7 @@
 // The "Review" step. Its icon only shows the step's state: the step is run, paused and stopped
 // from the loop's play / pause button next to the task title (modules/loop/).
-// Clicking the rest of the card shows or hides its items: one status line per review, round of addressing it,
-// test run and fix, and the result as the last item. The details are in the Agent Chat.
+// Clicking the rest of the card shows or hides its items: one status line per review, and the result as the
+// last item ("Approved", "Review failed" or "Sent back to Implement", when the task went back to Implement). The details are in the Agent Chat.
 // The title stays the same, and the step stays open while it works. Earlier runs (also those saved in the
 // task folder) stay listed above the latest one. A done or failed step has a "Log details +" link at its
 // bottom, for the step's agent log.
@@ -14,7 +14,7 @@ import { Suite } from "../../testing/components/Suite.js";
 import { store as implementation } from "../../implementation/renderer.js";
 import { store, canStart, readLog } from "../renderer.js";
 
-const results = { done: ["Approved", "passed"], failed: ["Review failed", "failed"] };
+const results = { done: ["Approved", "passed"], failed: ["Review failed", "failed"], "sent-back": ["Sent back to Implement", "returned"] };
 const itemNames = { reviewing: "Reviewing", addressing: "Addressing the review", testing: "Running tests", fixing: "Fixing failing tests" };
 
 // The items of one run: one line per round, and the result.

@@ -1,21 +1,21 @@
 // Review correctness: state and actions for the "Review correctness" step (components/CorrectnessStep.js).
-// It runs as part of the loop (modules/loop/) after the "Review" step is done, and is the loop's last step.
+// It runs as part of the loop (modules/loop/) after the "Review" step is done; "Git: Merging to main" follows.
 // A fresh bug hunter looks for bugs that survive the green test suite and writes a specification for each.
-// The specifications go to the implementer, the tests run (and failures are fixed) until they pass, and a
-// new bug hunter hunts again, up to maxBugRounds rounds of fixing.
-// The step lists one line per item ("Hunting for bugs", "Fixing bugs", "Running tests", "Fixing failing tests").
+// It changes nothing: with bugs, the step ends "sent back" and the loop goes back to Implement, which fixes
+// them; then Review and this step run again (reopen). After maxGoBacks go-backs, bugs fail the step.
+// The step lists one line per hunt ("Hunting for bugs"), and the result.
 // The Agent Chat shows only high-level progress: the agents' short messages and the app's notes.
 import { onTaskOpened } from "../testing/renderer.js";
 import { store as reviewing } from "../review/renderer.js";
 import { createStore, shell, runChat, isCompleted, savingRun, savedRuns } from "../../ui/shell.js";
 
 const api = window.work.correctness;
-export const maxBugRounds = 3;
+export const maxGoBacks = 3; // as in shared/rework.js
 
 const fresh = () => ({
-  state: "idle", // idle, working, done or failed
+  state: "idle", // idle, working, done, failed or sent-back (the loop then goes back to Implement)
   open: false, // whether the items are shown under the step
-  items: [], // [{ key, phase, state }], phase: hunting, fixing-bugs, testing or fixing; state: pending, running, passed or failed
+  items: [], // [{ key, phase, state }], phase: hunting (fixing-bugs, testing or fixing in older runs); state: pending, running, passed or failed
   ran: false, // whether the step ran (or was stopped) since the task was opened: shows its items and result
   history: [], // earlier runs, oldest first, kept viewable: [{ state, items }]
 });
@@ -46,24 +46,18 @@ api.onProgress((p) => {
     finishItem();
     run.set(({ items }) => ({ items: [...items, { key: items.length, phase: p.phase, state: "running" }] }));
     if (p.phase === "hunting") return runChat.say("note", p.round > 1 ? `Hunt ${p.round}: a new bug hunter checks the fixes.` : "A bug hunter looks for bugs the tests do not catch.");
-    if (p.phase === "fixing-bugs") return runChat.say("note", `Round ${p.round} of ${maxBugRounds}: the implementer fixes the bugs from their specifications.`);
-    if (p.phase === "testing") return runChat.say("note", "A test agent runs all test suites.");
-    if (p.phase === "fixing") return runChat.say("note", `The implementer fixes the failing tests (round ${p.round}).`);
     return;
   }
   if (p.kind === "hunt") {
     finishItem(p.bugs ? "failed" : "passed");
     return runChat.say("note", p.bugs ? `The bug hunter found ${plural(p.bugs, "bug")} and wrote a specification for each.` : "The bug hunter found no bugs.");
   }
-  if (p.kind === "tests") {
-    finishItem(p.passed ? "passed" : "failed");
-    return runChat.say("note", p.passed ? "All tests pass." : `${p.failures || "Some"} test${p.failures === 1 ? "" : "s"} failing.`);
-  }
   if (p.kind === "text") return runChat.say("assistant", p.text);
   if (p.kind === "note") runChat.say("note", p.text);
 });
 
 // Called with the task ("ready/name") right after no bugs were found, open or in the background.
+// The loop's last step, Git: Merging to main, follows it.
 const doneListeners = new Set();
 export const onCorrect = (fn) => doneListeners.add(fn);
 
@@ -83,12 +77,12 @@ async function check(task) {
   const { state } = run.get();
   if (!canStart((s) => s.run.get()) || state === "working" || state === "failed" || state === "done") return;
   run.set((s) => ({ ...fresh(), history: s.ran ? [...s.history, runOf(s)] : s.history, ran: true, state: "working", open: true }));
-  runChat.say("note", "Correctness review started. Click the pause button next to the task title to stop it: the changes made during it are then rolled back.");
+  runChat.say("note", "Correctness review started. Click the pause button next to the task title to stop it: the files are then put back as they were committed.");
   try {
     const data = await api.run(task);
     if (data.stopped) {
       if (data.rollbackError) runChat.say("error", "Stopped, but the changes could not be rolled back: " + data.rollbackError);
-      else runChat.say("note", `Stopped. The changes made during the correctness review were rolled back${data.rolledBack?.length ? ` (${plural(data.rolledBack.length, "file")})` : ""}.`);
+      else runChat.say("note", `Stopped. The changes made during the correctness review were put back${data.rolledBack?.length ? ` (${plural(data.rolledBack.length, "file")})` : ""}.`);
       finishItem("pending");
       return run.set({ state: "idle", open: false });
     }
@@ -97,15 +91,19 @@ async function check(task) {
       runChat.say("error", "Error: " + data.error);
       return run.set({ state: "failed" });
     }
-    const { ok, summary, bugs = [], failures = [] } = data.result;
+    const { ok, sentBack, summary, bugs = [] } = data.result;
     if (summary) runChat.say("assistant", summary);
     if (ok) {
       runChat.say("note", "The correctness review passed: no bugs found.");
       return run.set({ state: "done", open: false });
     }
+    const list = bugs.map((b) => `- ${b.file}: ${b.title}`).join("\n");
+    if (sentBack) {
+      runChat.say("note", `The bug hunter found ${plural(bugs.length, "bug")}. Its changes were thrown away, and the task goes back to Implement with a specification for each:\n${list}`);
+      return run.set({ state: "sent-back", open: false });
+    }
     finishItem("failed");
-    if (failures.length) runChat.say("error", "Correctness review failed: tests still fail after fixing the bugs.");
-    else runChat.say("error", `Correctness review failed: the bug hunter still finds ${plural(bugs.length, "bug")} after ${maxBugRounds} rounds:\n${bugs.map((b) => `- ${b.file}: ${b.title}`).join("\n")}`);
+    runChat.say("error", `Correctness review failed: the bug hunter still finds ${plural(bugs.length, "bug")} after the task went back to Implement ${maxGoBacks} times:\n${list}`);
     run.set({ state: "failed" });
   } catch (e) {
     finishItem("failed");
@@ -114,7 +112,12 @@ async function check(task) {
   }
 }
 
-// Stops the bug hunter, implementer or tester, if one is working. Changes made during the step are rolled back.
+// The task went back to Implement: the step runs again with a new bug hunter. The run so far stays listed.
+export function reopen() {
+  run.set((s) => ({ history: s.ran ? [...s.history, runOf(s)] : s.history, ran: false, items: [], state: "idle", open: true }));
+}
+
+// Stops the bug hunter, if it is working. Its changes are put back.
 export function stopCorrectness() {
   if (run.get().state === "working") api.stop();
 }

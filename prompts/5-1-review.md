@@ -1,4 +1,4 @@
-Review a task that was just built. All the project's test suites pass. Find out whether they could pass while the behaviour is wrong. This is review {{round}} of at most {{rounds}}.
+Review a task that was just built. All the project's test suites pass. Find out whether they could pass while the behaviour is wrong. This is review {{round}} of at most {{rounds}}. You only review: you do not fix anything. When you find issues, your instructions send the task back to the implementer, and a new review follows.
 
 Work in this order.
 
@@ -11,7 +11,7 @@ Work in this order.
 2. Read the code changes. These source files were changed to build the task (relative to the project folder):
 {{files}}
 
-Read their diffs with `git diff -- <file>` (a new file: `git status` and read the whole file), and read the code around the changes. The project may have other uncommitted work from before the task: leave it out of your review unless the task's code depends on it.
+The task's work is committed on its own branch. It started from commit {{base}}: read the diffs with `git diff {{base}}..HEAD -- <file>` (the whole change set: `git diff {{base}}..HEAD`, the commits: `git log {{base}}..HEAD`), and read the code around the changes. Plain `git diff -- <file>` shows nothing, because the work is committed.
 
 3. Read the tests last. These tests were written for the task before it was built, and the implementer was not allowed to change them. Those marked "(updated)" are existing tests that were changed to check the new behaviour:
 
@@ -24,7 +24,7 @@ Read each of them in full, with the helpers, fixtures and mocks they use. Check 
 The project's configured test suites (name: command):
 {{suites}}
 
-4. Check whether the tests could pass while the behaviour is wrong: test gaming and overfitting, test tampering, mutation adequacy, and coverage gaps in property-based and oracle tests (see your role). For each requirement in the specification, ask: which test would fail if the code got this wrong, and is the code right? Where you are unsure whether the tests catch a bug, you may try the mutation and run the suite, then undo it.
+4. Check whether the tests could pass while the behaviour is wrong: test gaming and overfitting, test tampering, mutation adequacy, and coverage gaps in property-based and oracle tests (see your role). For each requirement in the specification, ask: which test would fail if the code got this wrong, and is the code right? Where you are unsure whether the tests catch a bug, you may try the mutation and run the suite, then undo it. Every change you leave is thrown away when you are done.
 {{earlier}}
 Your answer:
 - "approved": true when you found no issues the implementer must fix.

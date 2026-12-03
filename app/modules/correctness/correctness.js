@@ -1,42 +1,40 @@
-// Review correctness: the step after "Review" for a ready task, and the last step of the loop. All tests
-// pass and the tests have been reviewed; this step hunts for the bugs that survive a green test suite.
-// It starts when the task is implemented (<task folder>/3-implementation.md, written by the Implement step).
-//   1. A fresh "bug-hunter" agent (a new conversation each round) starts from what the task was supposed to
-//      do (the spec), then reads the code changes, and looks for bugs no test catches: off-by-one errors,
-//      edge cases nobody wrote a test for, error paths that leak (resources, secrets, half-written state,
-//      swallowed errors), input that makes it fail, and behaviour that differs from the spec
-//      (prompts/6-1-review-correctness.md). It may run the code to reproduce a bug; anything it changes
-//      is put back afterwards.
-//   2. If it finds no bugs, the step is done. Its report is saved in <task folder>/5-correctness.md.
-//   3. For each bug it finds it writes a bug specification. The specifications go back to implementation:
-//      a new "implementer" conversation fixes them (prompts/6-2-fix-bugs.md), then, as in the Implement
-//      step, the tests run and the implementer fixes failures until they pass (buildUntilGreen in
-//      implementation/implement.js, up to its maxFixRounds), and the step goes back to 1.
-// After maxBugRounds rounds of fixing, a hunt that still finds bugs fails the step, and so does a round
-// whose tests still fail after the fix rounds.
-// The implementer may change source code only: test files it changed are put back before each test run.
-// When the user stops the step, every change made since the step started is rolled back.
+// Review correctness: the step after "Review" for a ready task. All tests pass and the tests have been
+// reviewed; this step hunts for the bugs that survive a green test suite. It is read-only, like Review:
+//   1. The task branch starts clean: Implement committed its work.
+//   2. A fresh "bug-hunter" agent starts from what the task was supposed to do (the spec), then reads the
+//      code changes (diffed against the task's base commit, shared/git.js), and looks for bugs no test
+//      catches: off-by-one errors, edge cases nobody wrote a test for, error paths that leak (resources,
+//      secrets, half-written state, swallowed errors), input that makes it fail, and behaviour that differs
+//      from the spec (prompts/6-1-review-correctness.md). It may run the code to reproduce a bug.
+//   3. When it is done, every file outside the task folder is put back to HEAD. If that fails, the step
+//      fails, listing the files.
+//   4. If it finds no bugs, the step is done, and the loop merges the task (Git: Merging to main).
+//   5. For each bug it writes a bug specification. The specifications are saved as pending rework
+//      (shared/rework.js) and the step ends "sent back": the loop goes back to Implement, which fixes them
+//      and commits, and then Review and Review correctness run again. After maxGoBacks go-backs (both
+//      reviewers together), a hunt that still finds bugs fails the step.
+// Each hunt, with every bug specification, is added to <task folder>/5-correctness.md.
+// When the user stops the step, all files are put back to HEAD; the step makes no commits.
 // No Electron here, so it can be tested on its own; main.js connects it to the window.
 // Progress is passed to send(progress) (the window gets it as "correctness:progress" events):
-//   { kind: "phase", phase: "hunting" | "fixing-bugs" | "testing" | "fixing", round }   a new item
-//   { kind: "hunt", bugs }                                                             how a hunt ended
-//   { kind: "tests", passed, failures }                                                how a test run ended
-//   { kind: "text", text }                                  the implementer's and the bug hunter's messages
-//   { kind: "note", text }                                                             a note from the app
+//   { kind: "phase", phase: "hunting", round }   a new item
+//   { kind: "hunt", bugs }                       how a hunt ended
+//   { kind: "text", text }                       the bug hunter's messages
+//   { kind: "note", text }                       a note from the app
 const fs = require("node:fs");
 const path = require("node:path");
 const { agent } = require("../../shared/agents");
-const { readConfig, taskExists, taskPath, projectDir } = require("../../shared/project");
-const { readSpec, failingTestsFileName, readImplementedFiles, addToImplementation, correctnessFileName } = require("../../shared/spec");
-const { takeSnapshot, changedSince, restore, isTestFile } = require("../../shared/snapshot");
-const { buildUntilGreen, listedTestFiles, fill, summarySchema } = require("../implementation/implement");
+const { readConfig, taskExists, taskPath } = require("../../shared/project");
+const { readSpec, failingTestsFileName, readImplementedFiles, correctnessFileName } = require("../../shared/spec");
+const { isTestFile } = require("../../shared/snapshot");
+const gitRepo = require("../../shared/git");
+const rework = require("../../shared/rework");
+const { listedTestFiles, fill, bullets, bugSpecs } = require("../implementation/implement");
+const { earlierFindings } = require("../review/review");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const huntPromptFile = path.join(promptsDir, "6-1-review-correctness.md");
-const fixPromptFile = path.join(promptsDir, "6-2-fix-bugs.md");
-const maxBugRounds = 3;
 const bugHunter = agent("bug-hunter");
-const implementer = agent("implementer");
 
 const bugKinds = ["off-by-one", "edge-case", "error-path", "input", "spec-mismatch", "other"];
 const huntSchema = {
@@ -60,7 +58,7 @@ const huntSchema = {
   required: ["summary", "bugs"],
 };
 
-let snapshot = null; // the project as it was when the step started, while the step runs
+let hunting = null; // the task being reviewed, while the step runs
 let current = null; // the running agent, if any
 let stopping = false; // stop was asked for: no new agent starts
 
@@ -79,11 +77,6 @@ async function runAgent(who, prompt, opts) {
   }
 }
 
-const bullets = (items) => items.map((i) => `- ${i}`).join("\n");
-const bugLine = (b) => `${b.kind} | \`${b.file}\` | ${b.title}`;
-// The bug specifications, numbered, each under its own heading.
-const bugSpecs = (bugs) => bugs.map((b, i) => `### Bug ${i + 1}: ${b.title}\n\n${b.kind} · \`${b.file}\`\n\n${b.specification.trim()}`).join("\n\n");
-
 // Keeps only bugs with a title and a specification, with a known kind.
 const cleanBugs = (bugs) =>
   (Array.isArray(bugs) ? bugs : [])
@@ -95,24 +88,28 @@ const cleanBugs = (bugs) =>
     }))
     .filter((b) => b.title && b.specification);
 
-// The report saved in the task folder: how the hunt ended, and every bug specification it wrote.
-function writeReport(task, { ok, hunts, summary, found }) {
-  const parts = [
-    `# Review correctness\n\n${ok ? "No bugs found" : "Bugs remain"} after ${hunts} hunt${hunts === 1 ? "" : "s"}.`,
-    summary.trim(),
-  ];
-  found.forEach((bugs, i) => {
-    if (!bugs.length) return;
-    const fixed = ok || i < found.length - 1;
-    parts.push(`## Hunt ${i + 1}: ${bugs.length} bug${bugs.length === 1 ? "" : "s"}${fixed ? ", sent to the implementer" : ", not fixed"}\n\n${bugSpecs(bugs)}`);
-  });
-  fs.writeFileSync(path.join(taskPath(task), correctnessFileName), parts.filter(Boolean).join("\n\n") + "\n");
+// Adds a hunt, with every bug specification it wrote, to the report in the task folder. Earlier hunts stay.
+function addToReport(task, { outcome, summary, bugs }) {
+  const file = path.join(taskPath(task), correctnessFileName);
+  let text = "";
+  try {
+    text = fs.readFileSync(file, "utf8").trimEnd();
+  } catch {
+    text = "# Review correctness";
+  }
+  const number = (text.match(/^## Hunt \d+/gm) || []).length + 1;
+  const parts = [`## Hunt ${number}: ${outcome}`, summary.trim()];
+  if (bugs.length) parts.push(bugSpecs(bugs));
+  fs.writeFileSync(file, `${text}\n\n${parts.filter(Boolean).join("\n\n")}\n`);
 }
 
-// Hunts for bugs in a ready task ("ready/name") and has the implementer fix them. Resolves with
-// { result: { ok, summary, bugs, failures } }, { stopped: true, rolledBack: [files] | rollbackError } or { error }.
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// Hunts for bugs in a ready task ("ready/name"). Resolves with { result: { ok, sentBack, summary, bugs } },
+// { stopped: true, rolledBack: [files] | rollbackError } or { error }.
+// sentBack: the bug specifications were saved as pending rework for the Implement step.
 async function reviewCorrectness(task, send = () => {}) {
-  if (snapshot) return { error: "The task's correctness is already being reviewed." };
+  if (hunting) return { error: "The task's correctness is already being reviewed." };
   if (!String(task).startsWith("ready/") || !taskExists(task)) return { error: `No ready task named ${task}` };
   const suites = readConfig()?.testSuites || [];
   if (!suites.length) return { error: "No test suites are configured. Add them in Project setup." };
@@ -126,13 +123,10 @@ async function reviewCorrectness(task, send = () => {}) {
   }
   const implemented = readImplementedFiles(task);
   if (!implemented) return { error: "This task has not been implemented yet." };
-  let snap;
-  try {
-    snap = takeSnapshot(projectDir());
-  } catch (e) {
-    return { error: e.message };
-  }
-  snapshot = snap;
+  if (!gitRepo.isRepo()) return { error: "The project is not a git repository, so the changes made during the hunt could not be put back." };
+  const base = gitRepo.readBase(task);
+  if (!base) return { error: "The task's base commit is not recorded: the task branch was not checked out by Product Loop." };
+  hunting = task;
   stopping = false;
 
   const onEvent = (p) => p.kind === "text" && send(p);
@@ -140,86 +134,69 @@ async function reviewCorrectness(task, send = () => {}) {
   const suiteList = suites.map((s) => `- ${s.name}: ${s.command}`).join("\n");
   const listed = new Set(listedTestFiles(failingTests));
   const isTest = (f) => isTestFile(f) || listed.has(path.normalize(f));
-  // The source files changed for the task: by the earlier steps, and by this step so far.
-  const changedFiles = () => [...new Set([...implemented, ...changedSince(snap).filter((f) => !isTest(f))])].sort();
-  const fileList = () => bullets(changedFiles().map((f) => `\`${f}\``)) || "- (none)";
-  const summaries = [];
-  const found = []; // the bugs each hunt found
-  const finish = (ok, summary, bugs, failures = []) => {
-    writeReport(task, { ok, hunts: found.length, summary, found });
-    if (summaries.length) addToImplementation(task, "After correctness review", summaries, changedFiles());
-    return { result: { ok, summary: summary.trim(), bugs, failures } };
-  };
+  const files = bullets(gitRepo.changedSinceBase(task).filter((f) => !isTest(f)).map((f) => `\`${f}\``)) || "- (none)";
+  const rounds = rework.reworkRounds(task);
 
   try {
-    for (let round = 0; ; round++) {
-      // 1. A fresh bug hunter. Whatever it changes while reproducing bugs is put back.
-      send({ kind: "phase", phase: "hunting", round: round + 1 });
-      const before = takeSnapshot(projectDir());
-      const previous = found.at(-1);
-      const earlier = previous
-        ? `\nAn earlier hunt found these bugs, and the implementer has fixed them since. Check that each one is really fixed, for every input its specification covers, and look for new bugs, also in the fixes:\n${bullets(previous.map(bugLine))}\n`
-        : "";
-      let hunt;
-      try {
-        hunt = (
-          await runAgent(bugHunter, fill(huntPromptFile, {
-            spec,
-            tests: failingTests,
-            suites: suiteList,
-            files: fileList(),
-            round: String(round + 1),
-            rounds: String(maxBugRounds + 1),
-            earlier,
-          }), { schema: huntSchema, onEvent, log })
-        ).result;
-      } finally {
-        if (!stopping) {
-          const left = restore(before);
-          if (left.length) send({ kind: "note", text: `The bug hunter left changes, which were put back: ${left.join(", ")}` });
+    send({ kind: "phase", phase: "hunting", round: rounds.length + 1 });
+    let hunt;
+    try {
+      hunt = (
+        await runAgent(bugHunter, fill(huntPromptFile, {
+          spec,
+          tests: failingTests,
+          suites: suiteList,
+          files,
+          base,
+          round: String(rounds.length + 1),
+          rounds: String(rework.maxGoBacks + 1),
+          earlier: earlierFindings(rounds),
+        }), { schema: huntSchema, onEvent, log })
+      ).result;
+    } finally {
+      if (!stopping) {
+        let left;
+        try {
+          left = gitRepo.restoreToHead(task);
+        } catch (e) {
+          throw new Error(`The bug hunter's changes could not be put back, so the task is not sent back. ${e.message}`);
         }
+        if (left.length) send({ kind: "note", text: `The bug hunter left changes, which were put back: ${left.join(", ")}` });
       }
-      const bugs = cleanBugs(hunt.bugs);
-      const summary = String(hunt.summary || "");
-      found.push(bugs);
-      send({ kind: "hunt", bugs: bugs.length });
-      if (!bugs.length || round === maxBugRounds) return finish(!bugs.length, summary, bugs);
-
-      // 2. The bug specifications go to a new implementer conversation, then the tests run until they pass.
-      send({ kind: "phase", phase: "fixing-bugs", round: round + 1 });
-      const answer = await runAgent(implementer, fill(fixPromptFile, {
-        spec,
-        tests: failingTests,
-        suites: suiteList,
-        files: fileList(),
-        bugs: bugSpecs(bugs),
-        round: String(round + 1),
-        rounds: String(maxBugRounds),
-      }), { schema: summarySchema, onEvent, log });
-      summaries.push(answer.result.summary.trim());
-      const done = await buildUntilGreen({ runAgent, send, snap, listed, sessionId: answer.sessionId, suiteList, failingTests, log, onEvent });
-      summaries.push(...done.summaries);
-      if (!done.ok) return finish(false, done.summary, bugs, done.failures);
     }
+    const bugs = cleanBugs(hunt.bugs);
+    const summary = String(hunt.summary || "");
+    send({ kind: "hunt", bugs: bugs.length });
+    if (!bugs.length) {
+      addToReport(task, { outcome: "No bugs found", summary, bugs });
+      return { result: { ok: true, sentBack: false, summary: summary.trim(), bugs: [] } };
+    }
+    if (rounds.length >= rework.maxGoBacks) {
+      addToReport(task, { outcome: `${plural(bugs.length, "bug")}, not fixed after ${rework.maxGoBacks} go-backs to Implement`, summary, bugs });
+      return { result: { ok: false, sentBack: false, summary: summary.trim(), bugs } };
+    }
+    rework.sendBack(task, "correctness", { bugs });
+    addToReport(task, { outcome: `${plural(bugs.length, "bug")}, sent back to Implement`, summary, bugs });
+    return { result: { ok: false, sentBack: true, summary: summary.trim(), bugs } };
   } catch (e) {
     if (!e?.stopped) return { error: e.message };
     try {
-      return { stopped: true, rolledBack: restore(snap) };
+      return { stopped: true, rolledBack: gitRepo.restoreToHead(task) };
     } catch (err) {
       return { stopped: true, rollbackError: err.message };
     }
   } finally {
-    snapshot = null;
+    hunting = null;
     stopping = false;
   }
 }
 
 // True while a task's correctness is being reviewed.
-const running = () => Boolean(snapshot);
+const running = () => Boolean(hunting);
 
-// Stops the running agent and the commands it started. The run then rolls its changes back.
+// Stops the running agent and the commands it started. The run then puts the files back.
 function stop() {
-  if (!snapshot) return;
+  if (!hunting) return;
   stopping = true;
   if (current) {
     current.stopped = true;
@@ -227,15 +204,16 @@ function stop() {
   }
 }
 
-// When the app quits: stops the step and rolls its changes back at once, without waiting for the run to end.
+// When the app quits: stops the step and puts the files back at once, without waiting for the run to end.
 function stopAndRollBack() {
-  if (!snapshot) return;
+  if (!hunting) return;
+  const task = hunting;
   stop();
   try {
-    restore(snapshot);
+    gitRepo.restoreToHead(task);
   } catch {
     // Nothing more can be done while quitting.
   }
 }
 
-module.exports = { reviewCorrectness, running, stop, stopAndRollBack, maxBugRounds };
+module.exports = { reviewCorrectness, running, stop, stopAndRollBack };

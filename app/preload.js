@@ -3,7 +3,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("work", {
   project: () => ipcRenderer.invoke("project"),
   listTasks: () => ipcRenderer.invoke("list-tasks"),
-  // Moves a ready task whose last step passed to the completed folder. Resolves with { task: "completed/name" }.
+  // Moves a ready task whose steps all passed to the completed folder, commits it on the task branch and merges
+  // the branch into main. Resolves with { task: "completed/name" } or { error } (with task once moved).
   completeTask: (task) => ipcRenderer.invoke("complete-task", task),
   // Asks for confirmation, then deletes a draft or ready task ("status/name").
   deleteTask: (task) => ipcRenderer.invoke("delete-task", task),
@@ -50,7 +51,8 @@ contextBridge.exposeInMainWorld("work", {
     saveItems: (task, data) => ipcRenderer.invoke("test-writing:save-items", task, data),
   },
   implementation: {
-    // Implements a ready task until all tests pass. Stopping rolls back the code written so far.
+    // Implements a ready task (or a reviewer's pending rework) until all tests pass, committing as it goes.
+    // Stopping resets the branch to the commit the step started on.
     run: (task) => ipcRenderer.invoke("implementation:run", task),
     stop: () => ipcRenderer.invoke("implementation:stop"),
     // Calls fn with each progress event of the implementer and the tester that checks its work.
@@ -62,11 +64,10 @@ contextBridge.exposeInMainWorld("work", {
     saveItems: (task, data) => ipcRenderer.invoke("implementation:save-items", task, data),
   },
   review: {
-    // Reviews an implemented task and has the implementer address what it finds. Stopping rolls back the
-    // changes made since the review started.
+    // Reviews an implemented task; what it finds is sent back to Implement. Stopping puts all files back to HEAD.
     run: (task) => ipcRenderer.invoke("review:run", task),
     stop: () => ipcRenderer.invoke("review:stop"),
-    // Calls fn with each progress event of the reviewer, the implementer and the tester.
+    // Calls fn with each progress event of the reviewer.
     onProgress: (fn) => ipcRenderer.on("review:progress", (_event, progress) => fn(progress)),
     // The step's agent log for a task ("status/name"), resolves with { result: text }.
     log: (task) => ipcRenderer.invoke("review:log", task),
@@ -75,17 +76,30 @@ contextBridge.exposeInMainWorld("work", {
     saveItems: (task, data) => ipcRenderer.invoke("review:save-items", task, data),
   },
   correctness: {
-    // Hunts for bugs in a reviewed task, writes a specification for each and has the implementer fix them.
-    // Stopping rolls back the changes made since the step started.
+    // Hunts for bugs in a reviewed task and writes a specification for each, sent back to Implement.
+    // Stopping puts all files back to HEAD.
     run: (task) => ipcRenderer.invoke("correctness:run", task),
     stop: () => ipcRenderer.invoke("correctness:stop"),
-    // Calls fn with each progress event of the bug hunter, the implementer and the tester.
+    // Calls fn with each progress event of the bug hunter.
     onProgress: (fn) => ipcRenderer.on("correctness:progress", (_event, progress) => fn(progress)),
     // The step's agent log for a task ("status/name"), resolves with { result: text }.
     log: (task) => ipcRenderer.invoke("correctness:log", task),
     // The step's saved items for a task: { result: { runs } | null }; saveItems saves them.
     items: (task) => ipcRenderer.invoke("correctness:items", task),
     saveItems: (task, data) => ipcRenderer.invoke("correctness:save-items", task, data),
+  },
+  git: {
+    // The git mini steps of the loop. Each resolves with {} (or the values below) or { error }.
+    verify: () => ipcRenderer.invoke("git:verify"),
+    checkout: (task) => ipcRenderer.invoke("git:checkout", task),
+    // Checks out a halted task's branch: { branch } when it has one, {} when it has not started on one.
+    resume: (task) => ipcRenderer.invoke("git:resume", task),
+    // Commits every change with the message: { sha }, sha null when there was nothing to commit.
+    commit: (message) => ipcRenderer.invoke("git:commit", message),
+    // The task's commits, oldest first: { result: [{ sha, subject }] }.
+    commits: (task) => ipcRenderer.invoke("git:commits", task),
+    // Calls fn after each commit or merge the app makes.
+    onChanged: (fn) => ipcRenderer.on("git:changed", () => fn()),
   },
   setup: {
     // The saved project configuration ({ testSuites }), or null before the wizard was saved.
