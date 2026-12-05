@@ -7,7 +7,7 @@
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
-const { projectDir, dataDir, taskPath, completeTask } = require("./project");
+const { projectDir, dataDir, taskPath, completeTask, readyOrderFile } = require("./project");
 
 const mainBranch = "main";
 const baseFileName = ".git-base";
@@ -219,21 +219,53 @@ function changedOutside(task, commit = "HEAD") {
     .sort();
 }
 
+// Files the user changes in the app while a task runs (the Ready order): the rollbacks keep them as they are.
+const userFiles = () => [readyOrderFile()];
+
+// True when `p` (relative to `base`, with forward slashes) is one of the user's files.
+// Real paths are compared, as git gives paths relative to the real repository root.
+function isUserFile(p, base) {
+  const realProject = fs.realpathSync(projectDir());
+  const realBase = fs.realpathSync(base);
+  return userFiles().some((file) => {
+    const realFile = path.join(realProject, path.relative(projectDir(), file));
+    return path.relative(realBase, realFile).split(path.sep).join("/") === p;
+  });
+}
+
+// The user's files as they are now (absolute path -> content, or null when missing), to put them back after a reset.
+function readUserFiles() {
+  return new Map(userFiles().map((file) => [file, fs.existsSync(file) ? fs.readFileSync(file) : null]));
+}
+
+function writeUserFiles(files) {
+  for (const [file, content] of files) {
+    if (content === null) {
+      fs.rmSync(file, { force: true });
+      continue;
+    }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  }
+}
+
 // Stopping Implement: the branch goes back to the commit it was on when the step started, with the
-// step's commits and uncommitted changes undone. The task folder keeps its current files.
-// Ignored files are never deleted. Returns the files (outside the task folder) it put back.
+// step's commits and uncommitted changes undone. The task folder and the user's files keep their current
+// content. Ignored files are never deleted. Returns the files (outside the task folder) it put back.
 function resetTo(task, commit) {
-  const files = changedOutside(task, commit);
+  const files = changedOutside(task, commit).filter((p) => !isUserFile(p, projectDir()));
   const dir = taskPath(task);
   const kept = readFolder(dir);
+  const keptUserFiles = readUserFiles();
   const keep = taskFolder(task);
   git(["reset", "-q", "--hard", commit], { cwd: root() });
   git(["clean", "-q", "-f", "-d", "--", ".", `:(exclude)${keep}`], { cwd: root() });
   writeFolder(dir, kept);
+  writeUserFiles(keptUserFiles);
   return files;
 }
 
-// The reviewers' cleanup: puts every file outside the task folder back to HEAD. Changed files are restored,
+// The reviewers' cleanup: puts every file outside the task folder, but the user's files, back to HEAD. Changed files are restored,
 // files added since are deleted, and the index is reset for them. Ignored files are never deleted.
 // Returns the files it put back (relative to the project folder); throws, listing the files, when some
 // could not be put back.
@@ -241,7 +273,7 @@ function restoreToHead(task) {
   const keep = taskFolder(task);
   const top = root();
   const prefix = git(["rev-parse", "--show-prefix"]).trim();
-  const outside = () => [...new Set(dirtyPaths().map((d) => d.path).filter((p) => !p.startsWith(keep)))];
+  const outside = () => [...new Set(dirtyPaths().map((d) => d.path).filter((p) => !p.startsWith(keep) && !isUserFile(p, top)))];
   const inHead = (p) => {
     try {
       git(["cat-file", "-e", `HEAD:${p}`], { cwd: top });

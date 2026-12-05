@@ -32,6 +32,15 @@ function argValue(name) {
 
 ipcMain.handle("project", () => ({ path: project.projectDir(), name: path.basename(project.projectDir()) }));
 ipcMain.handle("list-tasks", () => project.listTasks());
+// Saves the order of the ready tasks (their folder names, top to bottom), set by dragging them in the sidebar.
+// Resolves with { result } or { error }.
+ipcMain.handle("save-ready-order", (_event, names) => {
+  try {
+    return { result: project.saveReadyOrder(names) };
+  } catch (e) {
+    return { error: e.message };
+  }
+});
 
 // Git: Merging to main. Moves a ready task ("ready/name") whose steps all passed to the completed folder,
 // without asking, commits that on the task branch and merges the branch into main (modules/git/main.js).

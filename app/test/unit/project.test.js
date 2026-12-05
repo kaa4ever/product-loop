@@ -150,6 +150,56 @@ test("completeTask moves a ready task with its files to the completed folder", (
   assert.deepEqual(project.listTasks().completed, ["2-greet"]);
 });
 
+// --- Ready task order -----------------------------------------------------------------
+// The Ready list is a priority list, top to bottom, that the user sets by dragging tasks in the sidebar.
+// saveReadyOrder(names) saves the order of the ready task folder names in the project files
+// (somewhere in .product-loop/), so it survives restarts and the whole team sees it. listTasks().ready
+// follows it. Task folders no longer need a number at the start of their name.
+
+test("listTasks lists ready tasks in the order saved with saveReadyOrder, not by name or number", () => {
+  makeTask("ready/search");
+  makeTask("ready/dark-mode");
+  makeTask("ready/greet-by-name");
+  makeTask("ready/2-sign-in");
+
+  project.saveReadyOrder(["greet-by-name", "search", "2-sign-in", "dark-mode"]);
+  assert.deepEqual(project.listTasks().ready, ["greet-by-name", "search", "2-sign-in", "dark-mode"]);
+
+  project.saveReadyOrder(["dark-mode", "2-sign-in", "greet-by-name", "search"]);
+  assert.deepEqual(project.listTasks().ready, ["dark-mode", "2-sign-in", "greet-by-name", "search"], "a new order replaces the old one");
+});
+
+test("the ready order is saved in the project files, so another copy of the project lists the same order", () => {
+  makeTask("ready/alpha");
+  makeTask("ready/beta");
+  makeTask("ready/gamma");
+  project.saveReadyOrder(["gamma", "alpha", "beta"]);
+
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), "product-loop-unit-copy-"));
+  try {
+    fs.cpSync(path.join(dir, ".product-loop"), path.join(copy, ".product-loop"), { recursive: true });
+    project.setProject(copy);
+    assert.deepEqual(project.listTasks().ready, ["gamma", "alpha", "beta"]);
+  } finally {
+    project.setProject(dir);
+    fs.rmSync(copy, { recursive: true, force: true });
+  }
+});
+
+test("a task that becomes ready is listed at the bottom of Ready, and tasks that left Ready drop out of the order", () => {
+  makeTask("ready/zeta");
+  makeTask("ready/mid");
+  makeTask("ready/omega");
+  project.saveReadyOrder(["zeta", "mid", "omega"]);
+
+  makeTask("ready/0-aaa-new");
+  assert.deepEqual(project.listTasks().ready, ["zeta", "mid", "omega", "0-aaa-new"], "the new ready task is at the bottom");
+
+  project.completeTask("ready/mid");
+  fs.rmSync(path.join(dir, ".product-loop", "tasks", "ready", "omega"), { recursive: true });
+  assert.deepEqual(project.listTasks().ready, ["zeta", "0-aaa-new"], "completed and deleted tasks are no longer listed");
+});
+
 test("listTasks lists completed tasks with the newest completed first", async () => {
   makeTask("ready/1-first");
   makeTask("ready/2-second");

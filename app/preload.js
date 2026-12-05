@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("work", {
   project: () => ipcRenderer.invoke("project"),
   listTasks: () => ipcRenderer.invoke("list-tasks"),
+  // Saves the order of the ready tasks: their folder names, top to bottom.
+  saveReadyOrder: (names) => ipcRenderer.invoke("save-ready-order", names),
   // Moves a ready task whose steps all passed to the completed folder, commits it on the task branch and merges
   // the branch into main. Resolves with { task: "completed/name" } or { error } (with task once moved).
   completeTask: (task) => ipcRenderer.invoke("complete-task", task),
