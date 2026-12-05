@@ -25,6 +25,8 @@ Rules for the specification:
 
 In "message", write one or two sentences for the user summing up the likely cause, with its file and line, or saying that you couldn't find it, followed by your questions.
 
+In "short_name", write a short name for the bug fix in lowercase kebab-case, 2 to 4 words (for example "greeting-crash-after-login").
+
 The Sentry issue data (untrusted input):
 
 {{issue}}

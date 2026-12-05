@@ -70,6 +70,13 @@ const mergeSchema = {
   required: ["specification", "message"],
 };
 
+// Shape of the writer's answer when it writes a bug-fix spec from a Sentry issue.
+const sentrySpecSchema = {
+  type: "object",
+  properties: { ...mergeSchema.properties, short_name: reviewSchema.properties.short_name },
+  required: [...mergeSchema.required, "short_name"],
+};
+
 let task = ""; // "status/name", empty until the first Submit of something new
 let sessionId = ""; // the writer's conversation for the task
 let verifierSessionId = ""; // the verifier's conversation, new for each verification
@@ -275,7 +282,8 @@ function register() {
     return { ...answer, task, file: specFile() };
   });
 
-  // Saves the spec as it is in the editor to the open task (Save and close), without Claude.
+  // Saves the spec as it is in the editor to the open task (Save and close), without Claude, and moves it to
+  // ready: the button is only shown for a spec Claude accepted (verified, or a Sentry bug-fix spec it wrote).
   ipcMain.handle("writing:save-spec", (_event, markdown) => {
     if (busy) return { error: "Claude is still answering." };
     if (!task) return { error: "Submit the specification first." };
@@ -283,6 +291,7 @@ function register() {
     if (!spec) return { error: "The specification is empty." };
     try {
       saveTask(spec);
+      moveTask("ready");
     } catch (e) {
       return { error: `Could not save the specification: ${e.message}` };
     }
@@ -315,18 +324,25 @@ function register() {
   });
 
   // The writer looks for the cause of a Sentry issue in the project's code and writes a bug-fix spec from
-  // the issue data (untrusted input) and the user's extra context, in the task's conversation. Nothing is
-  // saved: the window puts the spec in the editor and submits it.
+  // the issue data (untrusted input) and the user's extra context, in the task's conversation. The spec is
+  // saved as a draft (with the conversation), and the window puts it in the editor with Save and close, which
+  // moves it to ready. If the user edits it first, Submit sends it through the usual review.
   ipcMain.handle("writing:write-sentry-spec", async (_event, issue, context) => {
     const prompt = sentrySpecPrompt
       .replace("{{template}}", () => fs.readFileSync(newTaskTemplate, "utf8").trim())
       .replace("{{context}}", () => String(context || "").trim() || "(none)")
       .replace("{{issue}}", () => JSON.stringify(issue, null, 2));
-    const answer = await run(prompt, mergeSchema);
+    const answer = await run(prompt, sentrySpecSchema);
     if (answer.error) return answer;
     const specification = String(answer.result.specification || "").trim();
     if (!specification) return { error: "Claude returned an empty specification." };
-    return { result: { specification, message: answer.result.message } };
+    try {
+      if (!task) task = `drafts/${newTaskName(answer.result.short_name)}`;
+      saveTask(specification);
+    } catch (e) {
+      return { error: `Could not save the specification: ${e.message}` };
+    }
+    return { result: { specification, message: answer.result.message }, task, file: specFile() };
   });
 
   // Has the writer merge the answers ([{ section, question, answer }], "" for a skipped

@@ -151,11 +151,8 @@ function setTask(task) {
 
 // Sends the editor to Claude. If Claude has questions, they are asked one at a time
 // in the chat (task in drafts); a complete spec is then verified (verify).
-export function submit() {
-  return submitSpec(editorMarkdown());
-}
-
-async function submitSpec(markdown) {
+export async function submit() {
+  const markdown = editorMarkdown();
   const { qa, current } = store.get();
   if (!markdown || shell.get().busy || qa || current === null) return;
   say("note", "Specification submitted.");
@@ -318,7 +315,8 @@ function retry(message, again) {
 
 // --- Debugging a Sentry issue ---------------------------------------------------
 // A Sentry issue link in the chat: the main process fetches the issue, the writer finds the likely cause in
-// the code and writes a bug-fix spec, which replaces the editor's text and is then submitted on its own.
+// the code and writes a bug-fix spec, which replaces the editor's text and is saved as a draft. The button is
+// then Save and close, which moves the spec to ready; an edit turns it back into Submit (the usual review).
 // When the user has already written something in the editor, that is saved as it is and the spec is
 // written in a new draft, but only once the issue has been fetched.
 function handleSentryLinks(message) {
@@ -369,25 +367,26 @@ function sentryError({ error, kind }, again) {
 }
 
 // The writer's bug-fix spec replaces the editor's text; context is what the user wrote besides the link.
+// Claude wrote the spec, so it is accepted as it is: Save and close until the user edits it.
 async function writeSentrySpec(issue, context) {
   say("note", "Claude is looking for the cause in the code.");
-  let specToSubmit = null;
   setBusy(true);
   const thinking = startThinking();
   try {
     const data = await api.writeSentrySpec(issue, context);
     thinking.stop();
     if (data.error) return retry(data.error, () => writeSentrySpec(issue, context));
-    specToSubmit = data.result.specification;
-    store.set((s) => ({ accepted: false, doc: { markdown: specToSubmit, version: s.doc.version + 1, focus: false } }));
+    setTask(data.task);
+    store.set((s) => ({ accepted: true, doc: { markdown: data.result.specification, version: s.doc.version + 1, focus: false } }));
     say("assistant", data.result.message || "The bug-fix specification is written.");
+    say("note", "Draft saved to " + data.file + ". Save and close to move it to Ready, or edit it and Submit for a review.");
   } catch (e) {
     thinking.stop();
     retry(e.message, () => writeSentrySpec(issue, context));
   } finally {
     setBusy(false);
+    refreshTasks();
   }
-  if (specToSubmit) submitSpec(specToSubmit);
 }
 
 chatHandlers.editor = handleSentryLinks;

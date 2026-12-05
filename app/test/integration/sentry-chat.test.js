@@ -1,14 +1,15 @@
 // Integration tests for debugging a Sentry issue from a draft task's chat (modules/writing): the user pastes a
-// Sentry issue link in the Agent Chat, the app fetches the issue, the writer replaces the editor's text with a
-// bug-fix spec, and the writer's review and the verifier's check start on their own. The real window
+// Sentry issue link in the Agent Chat, the app fetches the issue, and the writer replaces the editor's text with a
+// bug-fix spec, saved as a draft. The button is then Save and close, which moves the spec to ready without a
+// review; an edit turns it back into Submit, which starts the usual review. The real window
 // (ui/components/App.js) is rendered into a domino DOM, with a fake window.work in place of the main process.
 //
 // window.work.writing.sentryIssue(url) has the main process fetch the issue with the project's saved token.
 // It resolves with { result } (the issue data) or { error, kind }, kind "no-token", "auth", "not-found" or
 // "network". The fake answers it by hand (a deferred promise).
-// Any other writing method the window adds (e.g. one that has the writer write the bug-fix spec, or one that
-// saves the edited draft) is recorded and answers { result: { specification, message }, task, file }, with
-// the writer's bug-fix spec.
+// writeSentrySpec(issue, context) answers { result: { specification, message }, task, file } with the writer's
+// bug-fix spec, saved as a draft. Any other writing method the window adds (e.g. one that saves the edited
+// draft) is recorded and answers the same.
 const { test, before, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const domino = require("@mixmark-io/domino");
@@ -62,6 +63,18 @@ const known = {
       task: currentTask,
       file: `.product-loop/tasks/${currentTask}/1-specification.md`,
     };
+  },
+  writeSentrySpec: async () => {
+    currentTask = "drafts/greeting-crash-after-login";
+    return {
+      result: { specification: bugSpec, message: cause },
+      task: currentTask,
+      file: `.product-loop/tasks/${currentTask}/1-specification.md`,
+    };
+  },
+  saveSpec: async () => {
+    currentTask = currentTask.replace(/^drafts\//, "ready/");
+    return { task: currentTask, file: `.product-loop/tasks/${currentTask}/1-specification.md` };
   },
   saveImage: async () => ({ error: "not in tests" }),
   pickImages: async () => [],
@@ -188,7 +201,7 @@ async function answerFetch(answer) {
   await settle();
 }
 
-test("a Sentry link in the chat of an untouched draft is fetched, the writer's bug-fix spec replaces the editor text, and the review starts on its own", async () => {
+test("a Sentry link in the chat of an untouched draft is fetched, the writer's bug-fix spec replaces the editor text, and nothing is submitted on its own", async () => {
   await sendInChat(`${link} this happens after login`);
 
   assert.ok(chatTexts().some((t) => t.includes("Fetching Sentry issue")), "the chat says the issue is being fetched");
@@ -205,8 +218,41 @@ test("a Sentry link in the chat of an untouched draft is fetched, the writer's b
   assert.ok(editorText().includes("src/greet.js"), "the editor has the writer's bug-fix spec");
   assert.ok($(`#editor a[href="${link}"]`), "the spec links to the Sentry issue");
   assert.ok(chatTexts().some((t) => t.includes(cause)), "the chat sums up the likely cause");
-  assert.equal(callsOf("submitSpec").length, 1, "the writer's review starts on its own");
-  assert.ok(mentions(callsOf("submitSpec")[0], link), "the bug-fix spec is reviewed");
+  assert.equal(callsOf("submitSpec").length, 0, "the spec is not submitted on its own");
+  assert.equal(callsOf("verifySpec").length, 0, "nor verified");
+  assert.equal(writingModule.store.get().current, "drafts/greeting-crash-after-login", "the spec is saved as a draft");
+  assert.ok($("#save-and-close"), "the button is Save and close");
+  assert.ok(!$("#submit"), "there is no Submit button");
+});
+
+test("Save and close on the unedited bug-fix spec moves it to ready without a review", async () => {
+  await sendInChat(link);
+  await answerFetch({ result: issue });
+
+  click($("#save-and-close"));
+  await settle();
+
+  assert.equal(callsOf("saveSpec").length, 1, "the spec is saved");
+  assert.ok(mentions(callsOf("saveSpec")[0], "src/greet.js"), "the bug-fix spec is what is saved");
+  assert.equal(currentTask, "ready/greeting-crash-after-login", "the task moves to ready");
+  assert.equal(callsOf("submitSpec").length, 0, "nothing is reviewed");
+  assert.equal(writingModule.store.get().current, null, "the editor is closed");
+});
+
+test("editing the bug-fix spec turns the button into Submit, which starts the usual review", async () => {
+  await sendInChat(link);
+  await answerFetch({ result: issue });
+
+  typeInEditor(`<h2>1. High-Level Description</h2><p>Signing in never crashes, even on a slow network.</p><p><a href="${link}">WEB-4242</a></p>`);
+  await settle();
+
+  assert.ok(!$("#save-and-close"), "Save and close is gone after an edit");
+  click($("#submit"));
+  await settle();
+  await settle();
+
+  assert.equal(callsOf("submitSpec").length, 1, "the edited spec is reviewed");
+  assert.ok(mentions(callsOf("submitSpec")[0], "slow network"), "the review gets the edited spec");
   assert.equal(callsOf("verifySpec").length, 1, "then the verifier's check");
 });
 
@@ -230,8 +276,8 @@ test("a Sentry link in the chat of an edited draft saves that draft as it is and
   assert.ok(!editorText().includes("follows the system theme"), "the editor shows the new draft");
   assert.ok(editorText().includes("src/greet.js"), "the bug-fix spec is written in the new draft");
   assert.ok(chatTexts().some((t) => t.includes(link)), "the Sentry link is carried over to the new draft's chat");
-  assert.equal(callsOf("submitSpec").length, 1, "the new draft is reviewed");
-  assert.ok(!mentions(callsOf("submitSpec")[0], "follows the system theme"), "the review gets the bug-fix spec, not the edited draft");
+  assert.equal(callsOf("submitSpec").length, 0, "the new draft is not submitted on its own");
+  assert.ok($("#save-and-close"), "the new draft's button is Save and close");
 });
 
 test("when the fetch fails on an edited draft, no new draft is made, the editor is left as it was, and the fetch can be tried again", async () => {
