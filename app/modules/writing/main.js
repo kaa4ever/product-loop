@@ -18,6 +18,7 @@ const { statuses, dataDir, tasksDir, taskPath, taskExists, moveToBottomOfReady }
 const { specFileName, readSpec } = require("../../shared/spec");
 const { findSentryLinks, fetchSentryIssue } = require("../../shared/sentry");
 const { readSentryToken } = require("../../shared/secrets");
+const { sentrySpecPrompt } = require("./sentry-spec-prompt");
 
 const rootDir = path.join(__dirname, "..", "..", "..");
 // "Something new" opens this template in the editor (based on the Confluence page "Deliverable Template").
@@ -26,7 +27,6 @@ const reviewPromptFile = path.join(rootDir, "prompts", "1-2-specification-review
 const mergePromptFile = path.join(rootDir, "prompts", "1-3-specification-merge.md");
 const verifyPromptFile = path.join(rootDir, "prompts", "1-4-specification-verification.md");
 const clarifyPromptFile = path.join(rootDir, "prompts", "1-5-specification-clarification-merge.md");
-const sentrySpecPromptFile = path.join(rootDir, "prompts", "1-1-sentry-bug-spec.md");
 const noSentryTokenMessage = "Sentry debugging needs a token. Add one in Project setup → Sentry.";
 const agents = { writer: agent("writer"), verifier: agent("spec-verifier") };
 
@@ -318,7 +318,7 @@ function register() {
   // the issue data (untrusted input) and the user's extra context, in the task's conversation. Nothing is
   // saved: the window puts the spec in the editor and submits it.
   ipcMain.handle("writing:write-sentry-spec", async (_event, issue, context) => {
-    const prompt = fs.readFileSync(sentrySpecPromptFile, "utf8")
+    const prompt = sentrySpecPrompt
       .replace("{{template}}", () => fs.readFileSync(newTaskTemplate, "utf8").trim())
       .replace("{{context}}", () => String(context || "").trim() || "(none)")
       .replace("{{issue}}", () => JSON.stringify(issue, null, 2));
