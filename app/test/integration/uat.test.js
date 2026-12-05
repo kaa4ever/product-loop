@@ -83,7 +83,7 @@ function streamed(structured, { text, session = "" } = {}) {
 }
 
 const bugSpec = "**Problem**: each page shows 11 results.\n\n**Reproduce**: page 1 of 25 rows shows rows 1 to 11.\n\n**Expected**: 10 per page.\n\n**Acceptance criteria**:\n- every page has at most 10 results";
-const bug = { title: "Each page has one result too many", kind: "off-by-one", file: "src/page.js", specification: bugSpec };
+const bug = { title: "Each page has one result too many", kind: "off-by-one", file: "src/page.js", specification: bugSpec, specRule: "Show 10 results per page." };
 const clean = (summary = "No bugs.", writes = {}) => ({ stdout: streamed({ summary, bugs: [] }, { session: "hunt" }), writes });
 const buggy = (bugs = [bug], writes = {}) => ({ stdout: streamed({ summary: "Found bugs.", bugs }, { session: "hunt" }), writes });
 const hang = (writes = {}) => ({ hang: true, writes });
@@ -126,7 +126,7 @@ test("a fresh UAT agent starts from the spec, then the code changes against the 
   assert.ok(at(`git diff ${base}..HEAD -- <file>`) >= 0, "it diffs against the base commit");
   assert.ok(at(failingTests.trim()) >= 0, "it gets the tests");
   assert.ok(at(spec.trim()) < at("`src/page.js`") && at("`src/page.js`") < at(failingTests.trim()), "spec first, then code, tests last");
-  for (const topic of ["off-by-one", "edge case", "error paths that leak", "input"]) assert.ok(prompt.toLowerCase().includes(topic), topic);
+  for (const topic of ["test plan", "out of scope", "word for word", "realistically"]) assert.ok(prompt.toLowerCase().includes(topic), topic);
   assert.ok(!prompt.includes("{{"), "every placeholder is filled in");
 
   assert.match(read(taskFile("4-uat.md")), /## Hunt 1: No bugs found/);
@@ -182,10 +182,11 @@ test(`after ${rework.maxGoBacks} go-backs, counting both reviewers, a hunt that 
 });
 
 test("bugs without a title or specification are dropped, and an unknown kind becomes other", async () => {
-  const odd = [{ title: "", kind: "edge-case", file: "a.js", specification: "x" }, { title: "Empty list", kind: "weird", file: "src/page.js", specification: "Crashes on []." }];
+  const rule = "Page numbers start at 1.";
+  const odd = [{ title: "", kind: "edge-case", file: "a.js", specification: "x", specRule: rule }, { title: "Empty list", kind: "weird", file: "src/page.js", specification: "Crashes on [].", specRule: rule }];
   fake.queue([buggy(odd)]);
   const answer = await run();
-  assert.deepEqual(answer.result.bugs, [{ title: "Empty list", kind: "other", file: "src/page.js", specification: "Crashes on []." }]);
+  assert.deepEqual(answer.result.bugs, [{ title: "Empty list", kind: "other", file: "src/page.js", specification: "Crashes on [].", specRule: rule }]);
 });
 
 // --- Stopping --------------------------------------------------------------------
@@ -245,15 +246,36 @@ test("an agent error fails the step with the error", async () => {
   assert.equal(running(), false);
 });
 
-test("each hunt is added to the loop trace: how it ended, which bugs were found before, and which the specification asks for", async () => {
-  const again = { ...bug, earlier: "not fixed: go-back 1", specRule: "Each page shows 10 results." };
-  const extra = { ...bug, title: "Unicode names sort wrong", kind: "edge-case", earlier: "new" };
-  fake.queue([buggy([again, extra])]);
+test("each hunt is added to the loop trace: how it ended, which bugs were found before, and which spec sentence each breaks", async () => {
+  const again = { ...bug, earlier: "not fixed: go-back 1" };
+  const other = { ...bug, title: "Page 1 is shown as page 0", earlier: "new", specRule: "Page numbers start at 1." };
+  fake.queue([buggy([again, other])]);
   await run();
   const log = read(taskFile("logs/loop.log"));
   assert.match(log, /UA Testing, hunt 1: 2 bugs, sent back to Implement \(go-back 1 of 3\)/);
-  assert.ok(log.includes("1 found before, 1 new; 1 not asked for by the specification"));
-  assert.ok(log.includes("- Each page has one result too many [off-by-one, src/page.js] [not fixed: go-back 1]"));
-  assert.ok(log.includes("  spec: Each page shows 10 results."));
-  assert.ok(log.includes("- Unicode names sort wrong [edge-case, src/page.js] [new]\n      spec: (not in the specification)"));
+  assert.ok(log.includes("1 found before, 1 new"));
+  assert.ok(log.includes("- Each page has one result too many [off-by-one, src/page.js] [not fixed: go-back 1]\n      spec: Show 10 results per page."));
+  assert.ok(log.includes("- Page 1 is shown as page 0 [off-by-one, src/page.js] [new]\n      spec: Page numbers start at 1."));
+});
+
+test("a bug that does not quote the specification is rejected: it is reported, but does not send the task back", async () => {
+  const unquoted = { ...bug, title: "Unicode names sort wrong", specRule: undefined };
+  const invented = { ...bug, title: "Tables lose their rows", specRule: "Tables are copied one row per line." };
+  fake.queue([buggy([unquoted, invented])]);
+  const answer = await run();
+  assert.deepEqual(answer.result, { ok: true, sentBack: false, summary: "Found bugs.", bugs: [] }, "only rejected bugs: the step passes");
+  assert.equal(rework.goBacks(task), 0, "no go-back is counted");
+  assert.ok(events.some((e) => e.kind === "note" && e.text.includes("Rejected 2 bugs") && e.text.includes("Tables lose their rows")));
+  const report = read(taskFile("4-uat.md"));
+  assert.ok(report.includes("### Rejected: not in the specification") && report.includes('- Tables lose their rows (quoted: "Tables are copied one row per line.")'));
+  const log = read(taskFile("logs/loop.log"));
+  assert.ok(log.includes("2 bugs rejected") && log.includes('- REJECTED Tables lose their rows [off-by-one, src/page.js] quoted: "Tables are copied one row per line."'));
+  assert.ok(log.includes("- REJECTED Unicode names sort wrong [off-by-one, src/page.js] quoted: (nothing)"));
+});
+
+test("a quoted bug is sent back and a rejected one is not, in the same hunt", async () => {
+  fake.queue([buggy([bug, { ...bug, title: "Tables lose their rows", specRule: "" }])]);
+  const answer = await run();
+  assert.deepEqual(answer.result.bugs, [bug]);
+  assert.deepEqual(rework.pendingRework(task), { from: "uat", bugs: [bug] });
 });

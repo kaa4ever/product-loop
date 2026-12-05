@@ -1,6 +1,6 @@
 // UA Testing: state and actions for the "UA Testing" step (components/UatStep.js).
 // It runs as part of the loop (modules/loop/) after the "Implement" step is done; "Review" follows.
-// A fresh UAT agent looks for bugs that survive the green test suite and writes a specification for each.
+// A fresh UAT agent tests the task against its specification only, and writes a bug specification for each bug.
 // It changes nothing: with bugs, the step ends "sent back" and the loop goes back to Implement, which fixes
 // them; then this step and Review run again (reopen). After maxGoBacks go-backs, bugs fail the step.
 // The step lists one line per hunt ("Hunting for bugs"), and the result.
@@ -46,7 +46,7 @@ api.onProgress((p) => {
   if (p.kind === "phase") {
     finishItem();
     run.set(({ items }) => ({ items: [...items, { key: items.length, phase: p.phase, state: "running" }] }));
-    if (p.phase === "hunting") return runChat.say("note", p.round > 1 ? `Hunt ${p.round}: a new UAT agent checks the fixes.` : "The UAT agent looks for bugs the tests do not catch.");
+    if (p.phase === "hunting") return runChat.say("note", p.round > 1 ? `Hunt ${p.round}: a new UAT agent checks the fixes.` : "The UAT agent tests the task against its specification.");
     return;
   }
   if (p.kind === "hunt") {

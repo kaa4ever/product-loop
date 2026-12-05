@@ -1,15 +1,15 @@
 // UA Testing: the step after "Implement" for a ready task; "Review" follows. All tests pass; this step
-// hunts for the bugs that survive a green test suite. It is read-only, like Review:
+// checks that the task does what its specification says, and nothing else. It is read-only, like Review:
 //   1. The task branch starts clean: Implement committed its work.
-//   2. A fresh "uat" agent starts from what the task was supposed to do (the spec), then reads the
-//      code changes (diffed against the task's base commit, shared/git.js), and looks for bugs no test
-//      catches: off-by-one errors, edge cases nobody wrote a test for, error paths that leak (resources,
-//      secrets, half-written state, swallowed errors), input that makes it fail, and behaviour that differs
-//      from the spec (prompts/5-1-uat.md). It may run the code to reproduce a bug.
+//   2. A fresh "uat" agent makes a test plan from the behaviours the spec states (and the edge cases it
+//      lists), reads the code changes (diffed against the task's base commit, shared/git.js), and tests
+//      each item with realistic input (prompts/5-1-uat.md). It may run the code to reproduce a bug.
 //   3. When it is done, every file outside the task folder is put back to HEAD. If that fails, the step
 //      fails, listing the files.
-//   4. If it finds no bugs, the step is done, and the loop continues with Review.
-//   5. For each bug it writes a bug specification. The specifications are saved as pending rework
+//   4. If it finds no bugs (or only rejected ones), the step is done, and the loop continues with Review.
+//   5. The UAT agent tests only what the specification says: each bug quotes the sentence it breaks. A bug
+//      whose quote is missing or not in the specification is rejected (listed, not sent back).
+//      For each bug it writes a bug specification. The specifications are saved as pending rework
 //      (shared/rework.js) and the step ends "sent back": the loop goes back to Implement, which fixes them
 //      and commits, and then UA Testing and Review run again. After maxGoBacks go-backs (both
 //      reviewers together), a hunt that still finds bugs fails the step.
@@ -95,8 +95,32 @@ const cleanBugs = (bugs) =>
     }))
     .filter((b) => b.title && b.specification);
 
+// Text compared without Markdown symbols, list markers, case or extra whitespace, so a quote of a
+// sentence matches the specification however that sentence is formatted.
+const plainWords = (text) =>
+  String(text)
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, " ")
+    .replace(/[`*_#>\[\]()!\\|~"“”'‘’]/g, " ")
+    .replace(/[.,;:]+(\s|$)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+// The UAT agent tests only what the specification says: a bug must quote the sentence of the specification
+// it breaks (specRule). A bug without a quote, or with one that is not in the specification, is rejected:
+// it does not send the task back, and is only listed in the report and the loop trace.
+function splitOnSpec(bugs, spec) {
+  const specWords = plainWords(spec);
+  const inSpec = (bug) => {
+    const quote = plainWords(bug.specRule || "");
+    return quote.split(" ").length >= 3 && specWords.includes(quote);
+  };
+  return { bugs: bugs.filter(inSpec), rejected: bugs.filter((b) => !inSpec(b)) };
+}
+
 // Adds a hunt, with every bug specification it wrote, to the report in the task folder. Earlier hunts stay.
-function addToReport(task, { outcome, summary, bugs }) {
+// Rejected bugs (see splitOnSpec) are listed by title only.
+function addToReport(task, { outcome, summary, bugs, rejected = [] }) {
   const file = path.join(taskPath(task), uatFileName);
   let text = "";
   try {
@@ -107,6 +131,7 @@ function addToReport(task, { outcome, summary, bugs }) {
   const number = (text.match(/^## Hunt \d+/gm) || []).length + 1;
   const parts = [`## Hunt ${number}: ${outcome}`, summary.trim()];
   if (bugs.length) parts.push(bugSpecs(bugs));
+  if (rejected.length) parts.push(`### Rejected: not in the specification\n\n${rejected.map((b) => `- ${b.title}${b.specRule ? ` (quoted: "${b.specRule}")` : ""}`).join("\n")}`);
   fs.writeFileSync(file, `${text}\n\n${parts.filter(Boolean).join("\n\n")}\n`);
 }
 
@@ -114,16 +139,20 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // Adds a hunt to the loop trace (shared/trace.js): how it ended, what was hunted (the commit), how many
 // bugs were found again or are new, how many the task specification does not ask for, and each bug.
-function traceHunt(task, { hunt, outcome, summary, bugs }) {
+function traceHunt(task, { hunt, outcome, summary, bugs, rejected = [] }) {
   const count = (test) => bugs.filter(test).length;
   const again = count((b) => b.earlier && !/^new\b/i.test(b.earlier));
   const details = [`commit ${gitRepo.head().slice(0, 10)}`];
   if (bugs.length) {
-    details.push(`${again} found before, ${bugs.length - again} new; ${count((b) => !b.specRule)} not asked for by the specification`);
+    details.push(`${again} found before, ${bugs.length - again} new`);
     for (const b of bugs) {
       details.push(`- ${b.title} [${b.kind}, ${b.file || "?"}] [${b.earlier || "earlier: not said"}]`);
       details.push(`  spec: ${b.specRule ? b.specRule.replace(/\s+/g, " ") : "(not in the specification)"}`);
     }
+  }
+  if (rejected.length) {
+    details.push(`${plural(rejected.length, "bug")} rejected: no quote of the specification, or a quote that is not in it`);
+    for (const b of rejected) details.push(`- REJECTED ${b.title} [${b.kind}, ${b.file || "?"}] quoted: ${b.specRule ? `"${b.specRule.replace(/\s+/g, " ")}"` : "(nothing)"}`);
   }
   details.push("summary:", brief(summary));
   trace(task, `UA Testing, hunt ${hunt}: ${outcome}`, details);
@@ -188,23 +217,26 @@ async function runUat(task, send = () => {}) {
         if (left.length) send({ kind: "note", text: `The UAT agent left changes, which were put back: ${left.join(", ")}` });
       }
     }
-    const bugs = cleanBugs(hunt.bugs);
+    const { bugs, rejected } = splitOnSpec(cleanBugs(hunt.bugs), spec);
     const summary = String(hunt.summary || "");
+    if (rejected.length) {
+      send({ kind: "note", text: `Rejected ${plural(rejected.length, "bug")} that did not quote the specification: ${rejected.map((b) => b.title).join("; ")}` });
+    }
     send({ kind: "hunt", bugs: bugs.length });
-    const hunted = (outcome) => traceHunt(task, { hunt: rounds.length + 1, outcome, summary, bugs });
+    const hunted = (outcome) => traceHunt(task, { hunt: rounds.length + 1, outcome, summary, bugs, rejected });
     if (!bugs.length) {
       hunted("no bugs, passed");
-      addToReport(task, { outcome: "No bugs found", summary, bugs });
+      addToReport(task, { outcome: "No bugs found", summary, bugs, rejected });
       return { result: { ok: true, sentBack: false, summary: summary.trim(), bugs: [] } };
     }
     if (rounds.length >= rework.maxGoBacks) {
       hunted(`${plural(bugs.length, "bug")}, FAILED: no go-backs left (${rounds.length} of ${rework.maxGoBacks} used)`);
-      addToReport(task, { outcome: `${plural(bugs.length, "bug")}, not fixed after ${rework.maxGoBacks} go-backs to Implement`, summary, bugs });
+      addToReport(task, { outcome: `${plural(bugs.length, "bug")}, not fixed after ${rework.maxGoBacks} go-backs to Implement`, summary, bugs, rejected });
       return { result: { ok: false, sentBack: false, summary: summary.trim(), bugs } };
     }
     hunted(`${plural(bugs.length, "bug")}, sent back to Implement (go-back ${rounds.length + 1} of ${rework.maxGoBacks})`);
     rework.sendBack(task, "uat", { bugs });
-    addToReport(task, { outcome: `${plural(bugs.length, "bug")}, sent back to Implement`, summary, bugs });
+    addToReport(task, { outcome: `${plural(bugs.length, "bug")}, sent back to Implement`, summary, bugs, rejected });
     return { result: { ok: false, sentBack: true, summary: summary.trim(), bugs } };
   } catch (e) {
     if (!e?.stopped) return { error: e.message };
