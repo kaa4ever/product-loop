@@ -94,7 +94,7 @@ const hang = (writes = {}) => ({ hang: true, writes });
 
 const systemPrompt = (call) => flag(call.args, "--system-prompt");
 const who = (call) =>
-  systemPrompt(call).startsWith("You are the reviewer agent") ? "reviewer"
+  systemPrompt(call).startsWith("You are the code reviewer agent") ? "reviewer"
   : systemPrompt(call).startsWith("You are the implementer agent") ? "implementer"
   : systemPrompt(call).startsWith("You are the test agent") ? "tester"
   : "?";

@@ -2,10 +2,11 @@
 // The "tester" agent (shared/agents.js), separate from the writer agent that wrote the
 // spec, runs the test suites configured in the project setup wizard, one at a time.
 // Its progress is sent to the window as "testing:progress" events.
-// The agent writes status lines (SUITES:, RUNNING:, RESULT:, see prompts/2-1-run-tests.md).
+// The agent writes status lines (SUITES:, RUNNING:, RESULT:, FAILED:, see prompts/2-1-run-tests.md).
 // They are taken out of its messages and sent as their own events:
 //   { kind: "suites", names }        the suites it will run, in order
 //   { kind: "suite", name, state }   state: "running", "passed" or "failed"
+//   { kind: "failure", suite, test, error }   a failing test in a failed suite
 const { ipcMain } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -43,7 +44,7 @@ const testSchema = {
 function sendText(text, send) {
   const rest = [];
   for (const line of text.split("\n")) {
-    const m = line.replace(/[`*]/g, "").match(/^\s*(SUITES|RUNNING|RESULT):\s*(.*?)\s*$/i);
+    const m = line.replace(/[`*]/g, "").match(/^\s*(SUITES|RUNNING|RESULT|FAILED):\s*(.*?)\s*$/i);
     if (!m) {
       rest.push(line);
       continue;
@@ -55,6 +56,10 @@ function sendText(text, send) {
     else if (kind === "RESULT" && parts.length > 1) {
       const result = parts.pop();
       send({ kind: "suite", name: parts.join(" | "), state: /^pass/i.test(result) ? "passed" : "failed" });
+    } else if (kind === "FAILED" && parts.length) {
+      // The error may itself contain "|": everything after the test name is the error.
+      const [suite, test = "", ...error] = parts;
+      send({ kind: "failure", suite, test, error: error.join(" | ") });
     }
   }
   const remaining = rest.join("\n").trim();

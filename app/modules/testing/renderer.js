@@ -79,6 +79,7 @@ api.onProgress((p) => {
   if (run.get().testState !== "running") return;
   if (p.kind === "suites") return p.names.forEach((name) => setSuite(name));
   if (p.kind === "suite") return setSuite(p.name, p.state);
+  if (p.kind === "failure") return runChat.say("error", `Failed: ${p.suite} › ${p.test}${p.error ? "\n" + p.error : ""}`);
   if (p.kind === "text") return runChat.say("assistant", p.text);
   if (p.kind === "tool") return runChat.addMessage("tool", { name: p.name, detail: p.detail });
   if (p.kind === "output" && p.text.trim()) runChat.addMessage("output", { text: p.text, isError: p.isError });

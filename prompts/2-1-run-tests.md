@@ -8,12 +8,16 @@ These are the test suites to run, in this order (name: command). They were confi
 Steps:
 1. Run each suite, one at a time, in the order above, from the project folder, with its command exactly as written.
 2. After each suite, write one line saying if it passed or failed, and how many tests ran if the output says so.
+3. When a suite failed, find every failing test and its error in the output. You may filter or page through the output (for example with grep), but do not cut it off before you have found every failure. Then write one FAILED line per failing test (see below).
+
+Do not investigate why a test fails: do not read source code, tests or git history. Reporting the failing tests and their errors is the whole job.
 
 Status lines:
 The app shows each suite with an icon that changes as you work. It reads these status lines from your messages. Write each one exactly as shown, on its own line, without Markdown, and use the suite names exactly as they are in the list above:
 - Before you run anything: SUITES: <name> | <name> | ...
 - Just before you run a suite: RUNNING: <name>
 - Just after a suite finished: RESULT: <name> | passed   or   RESULT: <name> | failed
+- After a failed suite's RESULT line, one line per failing test: FAILED: <suite name> | <test name> | <the error, on one line, for example "expected 'reviewer', got '?'" and the file and line if the output gives them>
 
 Rules:
 - Read only. Do not edit, create or delete any file. Do not fix failing tests or the code they test.
