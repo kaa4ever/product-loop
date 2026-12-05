@@ -505,6 +505,19 @@ test("pending rework from UA Testing uses the bug specifications and is committe
   assert.ok(read(taskFile("3-implementation.md")).includes("## After UA Testing"));
 });
 
+test("each bug from UA Testing lists the failing tests written for it, or why it has none", async () => {
+  const tested = { title: "Empty name", kind: "edge-case", file: "src/greet.js", specification: "**Problem**: says 'hi undefined'.", tests: ["Unit | `test/greet.test.js` | greets an empty name"] };
+  const visual = { title: "Name not bold", kind: "spec-mismatch", file: "src/greet.js", specification: "**Problem**: plain text.", untested: "visual: it is styling" };
+  rework.sendBack(task, "uat", { bugs: [tested, visual] });
+  git("add", "-A");
+  git("commit", "-q", "-m", "earlier");
+  fake.queue([implementer("Fixed both.", { "src/greet.js": "fixed\n" }), tester()]);
+  await run();
+  const prompt = flag(fake.calls()[0].args, "-p");
+  assert.ok(prompt.includes("**Failing tests**: they fail now, and must pass once the bug is fixed.\n- Unit | `test/greet.test.js` | greets an empty name"));
+  assert.ok(prompt.includes("**Failing tests**: none. visual: it is styling"));
+});
+
 test("stopping a rework run keeps the pending rework for the next run", async () => {
   rework.sendBack(task, "review", { issues: [], instructions: "Do it." });
   fake.queue([hang({ "src/greet.js": "half\n" })]);

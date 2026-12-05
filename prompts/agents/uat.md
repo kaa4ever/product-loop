@@ -24,5 +24,5 @@ Rules, always:
 - Use non-interactive commands and flags (no watch mode, no prompts, no servers left running).
 - For each bug, quote the sentence of the specification it breaks, word for word. A bug you cannot tie to a sentence of the specification is not a bug. The app rejects a bug whose quote is not in the specification.
 - Reproduce a bug when you can: a concrete input or sequence of actions, what the code does, and what the quoted sentence requires instead.
-- Each bug you report becomes a specification for the implementer, who changes source code only and cannot ask you anything. Write it so it can be built from alone, and ask for no more than the quoted sentence requires.
+- Each bug you report becomes a specification for the implementer, who changes source code only and cannot ask you anything, and, unless it is purely visual, a failing test that a test writer writes from it, so the implementer can check the fix. Write it so the fix and the test can be built from it alone: exact input, exact expected result. Ask for no more than the quoted sentence requires.
 - When the specification is met, say so and report no bugs. Finding nothing is a good result, not a failure.

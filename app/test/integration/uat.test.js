@@ -1,7 +1,8 @@
 // Integration tests for the "UA Testing" step (modules/uat/uat.js) against a fake
 // `claude` CLI, in a temporary git project on the task's branch, with the task implemented, committed and reviewed.
 // The fake answers each agent run in turn (fake.queue) and can change files like an agent would.
-// The step is read-only: the bugs it finds are saved as pending rework and send the task back.
+// The hunt is read-only. A test writer writes a failing test for each bug it finds (kept only when each fails
+// because of its bug); the bugs are saved as pending rework, committed, and send the task back.
 const { test, beforeEach, afterEach, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
@@ -87,12 +88,22 @@ const bug = { title: "Each page has one result too many", kind: "off-by-one", fi
 const clean = (summary = "No bugs.", writes = {}) => ({ stdout: streamed({ summary, bugs: [] }, { session: "hunt" }), writes });
 const buggy = (bugs = [bug], writes = {}) => ({ stdout: streamed({ summary: "Found bugs.", bugs }, { session: "hunt" }), writes });
 const hang = (writes = {}) => ({ hang: true, writes });
+// The test writer's answer, and the tester's verifying answer.
+const pageTest = { bug: 1, suite: "Unit", file: "test/page.test.js", name: "a page has at most 10 results", scenario: "page 1 of 25 rows shows 10 rows", change: "new" };
+const writesTests = (tests = [pageTest], { untested = [], writes = { "test/page.test.js": "a new test\nit('a page has at most 10 results')\n" } } = {}) =>
+  ({ stdout: streamed({ summary: "Wrote tests for the bugs.", tests, untested }, { session: "writer" }), writes });
+const verifies = (tests = [pageTest], { failed = true, rightReason = true, otherFailures = [] } = {}) =>
+  ({ stdout: streamed({ summary: "Ran the suites.", tests: tests.map((t) => ({ suite: t.suite, file: t.file, name: t.name, failed, rightReason, reason: "expected 10, got 11" })), otherFailures }) });
+// A hunt with bugs, followed by a failing test written and verified for the first one.
+const buggyAndTested = (bugs = [bug], writes = {}) => [buggy(bugs, writes), writesTests(), verifies()];
+const withTests = (b, tests = [pageTest]) => ({ ...b, tests: tests.map((t) => `${t.suite} | \`${t.file}\` | ${t.name}`) });
 
 const systemPrompt = (call) => flag(call.args, "--system-prompt");
 const who = (call) =>
   systemPrompt(call).startsWith("You are the UAT agent") ? "uat"
   : systemPrompt(call).startsWith("You are the implementer agent") ? "implementer"
   : systemPrompt(call).startsWith("You are the test agent") ? "tester"
+  : systemPrompt(call).startsWith("You are the test writer agent") ? "test-writer"
   : "?";
 const phases = () => events.filter((e) => e.kind === "phase").map((e) => e.phase);
 
@@ -148,18 +159,18 @@ test("everything the UAT agent changes outside the task folder is thrown away", 
 // --- Bugs send the task back to Implement ---------------------------------------------
 
 test("the bug specifications are saved as pending rework and the step ends sent back, without running the implementer", async () => {
-  fake.queue([buggy([bug], { "repro.js": "script\n" })]);
+  fake.queue(buggyAndTested([bug], { "repro.js": "script\n" }));
   const answer = await run();
-  assert.deepEqual(answer, { result: { ok: false, sentBack: true, summary: "Found bugs.", bugs: [bug] } });
-  assert.deepEqual(fake.calls().map(who), ["uat"]);
+  assert.deepEqual(answer, { result: { ok: false, sentBack: true, summary: "Found bugs.", bugs: [withTests(bug)] } });
+  assert.deepEqual(fake.calls().map(who), ["uat", "test-writer", "tester"]);
   assert.equal(exists("repro.js"), false);
-  assert.deepEqual(rework.pendingRework(task), { from: "uat", bugs: [bug] });
+  assert.deepEqual(rework.pendingRework(task), { from: "uat", bugs: [withTests(bug)] });
   const report = read(taskFile("4-uat.md"));
   assert.ok(report.includes("## Hunt 1: 1 bug, sent back to Implement") && report.includes(bugSpec), "the bug specifications are kept in the report");
 });
 
 test("a later hunt gets the earlier findings, and its report is added to the earlier ones", async () => {
-  fake.queue([buggy()]);
+  fake.queue(buggyAndTested());
   await run();
   rework.clearRework(task);
   events = [];
@@ -184,9 +195,9 @@ test(`after ${rework.maxGoBacks} go-backs, counting both reviewers, a hunt that 
 test("bugs without a title or specification are dropped, and an unknown kind becomes other", async () => {
   const rule = "Page numbers start at 1.";
   const odd = [{ title: "", kind: "edge-case", file: "a.js", specification: "x", specRule: rule }, { title: "Empty list", kind: "weird", file: "src/page.js", specification: "Crashes on [].", specRule: rule }];
-  fake.queue([buggy(odd)]);
+  fake.queue([buggy(odd), writesTests([], { untested: [{ bug: 1, reason: "visual: it is how the list looks" }], writes: {} })]);
   const answer = await run();
-  assert.deepEqual(answer.result.bugs, [{ title: "Empty list", kind: "other", file: "src/page.js", specification: "Crashes on [].", specRule: rule }]);
+  assert.deepEqual(answer.result.bugs, [{ title: "Empty list", kind: "other", file: "src/page.js", specification: "Crashes on [].", specRule: rule, untested: "visual: it is how the list looks" }]);
 });
 
 // --- Stopping --------------------------------------------------------------------
@@ -249,7 +260,7 @@ test("an agent error fails the step with the error", async () => {
 test("each hunt is added to the loop trace: how it ended, which bugs were found before, and which spec sentence each breaks", async () => {
   const again = { ...bug, earlier: "not fixed: go-back 1" };
   const other = { ...bug, title: "Page 1 is shown as page 0", earlier: "new", specRule: "Page numbers start at 1." };
-  fake.queue([buggy([again, other])]);
+  fake.queue([...buggyAndTested([again, other])]);
   await run();
   const log = read(taskFile("logs/loop.log"));
   assert.match(log, /UA Testing, hunt 1: 2 bugs, sent back to Implement \(go-back 1 of 3\)/);
@@ -274,8 +285,102 @@ test("a bug that does not quote the specification is rejected: it is reported, b
 });
 
 test("a quoted bug is sent back and a rejected one is not, in the same hunt", async () => {
-  fake.queue([buggy([bug, { ...bug, title: "Tables lose their rows", specRule: "" }])]);
+  fake.queue(buggyAndTested([bug, { ...bug, title: "Tables lose their rows", specRule: "" }]));
   const answer = await run();
-  assert.deepEqual(answer.result.bugs, [bug]);
-  assert.deepEqual(rework.pendingRework(task), { from: "uat", bugs: [bug] });
+  assert.deepEqual(answer.result.bugs, [withTests(bug)]);
+  assert.deepEqual(rework.pendingRework(task), { from: "uat", bugs: [withTests(bug)] });
+});
+
+// --- Failing tests for the bugs ----------------------------------------------------------
+
+test("a failing test is written for each bug, checked to fail, added to the failing tests list and committed with the report", async () => {
+  fake.queue(buggyAndTested([bug], { "repro.js": "script\n" }));
+  await run();
+  const [, writer, verifier] = fake.calls();
+  assert.equal(flag(writer.args, "--resume"), undefined, "the test writer starts a new conversation");
+  const writePrompt = flag(writer.args, "-p");
+  for (const part of [spec.trim(), bugSpec, failingTests.trim(), "Unit: npm test", "### Bug 1: Each page has one result too many", "purely visual"]) assert.ok(writePrompt.includes(part), part);
+  assert.ok(!writePrompt.includes("{{"), "every placeholder is filled in");
+  const verifyPrompt = flag(verifier.args, "-p");
+  assert.ok(verifyPrompt.includes("- Unit | test/page.test.js | a page has at most 10 results") && !verifyPrompt.includes("{{"));
+
+  assert.match(read("test/page.test.js"), /a page has at most 10 results/, "the test is kept");
+  assert.equal(read("src/page.js"), built, "the bug is not fixed");
+  const list = read(taskFile("2-failing-tests.md"));
+  assert.ok(list.startsWith(failingTests.trim()), "the task's own tests stay listed first");
+  assert.ok(list.includes("## Added by UA Testing, hunt 1") && list.includes("- Unit | `test/page.test.js` | a page has at most 10 results: page 1 of 25 rows shows 10 rows"));
+  const report = read(taskFile("4-uat.md"));
+  assert.ok(report.includes("**Failing tests**") && report.includes("Unit | `test/page.test.js` | a page has at most 10 results") && report.includes("### Failing tests"));
+
+  assert.equal(status(), "", "everything is committed");
+  assert.equal(git("log", "-1", "--format=%s%n%b").trim(), "UA Testing: Write failing tests\nHunt 1");
+  assert.deepEqual(events.filter((e) => e.kind === "commit"), [{ kind: "commit", message: "UA Testing: Write failing tests" }]);
+  assert.deepEqual(phases(), ["hunting", "writing-tests", "verifying-tests"]);
+  assert.deepEqual(events.find((e) => e.kind === "bug-tests"), { kind: "bug-tests", tests: 1, kept: true });
+  assert.ok(read(taskFile("logs/loop.log")).includes("failing tests: 1 test kept, for 1 bug"));
+});
+
+test("the test writer changes test files only: any other file it changes is put back", async () => {
+  fake.queue([buggy(), writesTests([pageTest], { writes: { "test/page.test.js": "a new test\n", "src/page.js": "fixed\n", "src/helper.js": "x\n" } }), verifies()]);
+  await run();
+  assert.equal(read("src/page.js"), built);
+  assert.equal(exists("src/helper.js"), false);
+  assert.ok(events.some((e) => e.kind === "note" && e.text.includes("not tests") && e.text.includes("src/helper.js")));
+});
+
+test("tests that do not fail because of their bug are not kept: the bugs go back without them", async () => {
+  fake.queue([buggy(), writesTests(), verifies([pageTest], { failed: false })]);
+  const answer = await run();
+  assert.equal(answer.result.sentBack, true);
+  const [sent] = rework.pendingRework(task).bugs;
+  assert.equal(sent.tests, undefined);
+  assert.match(sent.untested, /not kept/);
+  assert.equal(read("test/page.test.js"), "a new test\n", "the test file is put back");
+  assert.ok(!read(taskFile("2-failing-tests.md")).includes("Added by UA Testing"));
+  assert.ok(read(taskFile("4-uat.md")).includes("passes, so it does not catch the bug"));
+  assert.equal(status(), "", "the report is still committed");
+  assert.deepEqual(events.find((e) => e.kind === "bug-tests"), { kind: "bug-tests", tests: 1, kept: false });
+});
+
+test("another test failing after the tests are written means none is kept", async () => {
+  fake.queue([buggy(), writesTests(), verifies([pageTest], { otherFailures: ["Unit: old test: broke"] })]);
+  await run();
+  assert.equal(read("test/page.test.js"), "a new test\n");
+  assert.ok(read(taskFile("4-uat.md")).includes("other test fails: Unit: old test: broke"));
+});
+
+test("a purely visual bug gets no test, and no tester runs", async () => {
+  const visual = { ...bug, title: "Page numbers are not bold", kind: "spec-mismatch" };
+  fake.queue([buggy([visual]), writesTests([], { untested: [{ bug: 1, reason: "visual: it is styling" }], writes: {} })]);
+  const answer = await run();
+  assert.deepEqual(fake.calls().map(who), ["uat", "test-writer"]);
+  assert.deepEqual(answer.result.bugs, [{ ...visual, untested: "visual: it is styling" }]);
+  assert.ok(!read(taskFile("2-failing-tests.md")).includes("Added by UA Testing"));
+  assert.ok(read(taskFile("4-uat.md")).includes("**Failing tests**: none. visual: it is styling"));
+});
+
+test("no tests are written when the go-backs are used up", async () => {
+  for (let i = 0; i < rework.maxGoBacks; i++) rework.sendBack(task, "uat", { bugs: [] });
+  rework.clearRework(task);
+  fake.queue([buggy()]);
+  await run();
+  assert.deepEqual(fake.calls().map(who), ["uat"]);
+});
+
+test("stopping while the tests are written puts every file back, and nothing is committed", async () => {
+  fake.queue([buggy(), hang({ "test/page.test.js": "half a test\n" })]);
+  const head = git("rev-parse", "HEAD").trim();
+  const pending = run();
+  await waitFor(() => read("test/page.test.js") === "half a test\n", "the test writer to start");
+  stop();
+  const answer = await pending;
+  assert.equal(answer.stopped, true);
+  assert.equal(read("test/page.test.js"), "a new test\n");
+  assert.equal(git("rev-parse", "HEAD").trim(), head);
+});
+
+test("an error while the tests are written puts the test files back", async () => {
+  fake.queue([buggy(), { stdout: JSON.stringify({ type: "result", is_error: true, result: "Rate limited." }) + "\n", writes: { "test/page.test.js": "half a test\n" } }]);
+  assert.deepEqual(await run(), { error: "Rate limited." });
+  assert.equal(read("test/page.test.js"), "a new test\n");
 });

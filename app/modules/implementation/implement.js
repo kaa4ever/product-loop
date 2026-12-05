@@ -4,7 +4,7 @@
 //      (prompts/4-1-implement.md). It does not ask questions.
 //      When a reviewer sent the task back (pending rework, shared/rework.js), a new implementer conversation
 //      builds from the reviewer's findings instead: prompts/6-2-address-review.md after Review,
-//      prompts/5-2-fix-bugs.md after UA Testing.
+//      prompts/5-4-fix-bugs.md after UA Testing.
 //   2. A separate "tester" agent runs all configured suites (prompts/4-2-run-tests.md). Both the existing
 //      tests and the task's new tests must pass.
 //   3. If any test fails, the implementer fixes the code in the same conversation
@@ -44,7 +44,7 @@ const testPromptFile = path.join(promptsDir, "4-2-run-tests.md");
 const fixPromptFile = path.join(promptsDir, "4-3-fix-failing-tests.md");
 const reworkPromptFiles = {
   review: path.join(promptsDir, "6-2-address-review.md"),
-  uat: path.join(promptsDir, "5-2-fix-bugs.md"),
+  uat: path.join(promptsDir, "5-4-fix-bugs.md"),
 };
 const reworkHeadings = { review: "After review", uat: "After UA Testing" };
 const maxFixRounds = 10;
@@ -111,8 +111,14 @@ function putBackTestFiles(snap, listed) {
 const bullets = (items) => items.map((i) => `- ${i}`).join("\n");
 const issueLine = (i) => `${i.kind} | \`${i.file}\` | ${i.problem}`;
 const bugLine = (b) => `${b.kind} | \`${b.file}\` | ${b.title}`;
-// The bug specifications, numbered, each under its own heading.
-const bugSpecs = (bugs) => bugs.map((b, i) => `### Bug ${i + 1}: ${b.title}\n\n${b.kind} · \`${b.file}\`\n\n${String(b.specification || "").trim()}`).join("\n\n");
+// The bug specifications, numbered, each under its own heading, with the failing tests UA Testing wrote for
+// it (b.tests: "suite | `file` | name" lines), or why it has none (b.untested).
+const bugTests = (b) =>
+  Array.isArray(b.tests) && b.tests.length ? `**Failing tests**: they fail now, and must pass once the bug is fixed.\n${bullets(b.tests)}`
+  : b.untested ? `**Failing tests**: none. ${b.untested}`
+  : "";
+const bugSpecs = (bugs) =>
+  bugs.map((b, i) => [`### Bug ${i + 1}: ${b.title}`, `${b.kind} · \`${b.file}\``, String(b.specification || "").trim(), bugTests(b)].filter(Boolean).join("\n\n")).join("\n\n");
 
 const fill = (file, values) =>
   Object.entries(values).reduce((text, [k, v]) => text.replaceAll(`{{${k}}}`, () => v), fs.readFileSync(file, "utf8"));

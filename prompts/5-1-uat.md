@@ -1,4 +1,4 @@
-UA test a task that was just built. All the project's test suites pass. Check that the task does what its specification says, and nothing else: the specification is your test plan. This is hunt {{round}} of at most {{rounds}}. You only test: you do not fix anything. Your bug specifications send the task back to the implementer, and a new hunt follows, so report only bugs against the specification.
+UA test a task that was just built. All the project's test suites pass. Check that the task does what its specification says, and nothing else: the specification is your test plan. This is hunt {{round}} of at most {{rounds}}. You only test: you do not fix anything. Your bug specifications send the task back to the implementer, and a new hunt follows, so report only bugs against the specification. Before that, a test writer turns each bug into a failing automated test (unless the bug is purely visual), from its Reproduce and Expected parts, so make those exact.
 
 Work in this order.
 

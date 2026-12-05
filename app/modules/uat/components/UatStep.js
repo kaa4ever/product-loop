@@ -1,6 +1,7 @@
 // The "UA Testing" step. Its icon only shows the step's state: the step is run, paused and stopped
 // from the loop's play / pause button next to the task title (modules/loop/).
-// Clicking the rest of the card shows or hides its items: one status line per bug hunt, round of fixing bugs,
+// Clicking the rest of the card shows or hides its items: one status line per bug hunt, writing and checking
+// the failing tests for its bugs, round of fixing bugs (older runs),
 // test run and fix, and the result as the last item. The details are in the Agent Chat.
 // The title stays the same, and the step stays open while it works. Earlier runs (also those saved in the
 // task folder) stay listed above the latest one. A step with a finished run (also one sent back, or saved earlier) has a "+ Log details" link at its
@@ -15,7 +16,7 @@ import { store as implementation } from "../../implementation/renderer.js";
 import { store, canStart, readLog, openLog } from "../renderer.js";
 
 const results = { done: ["No bugs found", "passed"], failed: ["UA Testing failed", "failed"], "sent-back": ["Sent back to Implement", "returned"] };
-const itemNames = { hunting: "Hunting for bugs", "fixing-bugs": "Fixing bugs", testing: "Running tests", fixing: "Fixing failing tests" };
+const itemNames = { hunting: "Hunting for bugs", "writing-tests": "Writing failing tests for the bugs", "verifying-tests": "Checking that the tests fail", "fixing-bugs": "Fixing bugs", testing: "Running tests", fixing: "Fixing failing tests" };
 
 // The items of one run: one line per round, and the result.
 function RunItems({ state, items = [], earlier }) {

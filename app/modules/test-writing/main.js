@@ -19,6 +19,7 @@ const { agent } = require("../../shared/agents");
 const { readConfig, taskExists, taskPath } = require("../../shared/project");
 const { readSpec, failingTestsFileName } = require("../../shared/spec");
 const { registerStepLogs } = require("../../shared/logs");
+const { testFields, verifySchema, combine, testLine, testList } = require("./tests");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const writePromptFile = path.join(promptsDir, "3-1-write-failing-tests.md");
@@ -26,8 +27,6 @@ const verifyPromptFile = path.join(promptsDir, "3-2-verify-failing-tests.md");
 const testsFileName = failingTestsFileName;
 const writer = agent("test-writer");
 const tester = agent("tester");
-
-const testFields = { suite: { type: "string" }, file: { type: "string" }, name: { type: "string" } };
 
 const writeSchema = {
   type: "object",
@@ -47,23 +46,6 @@ const writeSchema = {
   required: ["summary", "tests", "removed", "visualOnly"],
 };
 
-const verifySchema = {
-  type: "object",
-  properties: {
-    summary: { type: "string" },
-    tests: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: { ...testFields, failed: { type: "boolean" }, rightReason: { type: "boolean" }, reason: { type: "string" } },
-        required: ["suite", "file", "name", "failed", "rightReason", "reason"],
-      },
-    },
-    otherFailures: { type: "array", items: { type: "string" } },
-  },
-  required: ["summary", "tests", "otherFailures"],
-};
-
 let current = null; // the running agent, if any
 
 // Runs one agent and resolves with its final answer. Throws { stopped: true } when stopped.
@@ -80,20 +62,6 @@ async function runAgent(who, prompt, opts) {
   }
 }
 
-const key = (t) => `${t.file}\n${t.name}`.trim().toLowerCase();
-
-// Joins what was written with how it ran. Each test gets a state:
-// "red" (fails because the behaviour is missing: what we want), "passed" or "broken" (fails for another reason).
-function combine(written, verified) {
-  const found = new Map(verified.tests.map((t) => [key(t), t]));
-  return written.map((t) => {
-    const v = found.get(key(t));
-    if (!v) return { ...t, state: "broken", reason: "Not found in the test output." };
-    const state = !v.failed ? "passed" : v.rightReason ? "red" : "broken";
-    return { ...t, state, reason: v.reason };
-  });
-}
-
 function saveTests(task, tests, removed, summary) {
   const lines = [
     "# Failing tests",
@@ -102,7 +70,7 @@ function saveTests(task, tests, removed, summary) {
       ? [
           "Written or updated before the task was built. Each one fails now and must pass once the task is done.",
           "",
-          ...tests.map((t) => `- ${t.suite} | \`${t.file}\` | ${t.name}: ${t.change === "updated" ? "(updated) " : ""}${t.scenario}`),
+          ...tests.map(testLine),
         ]
       : ["None. The task is purely visual, so no new tests were written. Every existing test must still pass once the task is done."]),
     "",
@@ -145,8 +113,7 @@ function register() {
       send({ kind: "tests", tests });
 
       send({ kind: "phase", phase: "verifying" });
-      const testList = tests.map((t) => `- ${t.suite} | ${t.file} | ${t.name}`).join("\n");
-      const verifyPrompt = fs.readFileSync(verifyPromptFile, "utf8").replace("{{suites}}", () => suiteList).replace("{{tests}}", () => testList);
+      const verifyPrompt = fs.readFileSync(verifyPromptFile, "utf8").replace("{{suites}}", () => suiteList).replace("{{tests}}", () => testList(tests));
       const verified = await runAgent(tester, verifyPrompt, { schema: verifySchema, onEvent: send, log });
 
       const result = combine(tests, verified);

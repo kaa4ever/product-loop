@@ -1,9 +1,10 @@
 // UA Testing: state and actions for the "UA Testing" step (components/UatStep.js).
 // It runs as part of the loop (modules/loop/) after the "Implement" step is done; "Review" follows.
 // A fresh UAT agent tests the task against its specification only, and writes a bug specification for each bug.
-// It changes nothing: with bugs, the step ends "sent back" and the loop goes back to Implement, which fixes
-// them; then this step and Review run again (reopen). After maxGoBacks go-backs, bugs fail the step.
-// The step lists one line per hunt ("Hunting for bugs"), and the result.
+// With bugs, a test writer writes a failing test for each one (not for purely visual bugs), which is kept and
+// committed if it fails because of the bug. The step ends "sent back" and the loop goes back to Implement,
+// which fixes them; then this step and Review run again (reopen). After maxGoBacks go-backs, bugs fail the step.
+// The step lists one line per hunt ("Hunting for bugs"), per writing and checking of the bugs' tests, and the result.
 // The Agent Chat shows only high-level progress: the agents' short messages and the app's notes.
 import { onTaskOpened } from "../testing/renderer.js";
 import { store as implementation } from "../implementation/renderer.js";
@@ -15,7 +16,7 @@ export const maxGoBacks = 3; // as in shared/rework.js
 const fresh = () => ({
   state: "idle", // idle, working, done, failed or sent-back (the loop then goes back to Implement)
   open: false, // whether the items are shown under the step
-  items: [], // [{ key, phase, state }], phase: hunting (fixing-bugs, testing or fixing in older runs); state: pending, running, passed or failed
+  items: [], // [{ key, phase, state }], phase: hunting, writing-tests or verifying-tests (fixing-bugs, testing or fixing in older runs); state: pending, running, passed or failed
   ran: false, // whether the step ran (or was stopped) since the task was opened: shows its items and result
   history: [], // earlier runs, oldest first, kept viewable: [{ state, items }]
 });
@@ -47,8 +48,16 @@ api.onProgress((p) => {
     finishItem();
     run.set(({ items }) => ({ items: [...items, { key: items.length, phase: p.phase, state: "running" }] }));
     if (p.phase === "hunting") return runChat.say("note", p.round > 1 ? `Hunt ${p.round}: a new UAT agent checks the fixes.` : "The UAT agent tests the task against its specification.");
+    if (p.phase === "writing-tests") return runChat.say("note", "The test writer writes a failing test for each bug, except purely visual ones.");
+    if (p.phase === "verifying-tests") return runChat.say("note", "The test agent checks that each new test fails because of its bug.");
     return;
   }
+  if (p.kind === "bug-tests") {
+    finishItem(p.kept || !p.tests ? "passed" : "failed");
+    if (p.kept) return runChat.say("note", `${plural(p.tests, "failing test")} written for the bugs, and kept.`);
+    return runChat.say("note", p.tests ? "The tests written for the bugs did not fail because of them, so they were not kept." : "No failing tests were written: the bugs are visual, or cannot be tested with the suites.");
+  }
+  if (p.kind === "commit") return runChat.say("note", `Committed: ${p.message}`);
   if (p.kind === "hunt") {
     finishItem(p.bugs ? "failed" : "passed");
     return runChat.say("note", p.bugs ? `The UAT agent found ${plural(p.bugs, "bug")} and wrote a specification for each.` : "The UAT agent found no bugs.");
@@ -100,7 +109,8 @@ async function check(task) {
     }
     const list = bugs.map((b) => `- ${b.file}: ${b.title}`).join("\n");
     if (sentBack) {
-      runChat.say("note", `The UAT agent found ${plural(bugs.length, "bug")}. Its changes were thrown away, and the task goes back to Implement with a specification for each:\n${list}`);
+      const tested = bugs.filter((b) => b.tests?.length).length;
+      runChat.say("note", `The UAT agent found ${plural(bugs.length, "bug")}. Its changes were thrown away, and the task goes back to Implement with a specification for each${tested ? `, and failing tests for ${plural(tested, "bug")}` : ""}:\n${list}`);
       return run.set({ state: "sent-back", open: false });
     }
     finishItem("failed");
