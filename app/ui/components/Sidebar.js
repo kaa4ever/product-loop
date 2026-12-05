@@ -24,15 +24,33 @@ async function removeTask(value) {
   refreshTasks();
 }
 
+// The folder name of the running task when it is a ready task, otherwise null.
+function runningReadyName(running) {
+  return String(running || "").startsWith("ready/") ? running.slice("ready/".length) : null;
+}
+
 // The ready tasks in their saved order, with the running task at the top.
 function readyList(names, running) {
-  const runningName = String(running || "").startsWith("ready/") ? running.slice("ready/".length) : null;
+  const runningName = runningReadyName(running);
   if (!names.includes(runningName)) return { names, pinned: 0 };
   return { names: [runningName, ...names.filter((name) => name !== runningName)], pinned: 1 };
 }
 
+// The order to save after a drag: the running task is only shown at the top while it runs,
+// so it keeps the place it has in the saved order and the other tasks take their dragged order.
+function orderToSave(draggedNames, savedNames, running) {
+  const runningName = runningReadyName(running);
+  const savedIndex = savedNames.indexOf(runningName);
+  if (savedIndex < 0) return draggedNames;
+  const others = draggedNames.filter((name) => name !== runningName);
+  others.splice(savedIndex, 0, runningName);
+  return others;
+}
+
 // Saves the order the ready tasks were dragged into, showing it at once.
-async function reorderReady(names) {
+async function reorderReady(draggedNames) {
+  const { tasks, running } = shell.get();
+  const names = orderToSave(draggedNames, tasks.ready, running);
   shell.set((s) => ({ tasks: { ...s.tasks, ready: names } }));
   const data = await window.work.saveReadyOrder(names);
   if (data?.error) say("error", "Error: " + data.error);
