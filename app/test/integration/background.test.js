@@ -264,6 +264,22 @@ test("the loop keeps running through all its steps while the user is on a draft,
   assert.equal(shell.get().view, "editor");
 });
 
+test("the running task is listed at the top of Ready, above the tasks the order puts before it", async () => {
+  assert.deepEqual(namesOf("Ready"), ["Greet by name", "Dark mode", "Sign in", "Export csv", "Search"], "the saved order before the run");
+
+  await startTask("Sign in");
+  assert.deepEqual(runs, ["testing"], "the loop started");
+  assert.deepEqual(
+    namesOf("Ready"),
+    ["Sign in", "Greet by name", "Dark mode", "Export csv", "Search"],
+    "the running task sticks to the top; the others keep their order",
+  );
+
+  click(rowOf("Tasks", "A draft"));
+  await settle();
+  assert.equal(namesOf("Ready")[0], "Sign in", "it stays at the top while the user is elsewhere");
+});
+
 test("another ready task cannot run while a task runs, neither task shows an Agent Chat, and going back shows the live run", async () => {
   await startTask("Export csv");
   testingApi.progress({ kind: "text", text: "Running the Unit suite." });
