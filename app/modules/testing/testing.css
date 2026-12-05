@@ -77,6 +77,16 @@
 .step-body h1 { font-size: 26px; } .step-body h2 { font-size: 21px; } .step-body h3 { font-size: 18px; }
 .step-body > :first-child { margin-top: 0; }
 
+/* The finished spec, with its Copy button in the top right corner (components/CopyButton.js). */
+.spec-body { position: relative; }
+.spec-body .step-body { padding-right: 64px; }
+.copy-button {
+  position: absolute; top: 12px; right: 16px; display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; padding: 0; border-radius: 6px; background: transparent; color: var(--muted);
+}
+.copy-button:hover { color: var(--text); background: var(--hover); }
+.copy-button svg { width: 16px; height: 16px; }
+
 /* "+ Log details" at the bottom of a completed step (ui/components/LogDetails.js), and the agent log it shows. */
 .log-details { padding: 0 24px 16px 84px; cursor: auto; }
 .suite-list + .log-details { margin-top: -8px; }

@@ -250,6 +250,50 @@ export function renderMarkdown(text) {
   return DOMPurify.sanitize(marked.parse(text || ""));
 }
 
+// Markdown as plain text: the words without Markdown symbols, and with images left out.
+export function markdownToPlainText(text) {
+  return blocksText(marked.lexer(text || ""), "\n\n");
+}
+
+// Block tokens (headings, paragraphs, lists...) as text, one block per line or paragraph.
+function blocksText(tokens, separator) {
+  return tokens.map(blockText).filter(Boolean).join(separator);
+}
+
+function blockText(token) {
+  switch (token.type) {
+    case "list":
+      return token.items.map((item) => blocksText(item.tokens, "\n")).join("\n");
+    case "table":
+      return [token.header, ...token.rows].map((cells) => cells.map((cell) => inlineText(cell.tokens)).join("\t")).join("\n");
+    case "code":
+      return token.text;
+    case "blockquote":
+      return blocksText(token.tokens, "\n\n");
+    default:
+      return token.tokens ? inlineText(token.tokens).trim() : "";
+  }
+}
+
+// Inline tokens (text, emphasis, links...) as text. Marked gives text with HTML entities, so they are decoded.
+function inlineText(tokens) {
+  return tokens
+    .map((token) => {
+      if (token.type === "image") return "";
+      if (token.type === "br") return "\n";
+      if (token.tokens) return inlineText(token.tokens);
+      return decodeEntities(token.text || "");
+    })
+    .join("");
+}
+
+// A textarea reads its content as plain text, so no markup in it is ever run or loaded.
+function decodeEntities(text) {
+  const decoder = document.createElement("textarea");
+  decoder.innerHTML = text;
+  return decoder.value;
+}
+
 // "3-dark-mode-toggle" -> "Dark mode toggle"
 export function prettyName(name) {
   const words = name.replace(/^\d+-/, "").replace(/-/g, " ");
