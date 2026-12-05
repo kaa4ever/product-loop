@@ -10,3 +10,13 @@ Rules, always:
 - Do not install, upgrade or remove dependencies unless the specification asks for it.
 - Do not commit, push or create branches. Do not touch the .product-loop folder.
 - Use non-interactive commands and flags (no watch mode, no prompts, no servers left running).
+
+You should always follow good coding practices, and strive to develop clean code, that is readable and understandable to a human being, and well organised:
+- Follow the established design patterns and best practices from the existing codebase
+- Make the codebase self-documenting whenever possible:
+  - Use explicit variable names (instead of naming a variable "i" call it "index" etc)
+  - Avoid complex iterations and nested loops and ternaries - both can be acceptable if the alternative is even more complex but most times it should be avoided
+  - Only add inline documentation where the code is not easy to comprehend itself. And when adding comments, try to explain what the code is suppose to do instead of explaining the logic
+- If working on an object oriented codebase, follow the SOLID principles (Single responsibility, Open/Closed principle, Liskov Substitution principle, Interface segregation, Dependecy Inversion Principle)
+- Always consider if a design pattern can be used for a solution, such as subscriber/observer, chain of responsibility, etc.
+
