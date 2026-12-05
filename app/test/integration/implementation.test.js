@@ -137,7 +137,7 @@ test("the implementer writes the code, then a test agent runs all suites, and th
   assert.equal(running(), false);
 });
 
-test("when the tests pass, what was built and the source files changed are saved for the Review step", async () => {
+test("when the tests pass, what was built and the source files changed are saved for the Code Review step", async () => {
   fake.queue([implementer("Added the name.", { "src/greet.js": "module.exports = (n) => `hi ${n}`;\n", "src/name.js": "x\n" }), tester()]);
   await run();
   const saved = read(`.product-loop/tasks/${task}/3-implementation.md`);
@@ -145,7 +145,7 @@ test("when the tests pass, what was built and the source files changed are saved
   assert.match(saved, /## Changed files\n\n- `src\/greet.js`\n- `src\/name.js`\n$/, "only the source files changed for the task, no test files");
 });
 
-test("a failed implementation saves no record for the Review step", async () => {
+test("a failed implementation saves no record for the Code Review step", async () => {
   const failure = "Unit: x: fails";
   fake.queue([implementer("Try."), tester([failure]), ...Array.from({ length: maxFixRounds }, () => [implementer("Fix."), tester([failure])]).flat()]);
   await run();
@@ -457,7 +457,7 @@ test("stopping undoes the commits the step already made and resets the branch to
   assert.ok(exists(taskFile("logs/implementer.log")), "the task folder keeps its current files");
 });
 
-test("pending rework from Review is built in a new conversation, committed as Review: Implement, and cleared", async () => {
+test("pending rework from Code Review is built in a new conversation, committed as Code Review: Implement, and cleared", async () => {
   git("commit", "-q", "--allow-empty", "-m", "Implement");
   write(taskFile("3-implementation.md"), "# Implementation\n\nAdded the name.\n\n## Changed files\n\n- `src/greet.js`\n");
   const issue = { kind: "test-gaming", file: "src/greet.js", problem: "Only greets Ann." };
@@ -483,7 +483,7 @@ test("pending rework from Review is built in a new conversation, committed as Re
   assert.ok(prompt.includes(git("rev-parse", "main").trim()), "it gets the base commit");
   assert.ok(!prompt.includes("{{"));
 
-  assert.deepEqual(subjects().slice(-2), ["Review: Implement - Fix tests", "Review: Implement"]);
+  assert.deepEqual(subjects().slice(-2), ["Code Review: Implement - Fix tests", "Code Review: Implement"]);
   assert.equal(rework.pendingRework(task), null, "the pending rework is cleared");
   assert.equal(rework.goBacks(task), 1, "the go-back is still counted");
   const record = read(taskFile("3-implementation.md"));
@@ -505,6 +505,20 @@ test("pending rework from UA Testing uses the bug specifications and is committe
   assert.ok(read(taskFile("3-implementation.md")).includes("## After UA Testing"));
 });
 
+test("each issue from Code Review lists the failing tests that prove it, or why it has none", async () => {
+  const proven = { kind: "bug", file: "src/greet.js", problem: "Bob is greeted as hi.", tests: ["Unit | `test/greet.test.js` | greets Bob"] };
+  const quality = { kind: "code-quality", file: "src/greet.js", problem: "A nested ternary.", untested: "Code quality: nothing to prove." };
+  rework.sendBack(task, "review", { issues: [proven, quality], instructions: "Greet every name." });
+  git("add", "-A");
+  git("commit", "-q", "-m", "earlier");
+  fake.queue([implementer("Fixed both.", { "src/greet.js": "fixed\n" }), tester()]);
+  await run();
+  const prompt = flag(fake.calls()[0].args, "-p");
+  assert.ok(prompt.includes("### Issue 1: bug · `src/greet.js`\n\nBob is greeted as hi.\n\n**Failing tests**: they fail now, and must pass once this is fixed.\n- Unit | `test/greet.test.js` | greets Bob"));
+  assert.ok(prompt.includes("### Issue 2: code-quality · `src/greet.js`\n\nA nested ternary.\n\n**Failing tests**: none. Code quality: nothing to prove."));
+  assert.ok(!prompt.includes("{{"));
+});
+
 test("each bug from UA Testing lists the failing tests written for it, or why it has none", async () => {
   const tested = { title: "Empty name", kind: "edge-case", file: "src/greet.js", specification: "**Problem**: says 'hi undefined'.", tests: ["Unit | `test/greet.test.js` | greets an empty name"] };
   const visual = { title: "Name not bold", kind: "spec-mismatch", file: "src/greet.js", specification: "**Problem**: plain text.", untested: "visual: it is styling" };
@@ -514,7 +528,7 @@ test("each bug from UA Testing lists the failing tests written for it, or why it
   fake.queue([implementer("Fixed both.", { "src/greet.js": "fixed\n" }), tester()]);
   await run();
   const prompt = flag(fake.calls()[0].args, "-p");
-  assert.ok(prompt.includes("**Failing tests**: they fail now, and must pass once the bug is fixed.\n- Unit | `test/greet.test.js` | greets an empty name"));
+  assert.ok(prompt.includes("**Failing tests**: they fail now, and must pass once this is fixed.\n- Unit | `test/greet.test.js` | greets an empty name"));
   assert.ok(prompt.includes("**Failing tests**: none. visual: it is styling"));
 });
 
@@ -541,7 +555,7 @@ test("rework is added to the loop trace: what the implementer was given, what it
   const answer = await run();
   assert.equal(answer.result.ok, true);
   const log = read(taskFile("logs/loop.log"));
-  assert.match(log, /Implement, rework from Review \(go-back 1 of 3\): done, all tests pass/);
+  assert.match(log, /Implement, rework from Code Review \(go-back 1 of 3\): done, all tests pass/);
   assert.ok(log.includes("given:\n    - Only greets Ann."));
   assert.ok(log.includes("- not fixed: Only greets Ann — The specification only names Ann."));
   assert.ok(log.includes("src/greet.js") && log.includes("src/new.js (new, not committed yet)"), "the code changed in the run");

@@ -1,9 +1,9 @@
 // UA Testing: state and actions for the "UA Testing" step (components/UatStep.js).
-// It runs as part of the loop (modules/loop/) after the "Implement" step is done; "Review" follows.
+// It runs as part of the loop (modules/loop/) after the "Implement" step is done; "Code Review" follows.
 // A fresh UAT agent tests the task against its specification only, and writes a bug specification for each bug.
 // With bugs, a test writer writes a failing test for each one (not for purely visual bugs), which is kept and
 // committed if it fails because of the bug. The step ends "sent back" and the loop goes back to Implement,
-// which fixes them; then this step and Review run again (reopen). After maxGoBacks go-backs, bugs fail the step.
+// which fixes them; then this step and Code Review run again (reopen). After maxGoBacks go-backs, bugs fail the step.
 // The step lists one line per hunt ("Hunting for bugs"), per writing and checking of the bugs' tests, and the result.
 // The Agent Chat shows only high-level progress: the agents' short messages and the app's notes.
 import { onTaskOpened } from "../testing/renderer.js";
@@ -52,7 +52,7 @@ api.onProgress((p) => {
     if (p.phase === "verifying-tests") return runChat.say("note", "The test agent checks that each new test fails because of its bug.");
     return;
   }
-  if (p.kind === "bug-tests") {
+  if (p.kind === "failing-tests") {
     finishItem(p.kept || !p.tests ? "passed" : "failed");
     if (p.kept) return runChat.say("note", `${plural(p.tests, "failing test")} written for the bugs, and kept.`);
     return runChat.say("note", p.tests ? "The tests written for the bugs did not fail because of them, so they were not kept." : "No failing tests were written: the bugs are visual, or cannot be tested with the suites.");
@@ -67,7 +67,7 @@ api.onProgress((p) => {
 });
 
 // Called with the task ("ready/name") right after no bugs were found, open or in the background.
-// The next step, Review, follows it in the loop.
+// The next step, Code Review, follows it in the loop.
 const doneListeners = new Set();
 export const onCorrect = (fn) => doneListeners.add(fn);
 

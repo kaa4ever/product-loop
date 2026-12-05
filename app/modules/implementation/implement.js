@@ -3,7 +3,7 @@
 //   1. The "implementer" agent reads the spec and the failing tests and writes the source code
 //      (prompts/4-1-implement.md). It does not ask questions.
 //      When a reviewer sent the task back (pending rework, shared/rework.js), a new implementer conversation
-//      builds from the reviewer's findings instead: prompts/6-2-address-review.md after Review,
+//      builds from the reviewer's findings instead: prompts/6-4-address-review.md after Code Review,
 //      prompts/5-4-fix-bugs.md after UA Testing.
 //   2. A separate "tester" agent runs all configured suites (prompts/4-2-run-tests.md). Both the existing
 //      tests and the task's new tests must pass.
@@ -15,7 +15,7 @@
 // back as it was when the step started (shared/snapshot.js), and it is told so.
 // Git (shared/git.js): each fix round that leaves changes is committed once its test run is done
 // ("<prefix>Implement - Fix tests"), and when all tests pass the step commits "<prefix>Implement". The prefix
-// names the reviewer that sent the task back ("Review: ", "UA Testing: "), if any.
+// names the reviewer that sent the task back ("Code Review: ", "UA Testing: "), if any.
 // When all tests pass, what was built and the source files it changed are saved in
 // <task folder>/3-implementation.md (shared/spec.js), for the reviewers, and the pending rework is cleared.
 // When the user stops the step, the branch goes back to the commit it was on when the step started: the
@@ -37,13 +37,14 @@ const { takeSnapshot, changedSince, restore, isTestFile } = require("../../share
 const gitRepo = require("../../shared/git");
 const rework = require("../../shared/rework");
 const { trace, brief } = require("../../shared/trace");
+const { findingTests } = require("../test-writing/finding-tests");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const implementPromptFile = path.join(promptsDir, "4-1-implement.md");
 const testPromptFile = path.join(promptsDir, "4-2-run-tests.md");
 const fixPromptFile = path.join(promptsDir, "4-3-fix-failing-tests.md");
 const reworkPromptFiles = {
-  review: path.join(promptsDir, "6-2-address-review.md"),
+  review: path.join(promptsDir, "6-4-address-review.md"),
   uat: path.join(promptsDir, "5-4-fix-bugs.md"),
 };
 const reworkHeadings = { review: "After review", uat: "After UA Testing" };
@@ -113,12 +114,11 @@ const issueLine = (i) => `${i.kind} | \`${i.file}\` | ${i.problem}`;
 const bugLine = (b) => `${b.kind} | \`${b.file}\` | ${b.title}`;
 // The bug specifications, numbered, each under its own heading, with the failing tests UA Testing wrote for
 // it (b.tests: "suite | `file` | name" lines), or why it has none (b.untested).
-const bugTests = (b) =>
-  Array.isArray(b.tests) && b.tests.length ? `**Failing tests**: they fail now, and must pass once the bug is fixed.\n${bullets(b.tests)}`
-  : b.untested ? `**Failing tests**: none. ${b.untested}`
-  : "";
 const bugSpecs = (bugs) =>
-  bugs.map((b, i) => [`### Bug ${i + 1}: ${b.title}`, `${b.kind} · \`${b.file}\``, String(b.specification || "").trim(), bugTests(b)].filter(Boolean).join("\n\n")).join("\n\n");
+  bugs.map((b, i) => [`### Bug ${i + 1}: ${b.title}`, `${b.kind} · \`${b.file}\``, String(b.specification || "").trim(), findingTests(b)].filter(Boolean).join("\n\n")).join("\n\n");
+// Code Review's issues, numbered, with the failing tests written for each, or why it has none.
+const issueList = (issues) =>
+  issues.map((issue, i) => [`### Issue ${i + 1}: ${issue.kind} · \`${issue.file}\``, String(issue.problem || "").trim(), findingTests(issue)].filter(Boolean).join("\n\n")).join("\n\n");
 
 const fill = (file, values) =>
   Object.entries(values).reduce((text, [k, v]) => text.replaceAll(`{{${k}}}`, () => v), fs.readFileSync(file, "utf8"));
@@ -177,7 +177,7 @@ function startPrompt({ task, pending, spec, failingTests, suiteList, files }) {
     const issues = Array.isArray(pending.issues) ? pending.issues : [];
     return fill(reworkPromptFiles.review, {
       ...values,
-      issues: bullets(issues.map(issueLine)) || "- (none listed)",
+      issues: issueList(issues) || "- (none listed)",
       instructions: String(pending.instructions || "").trim() || bullets(issues.map(issueLine)),
     });
   }
@@ -306,4 +306,4 @@ function stopAndRollBack() {
   }
 }
 
-module.exports = { implementTask, running, stop, stopAndRollBack, maxFixRounds, listedTestFiles, fill, bullets, issueLine, bugLine, bugSpecs };
+module.exports = { implementTask, running, stop, stopAndRollBack, maxFixRounds, listedTestFiles, fill, bullets, issueLine, bugLine, bugSpecs, issueList };

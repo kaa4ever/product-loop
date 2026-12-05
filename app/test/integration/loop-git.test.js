@@ -225,23 +225,23 @@ async function toUat() {
   return { run };
 }
 
-test("a review that sends the task back runs Implement, its commit, UA Testing and Review again, visibly", async () => {
+test("a review that sends the task back runs Implement, its commit, UA Testing and Code Review again, visibly", async () => {
   const { run } = await toUat();
   await answer(uatApi, noBugs);
   await answer(reviewApi, sentBackByReview);
   assert.equal(calls.at(-1), "implementation", "the loop is back at Implement");
   assert.equal(stateOf("implement-step"), "working", "Implement shows as running again");
-  assert.ok($("#implement-step").textContent.includes("Sent back by Review"), "it says which reviewer sent it back");
+  assert.ok($("#implement-step").textContent.includes("Sent back by Code Review"), "it says which reviewer sent it back");
   assert.equal($("#implement-step h2").textContent, "Implement");
   assert.ok(labelsOf("implement-step").includes("Implemented"), "the earlier pass stays readable");
   assert.ok(labelsOf("review-step").includes("Sent back to Implement"), "the review that sent it back stays readable");
   assert.equal(stateOf("uat-step"), "locked", "UA Testing waits for Implement again");
-  assert.equal(stateOf("review-step"), "locked", "Review waits for UA Testing again");
-  assert.ok(messages().includes("Review sent the task back to Implement"));
+  assert.equal(stateOf("review-step"), "locked", "Code Review waits for UA Testing again");
+  assert.ok(messages().includes("Code Review sent the task back to Implement"));
 
   implementationApi.progress({ kind: "rework", from: "review" });
   await answer(implementationApi, { ...built, from: "review" });
-  assert.deepEqual(calls.slice(-2), ["commit:Review: Implement", "uat"]);
+  assert.deepEqual(calls.slice(-2), ["commit:Code Review: Implement", "uat"]);
   await answer(uatApi, noBugs);
   assert.equal(calls.at(-1), "review");
   await answer(reviewApi, approved);

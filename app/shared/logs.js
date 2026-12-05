@@ -14,8 +14,8 @@ const stepAgents = {
   test: ["tester"],
   "write-tests": ["test-writer", "tester"],
   implement: ["implementer", "tester"],
-  review: ["reviewer", "implementer", "tester"], // implementer and tester: older tasks, from before Review was read-only
-  uat: ["uat", "implementer", "tester"],
+  review: ["reviewer", "test-writer", "tester", "implementer"], // implementer: older tasks, from before Code Review was read-only
+  uat: ["uat", "test-writer", "tester", "implementer"], // implementer: older tasks
 };
 
 const logsDir = (task) => path.join(taskPath(task), logsFolder);
@@ -159,7 +159,7 @@ function answerText(input = {}) {
 }
 
 // What an agent's final answer says went wrong, for the run's heading, or "" when it reports no problem:
-// bugs found (UAT), issues or no approval (Review), or tests that did not pass.
+// bugs found (UAT), issues or no approval (Code Review), or tests that did not pass.
 function answerProblem(input = {}) {
   const count = (list, word) => `${list.length} ${word}${list.length === 1 ? "" : "s"}`;
   if (Array.isArray(input.bugs) && input.bugs.length) return `${count(input.bugs, "bug")} found`;

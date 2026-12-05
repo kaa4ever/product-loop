@@ -1,7 +1,8 @@
-// Integration tests for the "Review" step (modules/review/review.js) against a fake `claude` CLI, in a
+// Integration tests for the "Code Review" step (modules/review/review.js) against a fake `claude` CLI, in a
 // temporary git project on the task's branch, with the task implemented and committed.
 // The fake answers each agent run in turn (fake.queue) and can change files like an agent would.
-// The step is read-only: what the reviewer finds is saved as pending rework and sends the task back.
+// The review is read-only. A test writer proves each logic issue with a failing test (kept only when each fails
+// because of its issue); the issues are saved as pending rework and send the task back.
 const { test, beforeEach, afterEach, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
@@ -91,12 +92,22 @@ const reject = (issues = [issue], instructions = "Use the name that is passed in
   writes,
 });
 const hang = (writes = {}) => ({ hang: true, writes });
+// The test writer's answer, and the tester's verifying answer.
+const greetTest = { issue: 1, suite: "Unit", file: "test/new.test.js", name: "greets Bob by name", scenario: "Bob is greeted as hi Bob", change: "new" };
+const writesTests = (tests = [greetTest], { untested = [], writes = { "test/new.test.js": "a new test\nit('greets Bob by name')\n" } } = {}) =>
+  ({ stdout: streamed({ summary: "Proved the issues.", tests, untested }, { session: "writer" }), writes });
+const verifies = (tests = [greetTest], { failed = true, rightReason = true, otherFailures = [] } = {}) =>
+  ({ stdout: streamed({ summary: "Ran the suites.", tests: tests.map((t) => ({ suite: t.suite, file: t.file, name: t.name, failed, rightReason, reason: "expected hi Bob, got hi" })), otherFailures }) });
+// A review with issues, followed by a failing test written and verified for the first one.
+const rejectAndProve = (...args) => [reject(...args), writesTests(), verifies()];
+const withTests = (i, tests = [greetTest]) => ({ ...i, tests: tests.map((t) => `${t.suite} | \`${t.file}\` | ${t.name}`) });
 
 const systemPrompt = (call) => flag(call.args, "--system-prompt");
 const who = (call) =>
   systemPrompt(call).startsWith("You are the code reviewer agent") ? "reviewer"
   : systemPrompt(call).startsWith("You are the implementer agent") ? "implementer"
   : systemPrompt(call).startsWith("You are the test agent") ? "tester"
+  : systemPrompt(call).startsWith("You are the test writer agent") ? "test-writer"
   : "?";
 const phases = () => events.filter((e) => e.kind === "phase").map((e) => e.phase);
 
@@ -135,7 +146,7 @@ test("a fresh reviewer reads the plan, then the code changes against the base co
   assert.ok(!prompt.includes("{{"), "every placeholder is filled in");
 
   const report = read(taskFile("5-review.md"));
-  assert.match(report, /## Review 1: Approved/);
+  assert.match(report, /## Code Review 1: Approved/);
   assert.ok(report.includes("The test only uses one name."), "test gaps are in the report");
   assert.equal(rework.pendingRework(task), null);
   assert.equal(running(), false);
@@ -167,20 +178,20 @@ test("ignored files are never deleted", async () => {
 // --- Issues send the task back to Implement ------------------------------------------
 
 test("issues are saved as pending rework and the step ends sent back, without running the implementer", async () => {
-  fake.queue([reject([issue], "Use the name that is passed in for every name.", { "src/greet.js": "mutated\n" })]);
+  fake.queue(rejectAndProve([issue], "Use the name that is passed in for every name.", { "src/greet.js": "mutated\n" }));
   const answer = await run();
 
-  assert.deepEqual(answer, { result: { ok: false, sentBack: true, summary: "The code is overfitted.", issues: [issue], testGaps: [] } });
-  assert.deepEqual(fake.calls().map(who), ["reviewer"], "the reviewer only reviews");
+  assert.deepEqual(answer, { result: { ok: false, sentBack: true, summary: "The code is overfitted.", issues: [withTests(issue)], testGaps: [] } });
+  assert.deepEqual(fake.calls().map(who), ["reviewer", "test-writer", "tester"], "the reviewer only reviews");
   assert.equal(read("src/greet.js"), built, "the reviewer's changes are gone");
-  assert.deepEqual(rework.pendingRework(task), { from: "review", issues: [issue], instructions: "Use the name that is passed in for every name." });
+  assert.deepEqual(rework.pendingRework(task), { from: "review", issues: [withTests(issue)], instructions: "Use the name that is passed in for every name." });
   assert.equal(rework.goBacks(task), 1);
-  assert.match(read(taskFile("5-review.md")), /## Review 1: Sent back to Implement[\s\S]*Only greets Ann/);
+  assert.match(read(taskFile("5-review.md")), /## Code Review 1: Sent back to Implement[\s\S]*Only greets Ann/);
 });
 
 test("an approval with issues listed is not an approval", async () => {
   const mixed = { stdout: streamed({ approved: true, summary: "Hm.", issues: [issue], testGaps: [], instructions: "" }) };
-  fake.queue([mixed]);
+  fake.queue([mixed, writesTests(), verifies()]);
   const answer = await run();
   assert.equal(answer.result.sentBack, true);
   assert.deepEqual(events.filter((e) => e.kind === "review").map((e) => e.approved), [false]);
@@ -188,7 +199,7 @@ test("an approval with issues listed is not an approval", async () => {
 });
 
 test("a later review gets the findings of every earlier go-back, and its report is added to the earlier ones", async () => {
-  fake.queue([reject()]);
+  fake.queue(rejectAndProve());
   await run();
   rework.clearRework(task); // Implement built it
   const bug = { title: "Empty name", kind: "edge-case", file: "src/greet.js", specification: "x" };
@@ -204,7 +215,7 @@ test("a later review gets the findings of every earlier go-back, and its report 
   assert.ok(prompt.includes("Empty name"), "and the UAT agent's bug");
   assert.ok(prompt.includes(`review 3 of at most ${rework.maxGoBacks + 1}`));
   const report = read(taskFile("5-review.md"));
-  assert.match(report, /## Review 1: Sent back to Implement[\s\S]*## Review 2: Approved/);
+  assert.match(report, /## Code Review 1: Sent back to Implement[\s\S]*## Code Review 2: Approved/);
 });
 
 test(`after ${rework.maxGoBacks} go-backs, counting both reviewers, a review that still finds issues fails the step`, async () => {
@@ -280,4 +291,102 @@ test("an agent error fails the step with the error", async () => {
   fake.queue([{ stdout: JSON.stringify({ type: "result", is_error: true, result: "Rate limited." }) + "\n" }]);
   assert.deepEqual(await run(), { error: "Rate limited." });
   assert.equal(running(), false);
+});
+
+// --- Failing tests for the logic issues ------------------------------------------------
+
+test("a logic issue is proven by a failing test, checked to fail, added to the failing tests list and committed with the report", async () => {
+  fake.queue(rejectAndProve());
+  await run();
+  const [, writer, verifier] = fake.calls();
+  const writePrompt = flag(writer.args, "-p");
+  for (const part of [spec.trim(), "### Issue 1: test-gaming · `src/greet.js`", issue.problem, "Use the name that is passed in for every name.", failingTests.trim(), "Unit: npm test", "purely visual"]) {
+    assert.ok(writePrompt.includes(part), part);
+  }
+  assert.ok(!writePrompt.includes("{{"), "every placeholder is filled in");
+  const verifyPrompt = flag(verifier.args, "-p");
+  assert.ok(verifyPrompt.includes("- Unit | test/new.test.js | greets Bob by name") && !verifyPrompt.includes("{{"));
+
+  assert.match(read("test/new.test.js"), /greets Bob by name/, "the test is kept");
+  assert.equal(read("src/greet.js"), built, "the issue is not fixed");
+  const list = read(taskFile("2-failing-tests.md"));
+  assert.ok(list.startsWith(failingTests.trim()));
+  assert.ok(list.includes("## Added by Code Review, review 1") && list.includes("- Unit | `test/new.test.js` | greets Bob by name: Bob is greeted as hi Bob"));
+  const report = read(taskFile("5-review.md"));
+  assert.ok(report.includes("  - Failing test: Unit | `test/new.test.js` | greets Bob by name") && report.includes("### Failing tests"));
+
+  assert.equal(status(), "", "everything is committed");
+  assert.equal(git("log", "-1", "--format=%s%n%b").trim(), "Code Review: Write failing tests\nCode Review 1");
+  assert.deepEqual(events.filter((e) => e.kind === "commit"), [{ kind: "commit", message: "Code Review: Write failing tests" }]);
+  assert.deepEqual(phases(), ["reviewing", "writing-tests", "verifying-tests"]);
+  const log = read(taskFile("logs/loop.log"));
+  assert.ok(log.includes("Code Review 1: 1 issue(s), sent back") && log.includes("failing tests: 1 test kept, for 1 issue"));
+});
+
+test("code-quality and test-tampering issues get no test; only the logic issues go to the test writer, numbered on their own", async () => {
+  const quality = { kind: "code-quality", file: "src/greet.js", problem: "A nested ternary." };
+  const tampering = { kind: "test-tampering", file: "package.json", problem: "The test command skips a file." };
+  fake.queue([reject([quality, issue, tampering]), writesTests(), verifies()]);
+  const answer = await run();
+  const writePrompt = flag(fake.calls()[1].args, "-p");
+  assert.ok(writePrompt.includes("### Issue 1: test-gaming") && !writePrompt.includes("### Issue 2") && !writePrompt.includes("A nested ternary."));
+  const [q, logic, t] = answer.result.issues;
+  assert.match(q.untested, /^Code quality/);
+  assert.deepEqual(logic, withTests(issue));
+  assert.match(t.untested, /^Test tampering/);
+});
+
+test("with only code-quality issues no test writer runs, and nothing is committed", async () => {
+  const quality = { kind: "code-quality", file: "src/greet.js", problem: "A nested ternary." };
+  const head = git("rev-parse", "HEAD").trim();
+  fake.queue([reject([quality])]);
+  const answer = await run();
+  assert.equal(answer.result.sentBack, true);
+  assert.deepEqual(fake.calls().map(who), ["reviewer"]);
+  assert.equal(git("rev-parse", "HEAD").trim(), head);
+  assert.deepEqual(phases(), ["reviewing"]);
+});
+
+test("tests that do not fail because of their issue are not kept: the issues go back without them", async () => {
+  fake.queue([reject(), writesTests(), verifies([greetTest], { failed: false })]);
+  const answer = await run();
+  assert.equal(answer.result.sentBack, true);
+  const [sent] = rework.pendingRework(task).issues;
+  assert.equal(sent.tests, undefined);
+  assert.match(sent.untested, /not kept/);
+  assert.equal(read("test/new.test.js"), "a new test\n", "the test file is put back");
+  assert.ok(!read(taskFile("2-failing-tests.md")).includes("Added by Code Review"));
+  assert.ok(read(taskFile("5-review.md")).includes("passes, so it does not catch the issue"));
+});
+
+test("the test writer changes test files only: any other file it changes is put back", async () => {
+  fake.queue([reject(), writesTests([greetTest], { writes: { "test/new.test.js": "a new test\n", "src/greet.js": "fixed\n" } }), verifies()]);
+  await run();
+  assert.equal(read("src/greet.js"), built);
+});
+
+test("no tests are written when the go-backs are used up", async () => {
+  for (let i = 0; i < rework.maxGoBacks; i++) rework.sendBack(task, "review", { issues: [issue], instructions: "x" });
+  rework.clearRework(task);
+  fake.queue([reject()]);
+  await run();
+  assert.deepEqual(fake.calls().map(who), ["reviewer"]);
+});
+
+test("stopping while the tests are written puts every file back, and nothing is committed", async () => {
+  fake.queue([reject(), hang({ "test/new.test.js": "half a test\n" })]);
+  const head = git("rev-parse", "HEAD").trim();
+  const pending = run();
+  await waitFor(() => read("test/new.test.js") === "half a test\n", "the test writer to start");
+  stop();
+  assert.equal((await pending).stopped, true);
+  assert.equal(read("test/new.test.js"), "a new test\n");
+  assert.equal(git("rev-parse", "HEAD").trim(), head);
+});
+
+test("the report of a task reviewed before the rename is numbered on", async () => {
+  write(taskFile("5-review.md"), "# Review\n\n## Review 1: Sent back to Implement\n");
+  fake.queue([approve()]);
+  await run();
+  assert.match(read(taskFile("5-review.md")), /## Review 1: Sent back[\s\S]*## Code Review 2: Approved/);
 });

@@ -1,7 +1,8 @@
-// The "Review" step. Its icon only shows the step's state: the step is run, paused and stopped
+// The "Code Review" step. Its icon only shows the step's state: the step is run, paused and stopped
 // from the loop's play / pause button next to the task title (modules/loop/).
-// Clicking the rest of the card shows or hides its items: one status line per review, and the result as the
-// last item ("Approved", "Review failed" or "Sent back to Implement", when the task went back to Implement). The details are in the Agent Chat.
+// Clicking the rest of the card shows or hides its items: one status line per review, per writing and checking
+// the failing tests that prove its logic issues, and the result as the
+// last item ("Approved", "Code Review failed" or "Sent back to Implement", when the task went back to Implement). The details are in the Agent Chat.
 // The title stays the same, and the step stays open while it works. Earlier runs (also those saved in the
 // task folder) stay listed above the latest one. A step with a finished run (also one sent back, or saved earlier) has a "+ Log details" link at its
 // bottom, for the step's agent log.
@@ -14,8 +15,8 @@ import { Suite } from "../../testing/components/Suite.js";
 import { store as uat } from "../../uat/renderer.js";
 import { store, canStart, readLog, openLog } from "../renderer.js";
 
-const results = { done: ["Approved", "passed"], failed: ["Review failed", "failed"], "sent-back": ["Sent back to Implement", "returned"] };
-const itemNames = { reviewing: "Reviewing", addressing: "Addressing the review", testing: "Running tests", fixing: "Fixing failing tests" };
+const results = { done: ["Approved", "passed"], failed: ["Code Review failed", "failed"], "sent-back": ["Sent back to Implement", "returned"] };
+const itemNames = { reviewing: "Reviewing", "writing-tests": "Writing failing tests for the issues", "verifying-tests": "Checking that the tests fail", addressing: "Addressing the review", testing: "Running tests", fixing: "Fixing failing tests" };
 
 // The items of one run: one line per round, and the result.
 function RunItems({ state, items = [], earlier }) {
@@ -61,7 +62,7 @@ export function ReviewStep() {
           <svg class="icon-done" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.3l2.4 2.4 4.6-5"/></svg>
           <svg class="icon-failed" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>
         </div>
-        <h2 class=${working ? "dots" : ""}>Review</h2>
+        <h2 class=${working ? "dots" : ""}>Code Review</h2>
         <svg class="step-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>
       </div>
       ${open && history.map((r, i) => html`<${RunItems} key=${i} ...${r} earlier=${ran || i < history.length - 1} />`)}

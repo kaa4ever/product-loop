@@ -1,5 +1,5 @@
 // The loop trace: <task folder>/logs/loop.log, one entry per step outcome in the rework loop
-// (Implement, UA Testing, Review), oldest first. It is there to find out, after the fact, why a task went
+// (Implement, UA Testing, Code Review), oldest first. It is there to find out, after the fact, why a task went
 // round in circles between Implement and the reviewers: do the reviewers find the same bugs again (the
 // fixes are weak, or the implementer chose not to fix them), new bugs each time (a harsh or drifting
 // reviewer, or fixes that break things), or bugs the task specification does not ask for (too harsh)?

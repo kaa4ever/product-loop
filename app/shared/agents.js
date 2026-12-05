@@ -33,7 +33,7 @@ const definitions = {
   // Suggests test suites for a project that has none and, once the user accepts, creates them
   // in the project code.
   "test-builder": { tools: ["Bash", "Edit", "Write", ...readOnly], projectInstructions: true },
-  // Writes failing tests for a ready task, before it is built, and for the bugs UA Testing finds. Changes test files only.
+  // Writes failing tests for a ready task, before it is built, and for the bugs UA Testing and the logic issues Code Review find. Changes test files only.
   "test-writer": { tools: ["Bash", "Edit", "Write", ...readOnly], projectInstructions: true },
   // Builds a ready task once its failing tests are written. Changes source code only.
   implementer: { tools: ["Bash", "Edit", "Write", ...readOnly], projectInstructions: true },
@@ -41,7 +41,8 @@ const definitions = {
   // for each one, for the test writer (a failing test) and the implementer. Bash lets it run the code to
   // reproduce bugs; the app undoes its changes.
   uat: { tools: ["Bash", ...readOnly], projectInstructions: true },
-  // Reviews a built task: could its tests pass while the behaviour is wrong? Writes instructions for
+  // Code Review of a built task: could its tests pass while the behaviour is wrong? Its logic issues are proven
+  // by failing tests from the test writer. Writes instructions for
   // the implementer. Bash lets it read diffs, run the suites and try mutations, which the app undoes.
   reviewer: { tools: ["Bash", ...readOnly], projectInstructions: true },
 };

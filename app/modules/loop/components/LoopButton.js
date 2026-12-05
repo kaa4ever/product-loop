@@ -25,7 +25,7 @@ export function LoopButton() {
     running: "Pause",
     pausing: "Pausing…",
     done: "All steps are done",
-    blocked: uat.get().state === "failed" ? "UA Testing failed" : reviewing.get().state === "failed" ? "Review failed" : "Implementation failed",
+    blocked: uat.get().state === "failed" ? "UA Testing failed" : reviewing.get().state === "failed" ? "Code Review failed" : "Implementation failed",
   }[state];
   // Something else is working (busy), or another task runs, so the loop cannot start.
   const other = runningElsewhere() && !readOnly();

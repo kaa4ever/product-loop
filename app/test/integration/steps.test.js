@@ -344,12 +344,12 @@ test("Implement keeps its title, keeps one item per round, and adds Implementati
 
 // --- Review -----------------------------------------------------------------------
 
-test("Review is locked until the task passed UA Testing, lists each review and fix, and adds Approved as the last item", async () => {
+test("Code Review is locked until the task passed UA Testing, lists each review and fix, and adds Approved as the last item", async () => {
   testing.store.set({ testState: "passed" });
   testWriting.store.set({ state: "done" });
   implementation.store.set({ state: "done" });
   await settle();
-  assert.equal(titleOf("review-step"), "Review");
+  assert.equal(titleOf("review-step"), "Code Review");
   assert.equal(step("review-step").getAttribute("data-state"), "locked", "locked until the task passed UA Testing");
   assert.equal(await reviewing.review(task), "idle", "it does not start before the task passed UA Testing");
 
@@ -378,7 +378,7 @@ test("Review is locked until the task passed UA Testing, lists each review and f
   assert.deepEqual(labelsOf("review-step"), ["Reviewing", "Addressing the review", "Running tests", "Reviewing", "Approved"]);
 });
 
-test("a failed Review adds Review failed as the last item", async () => {
+test("a failed Code Review adds Code Review failed as the last item", async () => {
   uat.store.set({ state: "done" });
   await settle();
   const run = reviewing.review(task);
@@ -388,7 +388,7 @@ test("a failed Review adds Review failed as the last item", async () => {
   assert.equal(await run, "failed");
   await settle();
   assert.equal(step("review-step").getAttribute("data-state"), "failed");
-  assert.deepEqual(labelsOf("review-step"), ["Reviewing", "Review failed"]);
+  assert.deepEqual(labelsOf("review-step"), ["Reviewing", "Code Review failed"]);
 });
 
 // --- UA Testing -------------------------------------------------------------------

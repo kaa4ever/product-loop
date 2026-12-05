@@ -316,7 +316,7 @@ test("a failing test is written for each bug, checked to fail, added to the fail
   assert.equal(git("log", "-1", "--format=%s%n%b").trim(), "UA Testing: Write failing tests\nHunt 1");
   assert.deepEqual(events.filter((e) => e.kind === "commit"), [{ kind: "commit", message: "UA Testing: Write failing tests" }]);
   assert.deepEqual(phases(), ["hunting", "writing-tests", "verifying-tests"]);
-  assert.deepEqual(events.find((e) => e.kind === "bug-tests"), { kind: "bug-tests", tests: 1, kept: true });
+  assert.deepEqual(events.find((e) => e.kind === "failing-tests"), { kind: "failing-tests", tests: 1, kept: true });
   assert.ok(read(taskFile("logs/loop.log")).includes("failing tests: 1 test kept, for 1 bug"));
 });
 
@@ -339,7 +339,7 @@ test("tests that do not fail because of their bug are not kept: the bugs go back
   assert.ok(!read(taskFile("2-failing-tests.md")).includes("Added by UA Testing"));
   assert.ok(read(taskFile("4-uat.md")).includes("passes, so it does not catch the bug"));
   assert.equal(status(), "", "the report is still committed");
-  assert.deepEqual(events.find((e) => e.kind === "bug-tests"), { kind: "bug-tests", tests: 1, kept: false });
+  assert.deepEqual(events.find((e) => e.kind === "failing-tests"), { kind: "failing-tests", tests: 1, kept: false });
 });
 
 test("another test failing after the tests are written means none is kept", async () => {

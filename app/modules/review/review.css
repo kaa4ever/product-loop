@@ -1,4 +1,4 @@
-/* The "Review" step. It reuses the step and suite styles from testing.css. */
+/* The "Code Review" step. It reuses the step and suite styles from testing.css. */
 #review-step .step-icon svg { display: none; }
 #review-step[data-state="idle"] .icon-idle,
 #review-step[data-state="locked"] .icon-idle,

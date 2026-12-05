@@ -1,9 +1,11 @@
-// Review: state and actions for the "Review" step (components/ReviewStep.js).
+// Code Review: state and actions for the "Code Review" step (components/ReviewStep.js).
 // It runs as part of the loop (modules/loop/) after the "UA Testing" step is done; "Git: Merging to main" follows.
 // A fresh reviewer agent does a code review: bugs, code that needs a refactoring, best practices, and tests that could pass while the behaviour is wrong. It changes nothing:
 // when it finds issues, the step ends "sent back" and the loop goes back to Implement, which builds them; then
 // UA Testing and this step run again (reopen). After maxGoBacks go-backs, issues fail the step.
-// The step lists one line per review ("Reviewing"), and the result.
+// With logic issues, a test writer proves each one with a failing test, which is kept and committed if it
+// fails because of the issue.
+// The step lists one line per review ("Reviewing"), per writing and checking of the issues' tests, and the result.
 // The Agent Chat shows only high-level progress: the agents' short messages and the app's notes.
 import { onTaskOpened } from "../testing/renderer.js";
 import { store as uat } from "../uat/renderer.js";
@@ -46,9 +48,17 @@ api.onProgress((p) => {
   if (p.kind === "phase") {
     finishItem();
     run.set(({ items }) => ({ items: [...items, { key: items.length, phase: p.phase, state: "running" }] }));
-    if (p.phase === "reviewing") return runChat.say("note", p.round > 1 ? `Review ${p.round}: a new reviewer checks the fixes.` : "A code reviewer checks the code for bugs, code that needs a refactoring, and tests that could pass while the behaviour is wrong.");
+    if (p.phase === "reviewing") return runChat.say("note", p.round > 1 ? `Code Review ${p.round}: a new reviewer checks the fixes.` : "A code reviewer checks the code for bugs, code that needs a refactoring, and tests that could pass while the behaviour is wrong.");
+    if (p.phase === "writing-tests") return runChat.say("note", "The test writer proves each logic issue with a failing test.");
+    if (p.phase === "verifying-tests") return runChat.say("note", "The test agent checks that each new test fails because of its issue.");
     return;
   }
+  if (p.kind === "failing-tests") {
+    finishItem(p.kept || !p.tests ? "passed" : "failed");
+    if (p.kept) return runChat.say("note", `${plural(p.tests, "failing test")} written for the issues, and kept.`);
+    return runChat.say("note", p.tests ? "The tests written for the issues did not fail because of them, so they were not kept." : "No failing tests were written: the issues could not be tested with the suites.");
+  }
+  if (p.kind === "commit") return runChat.say("note", `Committed: ${p.message}`);
   if (p.kind === "review") {
     finishItem(p.approved ? "passed" : "failed");
     return runChat.say("note", p.approved ? "The reviewer approved the implementation." : `The reviewer found ${plural(p.issues || 0, "issue")}.`);
@@ -78,7 +88,7 @@ async function check(task) {
   const { state } = run.get();
   if (!canStart((s) => s.run.get()) || state === "working" || state === "failed" || state === "done") return;
   run.set((s) => ({ ...fresh(), history: s.ran ? [...s.history, runOf(s)] : s.history, ran: true, state: "working", open: true }));
-  runChat.say("note", "Review started. Click the pause button next to the task title to stop it: the files are then put back as they were committed.");
+  runChat.say("note", "Code Review started. Click the pause button next to the task title to stop it: the files are then put back as they were committed.");
   try {
     const data = await api.run(task);
     if (data.stopped) {
@@ -101,11 +111,12 @@ async function check(task) {
     }
     const list = issues.map((i) => `- ${i.file}: ${i.problem}`).join("\n");
     if (sentBack) {
-      runChat.say("note", `The reviewer found ${plural(issues.length, "issue")}. Its changes were thrown away, and the task goes back to Implement with its instructions:\n${list}`);
+      const proven = issues.filter((i) => i.tests?.length).length;
+      runChat.say("note", `The reviewer found ${plural(issues.length, "issue")}. Its changes were thrown away, and the task goes back to Implement with its instructions${proven ? `, and failing tests for ${plural(proven, "issue")}` : ""}:\n${list}`);
       return run.set({ state: "sent-back", open: false });
     }
     finishItem("failed");
-    runChat.say("error", `Review failed: the reviewer still finds ${plural(issues.length, "issue")} after the task went back to Implement ${maxGoBacks} times:\n${list}`);
+    runChat.say("error", `Code Review failed: the reviewer still finds ${plural(issues.length, "issue")} after the task went back to Implement ${maxGoBacks} times:\n${list}`);
     run.set({ state: "failed" });
   } catch (e) {
     finishItem("failed");

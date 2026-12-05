@@ -1,4 +1,4 @@
-// Review: connects the step (review.js) to the window.
+// Code Review: connects the step (review.js) to the window.
 const { ipcMain } = require("electron");
 const { reviewTask, stop, stopAndRollBack } = require("./review");
 const { registerStepLogs } = require("../../shared/logs");

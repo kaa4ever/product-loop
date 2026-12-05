@@ -83,7 +83,7 @@ contextBridge.exposeInMainWorld("work", {
     saveItems: (task, data) => ipcRenderer.invoke("implementation:save-items", task, data),
   },
   review: {
-    // Reviews an implemented task; what it finds is sent back to Implement. Stopping puts all files back to HEAD.
+    // Code Review: reviews an implemented task; what it finds is sent back to Implement. Stopping puts all files back to HEAD.
     run: (task) => ipcRenderer.invoke("review:run", task),
     stop: () => ipcRenderer.invoke("review:stop"),
     // Calls fn with each progress event of the reviewer.

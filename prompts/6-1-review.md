@@ -1,4 +1,4 @@
-Do a code review of a task that was just built. All the project's test suites pass, and the UAT agent has already tested the behaviour. Look for bugs in the code, code that has become too convoluted and needs a refactoring, code that does not follow the best practices in your role, and tests that could pass while the behaviour is wrong. This is review {{round}} of at most {{rounds}}. You only review: you do not fix anything. When you find issues, your instructions send the task back to the implementer, and a new review follows.
+Do a code review of a task that was just built. All the project's test suites pass, and the UAT agent has already tested the behaviour. Look for bugs in the code, code that has become too convoluted and needs a refactoring, code that does not follow the best practices in your role, and tests that could pass while the behaviour is wrong. This is review {{round}} of at most {{rounds}}. You only review: you do not fix anything. When you find issues, your instructions send the task back to the implementer, and a new review follows. Before that, a test writer proves each logic issue (a bug, a spec mismatch, test gaming, a mutation the tests miss, a coverage gap) with a failing automated test, from what you write, so name the exact input, what the code does now, and what the specification requires instead.
 
 Work in this order.
 
@@ -41,7 +41,7 @@ Your answer:
     - "test-gaming": the code is written to satisfy the tests rather than the specification.
     - "test-tampering", "mutation" or "coverage-gap": see your role.
   - "file": the source file, relative to the project folder.
-  - "problem": one or two sentences: what is wrong and where; for a bug, for which input, and why the tests do not catch it; for code quality, what makes it hard to follow and the better shape.
+  - "problem": one or two sentences: what is wrong and where; for a logic issue, for which exact input, what the code does now, what the specification requires instead, and why the tests do not catch it; for code quality, what makes it hard to follow and the better shape.
   Empty when approved.
 - "testGaps": weaknesses in the tests where the code is right, for the user to know about, as one sentence each. The implementer does not get them. Empty if none.
 - "instructions": when you found issues, the instructions for the implementer, in Markdown: for each issue, what to change and what the specification (or, for code quality, the better shape) requires instead, in the order to do them. A refactoring must keep the behaviour as it is. It reads only these instructions, the specification and the tests, so be complete. Empty when approved.
