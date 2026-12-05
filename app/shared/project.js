@@ -1,6 +1,7 @@
 // The open project and its task folders, shared by all modules.
-// Tasks live in <project>/.product-loop/tasks/{drafts,ready,completed}/<N>-<short-name>/;
-// the project's configuration in <project>/.product-loop/config.json.
+// Tasks live in <project>/.product-loop/tasks/{drafts,ready,completed}/<short-name>/ (older tasks have a
+// number in front: <N>-<short-name>); the project's configuration in <project>/.product-loop/config.json,
+// and the order of the ready tasks in <project>/.product-loop/ready-order.json.
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -41,17 +42,56 @@ function taskFolders(status) {
     : [];
 }
 
-// Task folder names per status, newest number last. Completed tasks: newest completed first.
+// Task folder names per status, sorted by number, then by name. Ready tasks: in the saved ready order.
+// Completed tasks: newest completed first.
 function listTasks() {
   const list = {};
   for (const status of statuses) {
     list[status] = taskFolders(status).sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0) || a.localeCompare(b));
   }
+  list.ready = inReadyOrder(list.ready);
   list.completed = list.completed
     .map((name) => ({ name, at: completedAt(name) }))
     .sort((a, b) => b.at - a.at)
     .map((t) => t.name);
   return list;
+}
+
+// --- Ready task order ---------------------------------------------------------------
+// The ready tasks are a priority list, top to bottom, that the user sets by dragging them in the sidebar.
+// The order is kept in .product-loop/ready-order.json, a list of ready task folder names, so it survives
+// restarts and the whole team sees it. Ready tasks missing from it (e.g. just ready) are listed at the bottom.
+function readyOrderFile() {
+  return path.join(dataDir(), "ready-order.json");
+}
+
+function readReadyOrder() {
+  try {
+    const order = JSON.parse(fs.readFileSync(readyOrderFile(), "utf8"));
+    return Array.isArray(order) ? order.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveReadyOrder(names) {
+  const order = [...new Set((Array.isArray(names) ? names : []).map(String))];
+  fs.mkdirSync(dataDir(), { recursive: true });
+  fs.writeFileSync(readyOrderFile(), JSON.stringify(order, null, 2) + "\n");
+  return order;
+}
+
+// The ready task folder names in the saved order; the ones not in it keep their order, at the bottom.
+function inReadyOrder(names) {
+  const ordered = readReadyOrder().filter((name) => names.includes(name));
+  const unordered = names.filter((name) => !ordered.includes(name));
+  return [...ordered, ...unordered];
+}
+
+// Puts a task that just became ready ("name") at the bottom of the ready order.
+function moveToBottomOfReady(name) {
+  const others = listTasks().ready.filter((readyName) => readyName !== name);
+  saveReadyOrder([...others, name]);
 }
 
 // --- Completed tasks ---------------------------------------------------------------
@@ -124,6 +164,7 @@ function saveConfig(config) {
 
 module.exports = {
   statuses, setProject, projectDir, dataDir, tasksDir, taskPath, taskExists, taskFolders, listTasks, ensureTaskFolders,
+  saveReadyOrder, moveToBottomOfReady,
   completeTask,
   readConfig, saveConfig, cleanSuites,
 };

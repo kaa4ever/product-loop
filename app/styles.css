@@ -50,6 +50,12 @@ body {
 .task-status[data-state="running"]::before { content: ""; position: absolute; inset: 1px; border: 1.5px solid transparent; border-top-color: currentColor; border-right-color: currentColor; border-radius: 50%; animation: task-running 1s linear infinite; }
 .task-status[data-state="failed"] { color: #e5534b; }
 @keyframes task-running { to { transform: rotate(360deg); } }
+/* Reordering by dragging (see ui/components/useDragOrder.js): the dragged row is faded, a line marks where it drops. */
+.task-list.sortable { user-select: none; }
+.task-list.dragging, .task-list.dragging li { cursor: grabbing; }
+.task-list li.dragging { opacity: 0.4; }
+.task-list li.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.task-list li.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
 .task-list li.empty { color: var(--muted); cursor: default; font-style: italic; }
 .task-list li.empty:hover { background: none; }
 .icon-btn {

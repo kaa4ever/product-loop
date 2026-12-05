@@ -3,7 +3,10 @@
 // The task whose loop runs shows a play icon with a spinning arc around it at the right of its row; a task whose loop failed
 // while the user was elsewhere shows an X, and a task that was just completed a check, until it is opened.
 // The icon only shows the state: clicking it opens the task like the rest of the row.
+// With reorder(names), the rows can be reordered by a long press and dragging (see useDragOrder); the first
+// `pinned` rows stay at the top.
 import { html, shell, prettyName } from "../shell.js";
+import { useDragOrder } from "./useDragOrder.js";
 
 const statusIcons = {
   running: html`<svg viewBox="0 0 12 12" fill="currentColor"><path d="M3.5 1.8v8.4L10 6z"/></svg>`,
@@ -12,16 +15,20 @@ const statusIcons = {
 };
 const statusTitles = { running: "Running", failed: "Failed", completed: "Completed" };
 
-export function TaskList({ status, names, open, remove }) {
+export function TaskList({ status, names, open, remove, reorder, pinned = 0 }) {
   const { active, busy, running, statuses } = shell.use();
+  const order = useDragOrder({ names, reorder, pinned });
   if (!names.length) return html`<ul class="task-list"><li class="empty">None</li></ul>`;
+  const listClasses = ["task-list", order.sortable && "sortable", order.dragging && "dragging"].filter(Boolean).join(" ");
   return html`
-    <ul class="task-list">
-      ${names.map((name) => {
+    <ul class=${listClasses} ref=${order.list}>
+      ${names.map((name, index) => {
         const value = `${status}/${name}`;
         const state = value === running ? "running" : statuses[value];
+        const rowClasses = [value === active && "active", ...order.rowClasses(name, index)].filter(Boolean).join(" ");
         return html`
-          <li key=${value} class=${value === active ? "active" : ""} title=${name} onClick=${() => open(value)}>
+          <li key=${value} class=${rowClasses} title=${name} ...${order.rowProps(name)}
+            onClick=${() => { if (!order.endedDrag()) open(value); }}>
             <span class="task-name">${prettyName(name)}</span>
             ${remove && html`<button class="task-delete" type="button" title="Delete task" aria-label="Delete task" disabled=${busy || value === running}
               onClick=${(e) => { e.stopPropagation(); remove(value); }}>

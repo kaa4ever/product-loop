@@ -12,7 +12,7 @@ const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { agent } = require("../../shared/agents");
 const { chatPrompt } = require("../../shared/chat");
-const { statuses, dataDir, tasksDir, taskPath, taskExists, taskFolders } = require("../../shared/project");
+const { statuses, dataDir, tasksDir, taskPath, taskExists, moveToBottomOfReady } = require("../../shared/project");
 const { specFileName, readSpec } = require("../../shared/spec");
 
 const rootDir = path.join(__dirname, "..", "..", "..");
@@ -123,13 +123,14 @@ function toRelativeImages(markdown, dir) {
 }
 
 // --- Task folders ------------------------------------------------------------
-// Picks "<N>-<short-name>" for a new task. N is the number of task folders across
-// all statuses plus one, moved up if that name is already taken.
+// Picks "<short-name>" for a new task, with "-2", "-3"… after it when that name is already taken.
+// The ready tasks are ordered in the project files, so the name has no number in front.
 function newTaskName(shortName) {
   const slug = String(shortName || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "feature";
-  let n = statuses.reduce((sum, status) => sum + taskFolders(status).length, 0) + 1;
-  while (statuses.some((status) => fs.existsSync(path.join(tasksDir(), status, `${n}-${slug}`)))) n++;
-  return `${n}-${slug}`;
+  const taken = (name) => statuses.some((status) => fs.existsSync(path.join(tasksDir(), status, name)));
+  let name = slug;
+  for (let copy = 2; taken(name); copy++) name = `${slug}-${copy}`;
+  return name;
 }
 
 // Saves the spec and the Claude session id in the current task folder.
@@ -140,13 +141,15 @@ function saveTask(markdown) {
   if (sessionId) fs.writeFileSync(path.join(dir, ".session"), sessionId + "\n");
 }
 
-// Moves the current task folder to tasks/<status>/, keeping its name.
+// Moves the current task folder to tasks/<status>/, keeping its name. A task that becomes ready goes to the
+// bottom of the ready order.
 function moveTask(status) {
   const target = `${status}/${path.basename(task)}`;
   if (target === task) return;
   fs.mkdirSync(path.dirname(taskPath(target)), { recursive: true });
   fs.renameSync(taskDir(), taskPath(target));
   task = target;
+  if (status === "ready") moveToBottomOfReady(path.basename(target));
 }
 
 function specFile() {
