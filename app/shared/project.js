@@ -164,7 +164,7 @@ function saveConfig(config) {
 
 module.exports = {
   statuses, setProject, projectDir, dataDir, tasksDir, taskPath, taskExists, taskFolders, listTasks, ensureTaskFolders,
-  saveReadyOrder, moveToBottomOfReady,
+  readyOrderFile, saveReadyOrder, moveToBottomOfReady,
   completeTask,
   readConfig, saveConfig, cleanSuites,
 };
