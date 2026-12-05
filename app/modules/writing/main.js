@@ -5,6 +5,8 @@
 // When the writer is done (no questions, or the answers are merged), the "spec-verifier" agent re-reads
 // the spec and the agreed answers in a fresh conversation, looking for contradictions and ambiguities.
 // Its questions are asked in the chat too, and it merges the answers. Only a verified spec is ready.
+// A Sentry issue link pasted in the chat is fetched by the app (shared/sentry.js), and the writer writes a
+// bug-fix spec from the issue data, which the window then submits like any other spec.
 const { ipcMain, dialog, BrowserWindow } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -14,6 +16,8 @@ const { agent } = require("../../shared/agents");
 const { chatPrompt } = require("../../shared/chat");
 const { statuses, dataDir, tasksDir, taskPath, taskExists, moveToBottomOfReady } = require("../../shared/project");
 const { specFileName, readSpec } = require("../../shared/spec");
+const { findSentryLinks, fetchSentryIssue } = require("../../shared/sentry");
+const { readSentryToken } = require("../../shared/secrets");
 
 const rootDir = path.join(__dirname, "..", "..", "..");
 // "Something new" opens this template in the editor (based on the Confluence page "Deliverable Template").
@@ -22,6 +26,8 @@ const reviewPromptFile = path.join(rootDir, "prompts", "1-2-specification-review
 const mergePromptFile = path.join(rootDir, "prompts", "1-3-specification-merge.md");
 const verifyPromptFile = path.join(rootDir, "prompts", "1-4-specification-verification.md");
 const clarifyPromptFile = path.join(rootDir, "prompts", "1-5-specification-clarification-merge.md");
+const sentrySpecPromptFile = path.join(rootDir, "prompts", "1-1-sentry-bug-spec.md");
+const noSentryTokenMessage = "Sentry debugging needs a token. Add one in Project setup → Sentry.";
 const agents = { writer: agent("writer"), verifier: agent("spec-verifier") };
 
 // Shape of Claude's answer when it reviews a submitted specification.
@@ -131,6 +137,12 @@ function newTaskName(shortName) {
   let name = slug;
   for (let copy = 2; taken(name); copy++) name = `${slug}-${copy}`;
   return name;
+}
+
+// A short name for a draft saved without Claude: the first few words of its first line.
+function draftShortName(markdown) {
+  const firstLine = markdown.split("\n").find((line) => /\w/.test(line)) || "";
+  return firstLine.replace(/[#>*_`[\]()!]/g, " ").trim().split(/\s+/).slice(0, 4).join("-");
 }
 
 // Saves the spec and the Claude session id in the current task folder.
@@ -275,6 +287,46 @@ function register() {
       return { error: `Could not save the specification: ${e.message}` };
     }
     return { task, file: specFile() };
+  });
+
+  // Saves the editor's text as it is, without Claude, before a Sentry issue gets a new draft: to the open
+  // task, or as a new draft named after its first line.
+  ipcMain.handle("writing:save-draft", (_event, markdown) => {
+    if (busy) return { error: "Claude is still answering." };
+    const spec = String(markdown || "").trim();
+    if (!spec) return { error: "The specification is empty." };
+    try {
+      if (!task) task = `drafts/${newTaskName(draftShortName(spec))}`;
+      saveTask(spec);
+    } catch (e) {
+      return { error: `Could not save the specification: ${e.message}` };
+    }
+    return { task, file: specFile() };
+  });
+
+  // Fetches the Sentry issue a link points to, with the project's token, which stays in the main process.
+  // Resolves with { result } (the shortened issue data) or { error, kind }.
+  ipcMain.handle("writing:sentry-issue", (_event, url) => {
+    const links = findSentryLinks(url);
+    if (links.length !== 1) return { error: "This is not a link to a Sentry issue.", kind: "not-found" };
+    const token = readSentryToken();
+    if (!token) return { error: noSentryTokenMessage, kind: "no-token" };
+    return fetchSentryIssue(links[0], token);
+  });
+
+  // The writer looks for the cause of a Sentry issue in the project's code and writes a bug-fix spec from
+  // the issue data (untrusted input) and the user's extra context, in the task's conversation. Nothing is
+  // saved: the window puts the spec in the editor and submits it.
+  ipcMain.handle("writing:write-sentry-spec", async (_event, issue, context) => {
+    const prompt = fs.readFileSync(sentrySpecPromptFile, "utf8")
+      .replace("{{template}}", () => fs.readFileSync(newTaskTemplate, "utf8").trim())
+      .replace("{{context}}", () => String(context || "").trim() || "(none)")
+      .replace("{{issue}}", () => JSON.stringify(issue, null, 2));
+    const answer = await run(prompt, mergeSchema);
+    if (answer.error) return answer;
+    const specification = String(answer.result.specification || "").trim();
+    if (!specification) return { error: "Claude returned an empty specification." };
+    return { result: { specification, message: answer.result.message } };
   });
 
   // Has the writer merge the answers ([{ section, question, answer }], "" for a skipped

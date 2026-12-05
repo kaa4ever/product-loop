@@ -94,6 +94,10 @@ export const shell = createStore({
 // Each module adds its own.
 export const askers = {};
 
+// Takes over a message typed in the chat before it goes to askers, per view: (message) => true when it
+// handled the message itself (showing it in the chat too), false to let the asker answer it.
+export const chatHandlers = {};
+
 // A completed task ("completed/name") is read-only: its steps can be browsed, but nothing runs.
 export const isCompleted = (task) => String(task || "").startsWith("completed/");
 export const readOnly = () => isCompleted(shell.get().active);

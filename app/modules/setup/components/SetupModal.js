@@ -4,14 +4,16 @@
 // can switch to "Create test suite" (CreateSuitePage), which cannot be saved itself.
 import { useEffect, useRef } from "preact/hooks";
 import { html } from "../../../ui/shell.js";
-import { store, pages, back, next, cancel, save, suitesProblem } from "../renderer.js";
+import { store, pages, back, next, cancel, save, suitesProblem, sentryProblem } from "../renderer.js";
 import { TestConfigPage } from "./TestConfigPage.js";
+import { SentryPage } from "./SentryPage.js";
 import { CreateSuitePage } from "./CreateSuitePage.js";
 
-const pageComponents = { tests: TestConfigPage };
+const pageComponents = { tests: TestConfigPage, sentry: SentryPage };
 
 export function SetupModal() {
-  const { open, page, configured, suites, scanning, saving, saveError, view } = store.use();
+  const state = store.use();
+  const { open, page, configured, suites, scanning, saving, saveError, view } = state;
   const dialog = useRef(null);
 
   useEffect(() => {
@@ -26,7 +28,7 @@ export function SetupModal() {
   const creating = view === "create";
   const Page = creating ? CreateSuitePage : pageComponents[pages[page].key];
   const last = page === pages.length - 1;
-  const problem = suitesProblem(suites);
+  const problem = suitesProblem(suites) || sentryProblem(state);
   return html`
     <div class="modal-backdrop" onMouseDown=${(e) => e.target === e.currentTarget && configured && cancel()}>
       <div class="modal setup-modal" role="dialog" aria-modal="true" aria-labelledby="setup-title" tabindex="-1" ref=${dialog}>

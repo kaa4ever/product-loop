@@ -5,12 +5,16 @@
 //   When the project has no tests, "Create test suite" lets the "test-builder" agent suggest
 //   suites (prompts/2-0-1-suggest-test-suites.md) and, once the user accepts, create them in
 //   the project code (prompts/2-0-2-create-test-suites.md), continuing the same conversation.
-// The result is saved in .product-loop/config.json (shared/project.js).
+//   Sentry: an optional sentry.io token, so Sentry issues can be debugged from a draft's chat.
+// The result is saved in .product-loop/config.json (shared/project.js); the Sentry token is not, it is
+// kept encrypted on this computer (shared/secrets.js).
 const { ipcMain } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { agent } = require("../../shared/agents");
 const { readConfig, saveConfig, cleanSuites } = require("../../shared/project");
+const { testSentryToken } = require("../../shared/sentry");
+const secrets = require("../../shared/secrets");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const findTestsPromptFile = path.join(promptsDir, "2-0-find-tests.md");
@@ -149,6 +153,36 @@ function register() {
   ipcMain.handle("setup:save", (_event, config) => {
     try {
       return { result: saveConfig(config) };
+    } catch (e) {
+      return { error: e.message };
+    }
+  });
+
+  // --- Sentry token ---
+  // Whether a token is saved for the project on this computer: { result: true | false }. The token itself
+  // never goes back to the window.
+  ipcMain.handle("setup:sentry-token-saved", () => ({ result: Boolean(secrets.readSentryToken()) }));
+
+  // Checks a token with Sentry: { result: { organization } } or { error, kind }.
+  ipcMain.handle("setup:test-sentry-token", (_event, token) => {
+    const value = String(token || "").trim();
+    if (!value) return { error: "Paste a token first.", kind: "auth" };
+    return testSentryToken(value);
+  });
+
+  ipcMain.handle("setup:save-sentry-token", (_event, token) => {
+    try {
+      secrets.saveSentryToken(token);
+      return {};
+    } catch (e) {
+      return { error: e.message };
+    }
+  });
+
+  ipcMain.handle("setup:remove-sentry-token", () => {
+    try {
+      secrets.removeSentryToken();
+      return {};
     } catch (e) {
       return { error: e.message };
     }

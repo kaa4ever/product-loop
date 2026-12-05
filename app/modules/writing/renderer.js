@@ -1,10 +1,13 @@
 // Writing tasks: state and actions for the specification editor (components/EditorView.js)
-// and the question-and-answer session with Claude in the chat.
+// and the question-and-answer session with Claude in the chat. A Sentry issue link pasted in the chat
+// becomes a bug-fix spec written by Claude.
 import { createRef } from "preact";
 import {
-  createStore, shell, askers, say, addMessage, removeMessage, clearMessages,
-  startThinking, setBusy, setInputMode, show, refreshTasks, prettyName, park, clearStatus,
+  createStore, shell, askers, chatHandlers, say, addMessage, removeMessage, clearMessages,
+  startThinking, setBusy, setInputMode, show, refreshTasks, prettyName, park, clearStatus, renderMarkdown,
 } from "../../ui/shell.js";
+import { start as openProjectSetup } from "../setup/renderer.js";
+import { findSentryLinks } from "./sentry-links.js";
 
 const api = window.work.writing;
 
@@ -43,13 +46,25 @@ export async function open(value) {
 
 export async function newTask() {
   if (shell.get().busy) return;
+  if (!(await openNewDraft())) return;
+  say("note", "Fill out the template and click Submit when ready.");
+  refreshTasks();
+}
+
+let templateMarkdown = ""; // the template "Something new" starts from, once it has been opened
+
+// Opens something new from the template in the editor, with an empty chat. False if it could not.
+async function openNewDraft() {
   const data = await api.newTask();
-  if (data.error) return say("error", "Error: " + data.error);
+  if (data.error) {
+    say("error", "Error: " + data.error);
+    return false;
+  }
+  templateMarkdown = data.result;
   showInEditor("New task", data.result);
   store.set({ current: "", accepted: false });
   shell.set({ active: null });
-  say("note", "Fill out the template and click Submit when ready.");
-  refreshTasks();
+  return true;
 }
 
 // --- Images in the editor -------------------------------------------------
@@ -136,8 +151,11 @@ function setTask(task) {
 
 // Sends the editor to Claude. If Claude has questions, they are asked one at a time
 // in the chat (task in drafts); a complete spec is then verified (verify).
-export async function submit() {
-  const markdown = editorMarkdown();
+export function submit() {
+  return submitSpec(editorMarkdown());
+}
+
+async function submitSpec(markdown) {
   const { qa, current } = store.get();
   if (!markdown || shell.get().busy || qa || current === null) return;
   say("note", "Specification submitted.");
@@ -297,6 +315,82 @@ function retry(message, again) {
     },
   });
 }
+
+// --- Debugging a Sentry issue ---------------------------------------------------
+// A Sentry issue link in the chat: the main process fetches the issue, the writer finds the likely cause in
+// the code and writes a bug-fix spec, which replaces the editor's text and is then submitted on its own.
+// When the user has already written something in the editor, that is saved as it is and the spec is
+// written in a new draft, but only once the issue has been fetched.
+function handleSentryLinks(message) {
+  const links = findSentryLinks(message);
+  if (!links.length) return false;
+  say("user", message);
+  if (links.length > 1) say("error", "Only one Sentry issue per message is supported.");
+  else debugSentryIssue(links[0], message);
+  return true;
+}
+
+// The editor holds nothing, or only the unchanged template.
+function editorIsEmpty() {
+  const markdown = editorMarkdown();
+  return !markdown || markdown === turndown.turndown(renderMarkdown(templateMarkdown)).trim();
+}
+
+// url: the Sentry link in message, the whole chat message.
+async function debugSentryIssue(url, message) {
+  say("note", "Fetching Sentry issue…");
+  setBusy(true);
+  const thinking = startThinking();
+  const data = await api.sentryIssue(url).catch((e) => ({ error: e.message, kind: "network" }));
+  thinking.stop();
+  setBusy(false);
+  if (data.error) return sentryError(data, () => debugSentryIssue(url, message));
+  if (!editorIsEmpty() && !(await moveToNewDraft(message))) return;
+  writeSentrySpec(data.result, message.replace(url, "").trim());
+}
+
+// Saves the edited draft as it is, and opens a new draft whose chat starts with the Sentry message.
+async function moveToNewDraft(message) {
+  const saved = await api.saveDraft(editorMarkdown());
+  if (saved.error) {
+    say("error", "Error: " + saved.error);
+    return false;
+  }
+  if (!(await openNewDraft())) return false;
+  say("user", message);
+  refreshTasks();
+  return true;
+}
+
+function sentryError({ error, kind }, again) {
+  if (kind === "network") return retry(error, again);
+  say("error", error);
+  if (kind === "no-token" || kind === "auth") addMessage("action", { label: "Open Project setup", onClick: openProjectSetup });
+}
+
+// The writer's bug-fix spec replaces the editor's text; context is what the user wrote besides the link.
+async function writeSentrySpec(issue, context) {
+  say("note", "Claude is looking for the cause in the code.");
+  let specToSubmit = null;
+  setBusy(true);
+  const thinking = startThinking();
+  try {
+    const data = await api.writeSentrySpec(issue, context);
+    thinking.stop();
+    if (data.error) return retry(data.error, () => writeSentrySpec(issue, context));
+    specToSubmit = data.result.specification;
+    store.set((s) => ({ accepted: false, doc: { markdown: specToSubmit, version: s.doc.version + 1, focus: false } }));
+    say("assistant", data.result.message || "The bug-fix specification is written.");
+  } catch (e) {
+    thinking.stop();
+    retry(e.message, () => writeSentrySpec(issue, context));
+  } finally {
+    setBusy(false);
+  }
+  if (specToSubmit) submitSpec(specToSubmit);
+}
+
+chatHandlers.editor = handleSentryLinks;
 
 // A question in the chat goes to the task's Claude conversation, with the editor's spec.
 askers.editor = (question) => api.ask(question, editorMarkdown());

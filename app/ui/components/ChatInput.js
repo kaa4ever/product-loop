@@ -1,7 +1,7 @@
 // Sends a question to Claude about what is open, unless a module took over the input.
 // Disabled while Claude is working, or while the open task's loop runs.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { html, shell, askers, say, setBusy, startThinking, focusChat } from "../shell.js";
+import { html, shell, askers, chatHandlers, say, setBusy, startThinking, focusChat } from "../shell.js";
 
 export function ChatInput() {
   const { busy: working, running, active, inputMode, view, focusChat: focusRequest } = shell.use();
@@ -29,6 +29,7 @@ export function ChatInput() {
     if (!message || busy) return;
     setText("");
     if (inputMode) return inputMode.send(message);
+    if (chatHandlers[view]?.(message)) return;
     const ask = askers[view];
     if (!ask) return;
     say("user", message);

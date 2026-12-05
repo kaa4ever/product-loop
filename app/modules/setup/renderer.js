@@ -5,7 +5,10 @@ import { createStore, say } from "../../ui/shell.js";
 
 const api = window.work.setup;
 
-export const pages = [{ key: "tests", title: "Test configuration" }];
+export const pages = [
+  { key: "tests", title: "Test configuration" },
+  { key: "sentry", title: "Sentry" },
+];
 
 let nextId = 1;
 const row = (s = {}) => ({ id: nextId++, name: s.name || "", command: s.command || "" });
@@ -21,6 +24,7 @@ export const store = createStore({
   saveError: "",
   view: "suites", // "suites" (the Test configuration page) or "create" (Create test suite)
   ...freshCreate(),
+  ...freshSentry(false),
 });
 
 // State of the "Create test suite" page.
@@ -32,6 +36,18 @@ function freshCreate() {
     created: [], // [{ name, command, passed }]
     createLog: [], // [{ id, kind: "text" | "tool", text }], what the agent is doing
     createError: "",
+  };
+}
+
+// State of the Sentry page. saved: a token is saved for the project on this computer.
+function freshSentry(saved) {
+  return {
+    sentrySaved: saved,
+    sentryEditing: !saved, // the token field is shown: no token is saved, or Replace or Remove was clicked
+    sentryRemoving: false, // Remove was clicked: the saved token is removed on Save
+    sentryToken: "", // what the user typed
+    sentryCheck: "untested", // untested, testing, connected, failed
+    sentryMessage: "", // "Connected to <organization>", or why the test failed
   };
 }
 
@@ -148,6 +164,55 @@ export function finishCreate() {
   store.set({ view: "suites", ...freshCreate() });
 }
 
+// --- Sentry ---------------------------------------------------------------------
+// An optional sentry.io token, so Sentry issues can be debugged from a draft's chat. The main process keeps
+// it encrypted on this computer; the window only knows whether one is saved.
+export function updateSentryToken(value) {
+  store.set({ sentryToken: value, sentryCheck: "untested", sentryMessage: "" });
+}
+
+export function replaceSentryToken() {
+  store.set({ sentryEditing: true, sentryRemoving: false });
+}
+
+export function removeSentryToken() {
+  store.set({ sentryEditing: true, sentryRemoving: true });
+}
+
+// Tests the typed token with Sentry. Resolves with true when it works.
+export async function testSentryToken() {
+  const token = store.get().sentryToken.trim();
+  if (!token) return false;
+  store.set({ sentryCheck: "testing", sentryMessage: "" });
+  const data = await api.testSentryToken(token).catch((e) => ({ error: e.message }));
+  if (store.get().sentryToken.trim() !== token) return false; // the token was changed meanwhile
+  if (data.error) {
+    store.set({ sentryCheck: "failed", sentryMessage: data.error });
+    return false;
+  }
+  store.set({ sentryCheck: "connected", sentryMessage: `Connected to ${data.result.organization}` });
+  return true;
+}
+
+// Why the wizard cannot be saved because of the Sentry token, or "". The field is optional, so an invalid
+// token must be removed to save without one.
+export function sentryProblem({ sentryToken, sentryCheck }) {
+  if (!sentryToken.trim()) return "";
+  if (sentryCheck === "testing") return "Testing the Sentry token.";
+  if (sentryCheck === "failed") return "The Sentry token does not work. Fix it, or remove it to save without one.";
+  return "";
+}
+
+// Saves a new token or removes the saved one, as chosen on the Sentry page. Resolves with an error or "".
+async function saveSentryChoice() {
+  const { sentryToken, sentryRemoving } = store.get();
+  const token = sentryToken.trim();
+  let data = {};
+  if (token) data = await api.saveSentryToken(token);
+  else if (sentryRemoving) data = await api.removeSentryToken();
+  return data?.error || "";
+}
+
 // --- The wizard -------------------------------------------------------------------
 // A project counts as set up once a configuration with at least one test suite is saved:
 // Product Loop does not work without tests.
@@ -163,7 +228,7 @@ export function onSaved(fn) {
 // after that the saved suites are shown and the user can scan again.
 export async function start() {
   if (store.get().open) return;
-  const data = await api.config();
+  const [data, sentry] = await Promise.all([api.config(), api.sentryTokenSaved().catch(() => ({}))]);
   const config = data.result;
   scanToken++;
   store.set({
@@ -177,6 +242,7 @@ export async function start() {
     saveError: "",
     view: "suites",
     ...freshCreate(),
+    ...freshSentry(sentry?.result === true),
   });
   if (!isConfigured(config)) scanTests();
 }
@@ -197,9 +263,15 @@ export function cancel() {
 }
 
 export async function save() {
-  const { suites, scanning, view } = store.get();
-  if (scanning || view !== "suites" || suitesProblem(suites)) return;
+  const state = store.get();
+  const { suites, scanning, view } = state;
+  if (scanning || view !== "suites" || suitesProblem(suites) || sentryProblem(state)) return;
   store.set({ saving: true, saveError: "" });
+  // A typed token that was not tested yet is tested first: an invalid token is never saved.
+  const untestedToken = state.sentryToken.trim() && state.sentryCheck !== "connected";
+  if (untestedToken && !(await testSentryToken())) return store.set({ saving: false });
+  const sentryError = await saveSentryChoice();
+  if (sentryError) return store.set({ saving: false, saveError: sentryError });
   const data = await api.save({ testSuites: suites.map(({ name, command }) => ({ name, command })) });
   if (data.error) return store.set({ saving: false, saveError: data.error });
   store.set({ open: false, saving: false, configured: true });

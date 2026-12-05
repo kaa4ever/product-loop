@@ -20,6 +20,14 @@ contextBridge.exposeInMainWorld("work", {
     submitSpec: (markdown) => ipcRenderer.invoke("writing:submit-spec", markdown),
     // Saves the spec as it is in the editor to the open task, without asking Claude.
     saveSpec: (markdown) => ipcRenderer.invoke("writing:save-spec", markdown),
+    // Saves the editor's text as it is, without Claude: to the open task, or as a new draft.
+    saveDraft: (markdown) => ipcRenderer.invoke("writing:save-draft", markdown),
+    // Fetches the Sentry issue a link points to, with the project's saved token: { result } (the issue data)
+    // or { error, kind }, kind "no-token", "auth", "not-found" or "network".
+    sentryIssue: (url) => ipcRenderer.invoke("writing:sentry-issue", url),
+    // The writer writes a bug-fix spec from the issue data and the user's extra context:
+    // { result: { specification, message } } or { error }.
+    writeSentrySpec: (issue, context) => ipcRenderer.invoke("writing:write-sentry-spec", issue, context),
     mergeAnswers: (items) => ipcRenderer.invoke("writing:merge-answers", items),
     // The spec-verifier checks the saved spec for contradictions and ambiguities.
     verifySpec: (items) => ipcRenderer.invoke("writing:verify-spec", items),
@@ -130,5 +138,11 @@ contextBridge.exposeInMainWorld("work", {
     stopBuilder: () => ipcRenderer.invoke("setup:stop-builder"),
     // Calls fn with each progress event of the test-builder agent.
     onBuilderProgress: (fn) => ipcRenderer.on("setup:builder-progress", (_event, progress) => fn(progress)),
+    // The project's Sentry token, kept encrypted on this computer. sentryTokenSaved() resolves with
+    // { result: true | false }; testSentryToken(token) with { result: { organization } } or { error, kind }.
+    sentryTokenSaved: () => ipcRenderer.invoke("setup:sentry-token-saved"),
+    testSentryToken: (token) => ipcRenderer.invoke("setup:test-sentry-token", token),
+    saveSentryToken: (token) => ipcRenderer.invoke("setup:save-sentry-token", token),
+    removeSentryToken: () => ipcRenderer.invoke("setup:remove-sentry-token"),
   },
 });
