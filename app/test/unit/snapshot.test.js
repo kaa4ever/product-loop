@@ -94,7 +94,7 @@ test("isTestFile knows test files from source files", () => {
   for (const file of ["test/unit/a.test.js", "src/__tests__/b.js", "src/c.spec.ts", "pkg/d_test.go", "tests/test_e.py", "app/test/f.js", "src/FooTest.java"]) {
     assert.equal(isTestFile(file), true, file);
   }
-  for (const file of ["src/app.js", "shared/testing.js", "modules/test-writing/main.js", "src/latest.js", "README.md"]) {
+  for (const file of ["src/app.js", "shared/testing.js", "modules/test-writing/main.js", "src/latest.js", "README.md", "prompts/1-1-sentry-bug-spec.md", "docs/api-spec.md"]) {
     assert.equal(isTestFile(file), false, file);
   }
 });

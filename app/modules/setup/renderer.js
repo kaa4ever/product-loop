@@ -252,6 +252,7 @@ export function back() {
 }
 
 export function next() {
+  if (store.get().view !== "suites") return; // not while "Create test suite" is open
   store.set(({ page }) => ({ page: Math.min(pages.length - 1, page + 1) }));
 }
 

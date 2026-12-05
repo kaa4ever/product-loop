@@ -109,6 +109,8 @@ function isTestFile(file) {
   const p = file.split(path.sep).join("/");
   if (/(^|\/)(tests?|__tests__|specs?|e2e|cypress|playwright|__mocks__|__snapshots__|fixtures?|testdata)\//i.test(p)) return true;
   const name = p.split("/").pop();
+  // A document is never a test by its name alone: e.g. prompts/1-1-sentry-bug-spec.md is a prompt.
+  if (/\.(md|mdx|markdown|txt|rst|adoc)$/i.test(name)) return false;
   return /[._-](test|spec)s?\.[^/]+$/i.test(name) || /^test_.+\.py$/i.test(name) || /^conftest\.py$/i.test(name) || /Tests?\.(java|kt|cs|swift|php)$/.test(name);
 }
 

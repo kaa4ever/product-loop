@@ -120,12 +120,14 @@ const fill = (file, values) =>
 // Runs the tests, and while they fail lets the implementer (conversation sessionId) fix them, up to
 // maxFixRounds rounds. Test files the implementer changed are put back before each run.
 // afterFixRound(round) is called when the test run after fix round `round` is done, passed or not.
-// Resolves with { ok, summary, failures, summaries: [the implementer's fix summaries], sessionId }.
+// Resolves with { ok, summary, failures, summaries: [the implementer's fix summaries], sessionId, putBack: [test files put back] }.
 async function buildUntilGreen({ send, snap, listed, sessionId, suiteList, failingTests, log, onEvent, afterFixRound = () => {} }) {
   const testPrompt = fill(testPromptFile, { suites: suiteList, tests: failingTests });
   const summaries = [];
+  const putBack = []; // every test file put back, for the loop trace
   for (let round = 0; ; round++) {
     const touched = putBackTestFiles(snap, listed);
+    putBack.push(...touched.filter((f) => !putBack.includes(f)));
     if (touched.length) send({ kind: "note", text: `The implementer changed test files, which it may not do. They were put back: ${touched.join(", ")}` });
 
     send({ kind: "phase", phase: "testing" });
@@ -134,8 +136,8 @@ async function buildUntilGreen({ send, snap, listed, sessionId, suiteList, faili
     const passed = run.passed && !failures.length;
     send({ kind: "tests", passed, failures: failures.length });
     if (round > 0) afterFixRound(round);
-    if (passed) return { ok: true, summary: run.summary, failures: [], summaries, sessionId };
-    if (round === maxFixRounds) return { ok: false, summary: run.summary, failures, summaries, sessionId };
+    if (passed) return { ok: true, summary: run.summary, failures: [], summaries, sessionId, putBack };
+    if (round === maxFixRounds) return { ok: false, summary: run.summary, failures, summaries, sessionId, putBack };
 
     send({ kind: "phase", phase: "fixing", round: round + 1 });
     const violation = touched.length
@@ -239,6 +241,7 @@ async function implementTask(task, send = () => {}) {
         ...(given.length ? ["given:", ...given.map((g) => `- ${String(g).replace(/\s+/g, " ")}`)] : []),
         ...(from ? ["says it did:", ...(fixes.length ? fixes.map((f) => `- ${f.outcome}: ${f.finding} — ${String(f.reason || "").replace(/\s+/g, " ")}`) : ["- (no answer per finding)"])] : []),
         `test fix rounds: ${done.summaries.length}`,
+        ...(done.putBack.length ? [`test files the implementer changed, put back (not kept): ${done.putBack.join(", ")}`] : []),
         "code changed in this run:",
         gitRepo.diffStat(commit) || "(nothing)",
         "summary:",

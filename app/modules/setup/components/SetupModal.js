@@ -54,7 +54,7 @@ export function SetupModal() {
           ${page > 0 && !creating && html`<button class="secondary" type="button" onClick=${back}>Back</button>`}
           ${last
             ? html`<button class="primary" type="button" disabled=${scanning || saving || creating || !!problem} onClick=${save}>Save</button>`
-            : html`<button class="primary" type="button" onClick=${next}>Next</button>`}
+            : !creating && html`<button class="primary" type="button" onClick=${next}>Next</button>`}
         </div>
       </div>
     </div>

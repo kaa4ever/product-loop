@@ -196,3 +196,16 @@ test("Test connection with a valid token shows the organization, and Save hands 
   assert.ok(calls.slice(before).some((c) => JSON.stringify(c.args).includes("good-token")), "the token is saved");
   assert.equal(setup.store.get().open, false, "the wizard is closed");
 });
+
+test("Next is not offered while \"Create test suite\" is open, and the wizard stays on Test configuration", async () => {
+  setup.openCreate();
+  await settle();
+  assert.equal(button("Next"), undefined, "no Next while creating");
+  setup.next();
+  await settle();
+  assert.equal(setup.store.get().page, 0, "next() does nothing while creating");
+  setup.finishCreate();
+  await settle();
+  assert.equal(setup.store.get().page, 0, "back on Test configuration after creating");
+  assert.ok(button("Next"), "Next is back on Test configuration");
+});
