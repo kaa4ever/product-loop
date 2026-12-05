@@ -1,6 +1,7 @@
 // The finished task specification. Clicking the card expands or collapses it.
-import { html } from "../../../ui/shell.js";
+import { html, markdownToPlainText } from "../../../ui/shell.js";
 import { Markdown } from "../../../ui/components/Markdown.js";
+import { CopyButton } from "./CopyButton.js";
 import { store, onKey } from "../renderer.js";
 
 export function SpecStep() {
@@ -20,7 +21,12 @@ export function SpecStep() {
         <h2>Task specification</h2>
         <svg class="step-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>
       </div>
-      ${specOpen && html`<${Markdown} class="step-body" text=${spec || "*This task has no specification.*"} />`}
+      ${specOpen && html`
+        <div class="spec-body">
+          ${spec && html`<${CopyButton} text=${markdownToPlainText(spec)} label="Copy specification" />`}
+          <${Markdown} class="step-body" text=${spec || "*This task has no specification.*"} />
+        </div>
+      `}
     </div>
   `;
 }
