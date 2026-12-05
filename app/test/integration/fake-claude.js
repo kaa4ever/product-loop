@@ -20,16 +20,22 @@ const call = {
   cwd: process.cwd(),
   autoMemory: process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY,
 };
-fs.writeFileSync(path.join(dir, "call.json"), JSON.stringify(call));
+// The tests poll these files while a run writes them: write each whole, then move it into place, so a
+// read never sees a half-written (or empty) file.
+const writeWhole = (file, text) => {
+  fs.writeFileSync(file + ".tmp", text);
+  fs.renameSync(file + ".tmp", file);
+};
+writeWhole(path.join(dir, "call.json"), JSON.stringify(call));
 const callsFile = path.join(dir, "calls.json");
 const calls = fs.existsSync(callsFile) ? JSON.parse(fs.readFileSync(callsFile, "utf8")) : [];
-fs.writeFileSync(callsFile, JSON.stringify([...calls, call]));
+writeWhole(callsFile, JSON.stringify([...calls, call]));
 const queueFile = path.join(dir, "queue.json");
 let response;
 if (fs.existsSync(queueFile)) {
   const queue = JSON.parse(fs.readFileSync(queueFile, "utf8"));
   response = queue.shift() || { stderr: "The fake claude has no more answers queued.", code: 1 };
-  fs.writeFileSync(queueFile, JSON.stringify(queue));
+  writeWhole(queueFile, JSON.stringify(queue));
 } else {
   response = JSON.parse(fs.readFileSync(path.join(dir, "response.json"), "utf8"));
 }

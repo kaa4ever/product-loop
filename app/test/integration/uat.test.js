@@ -244,3 +244,16 @@ test("an agent error fails the step with the error", async () => {
   assert.deepEqual(await run(), { error: "Rate limited." });
   assert.equal(running(), false);
 });
+
+test("each hunt is added to the loop trace: how it ended, which bugs were found before, and which the specification asks for", async () => {
+  const again = { ...bug, earlier: "not fixed: go-back 1", specRule: "Each page shows 10 results." };
+  const extra = { ...bug, title: "Unicode names sort wrong", kind: "edge-case", earlier: "new" };
+  fake.queue([buggy([again, extra])]);
+  await run();
+  const log = read(taskFile("logs/loop.log"));
+  assert.match(log, /UA Testing, hunt 1: 2 bugs, sent back to Implement \(go-back 1 of 3\)/);
+  assert.ok(log.includes("1 found before, 1 new; 1 not asked for by the specification"));
+  assert.ok(log.includes("- Each page has one result too many [off-by-one, src/page.js] [not fixed: go-back 1]"));
+  assert.ok(log.includes("  spec: Each page shows 10 results."));
+  assert.ok(log.includes("- Unicode names sort wrong [edge-case, src/page.js] [new]\n      spec: (not in the specification)"));
+});

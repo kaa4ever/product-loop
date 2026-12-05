@@ -1,6 +1,6 @@
 // Review: state and actions for the "Review" step (components/ReviewStep.js).
 // It runs as part of the loop (modules/loop/) after the "UA Testing" step is done; "Git: Merging to main" follows.
-// A fresh reviewer agent checks whether the tests could pass while the behaviour is wrong. It changes nothing:
+// A fresh reviewer agent does a code review: bugs, code that needs a refactoring, best practices, and tests that could pass while the behaviour is wrong. It changes nothing:
 // when it finds issues, the step ends "sent back" and the loop goes back to Implement, which builds them; then
 // UA Testing and this step run again (reopen). After maxGoBacks go-backs, issues fail the step.
 // The step lists one line per review ("Reviewing"), and the result.
@@ -46,7 +46,7 @@ api.onProgress((p) => {
   if (p.kind === "phase") {
     finishItem();
     run.set(({ items }) => ({ items: [...items, { key: items.length, phase: p.phase, state: "running" }] }));
-    if (p.phase === "reviewing") return runChat.say("note", p.round > 1 ? `Review ${p.round}: a new reviewer checks the fixes.` : "A reviewer checks whether the tests could pass while the behaviour is wrong.");
+    if (p.phase === "reviewing") return runChat.say("note", p.round > 1 ? `Review ${p.round}: a new reviewer checks the fixes.` : "A code reviewer checks the code for bugs, code that needs a refactoring, and tests that could pass while the behaviour is wrong.");
     return;
   }
   if (p.kind === "review") {

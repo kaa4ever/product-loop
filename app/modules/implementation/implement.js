@@ -36,6 +36,7 @@ const { readSpec, failingTestsFileName, writeImplementation, addToImplementation
 const { takeSnapshot, changedSince, restore, isTestFile } = require("../../shared/snapshot");
 const gitRepo = require("../../shared/git");
 const rework = require("../../shared/rework");
+const { trace, brief } = require("../../shared/trace");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const implementPromptFile = path.join(promptsDir, "4-1-implement.md");
@@ -51,6 +52,26 @@ const implementer = agent("implementer");
 const tester = agent("tester");
 
 const summarySchema = { type: "object", properties: { summary: { type: "string" } }, required: ["summary"] };
+// Building a reviewer's rework, the implementer also says what it did about each finding (for the loop trace).
+const reworkSchema = {
+  type: "object",
+  properties: {
+    summary: { type: "string" },
+    fixes: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          finding: { type: "string" },
+          outcome: { type: "string", enum: ["fixed", "partly fixed", "not fixed"] },
+          reason: { type: "string" },
+        },
+        required: ["finding", "outcome", "reason"],
+      },
+    },
+  },
+  required: ["summary", "fixes"],
+};
 const testSchema = {
   type: "object",
   properties: { passed: { type: "boolean" }, summary: { type: "string" }, failures: { type: "array", items: { type: "string" } } },
@@ -202,20 +223,40 @@ async function implementTask(task, send = () => {}) {
     if (from) send({ kind: "rework", from });
     send({ kind: "phase", phase: "writing" });
     const files = bullets(sourceFiles().map((f) => `\`${f}\``)) || "- (none)";
-    const answer = await runAgent(implementer, startPrompt({ task, pending: from && pending, spec, failingTests, suiteList, files }), { schema: summarySchema, onEvent, log });
+    const answer = await runAgent(implementer, startPrompt({ task, pending: from && pending, spec, failingTests, suiteList, files }), { schema: from ? reworkSchema : summarySchema, onEvent, log });
     const summaries = [answer.result.summary.trim()];
     const done = await buildUntilGreen({
       send, snap, listed, sessionId: answer.sessionId, suiteList, failingTests, log, onEvent,
       afterFixRound: (round) => commitWith(`${prefix}Implement - Fix tests`, `Fix round ${round}`),
     });
     summaries.push(...done.summaries);
-    if (!done.ok) return { result: { ok: false, summary: done.summary, failures: done.failures }, ...(from && { from }) };
+    // The loop trace (shared/trace.js): what this run was given, what the implementer says it did about each
+    // finding, how many fix rounds the tests needed, and what really changed in the code.
+    const traced = (outcome) => {
+      const given = !from ? [] : from === "uat" ? (pending.bugs || []).map((b) => b.title) : (pending.issues || []).map((i) => i.problem);
+      const fixes = Array.isArray(answer.result.fixes) ? answer.result.fixes : [];
+      trace(task, `Implement${from ? `, rework from ${rework.reviewers[from]} (go-back ${rework.goBacks(task)} of ${rework.maxGoBacks})` : ""}: ${outcome}`, [
+        ...(given.length ? ["given:", ...given.map((g) => `- ${String(g).replace(/\s+/g, " ")}`)] : []),
+        ...(from ? ["says it did:", ...(fixes.length ? fixes.map((f) => `- ${f.outcome}: ${f.finding} — ${String(f.reason || "").replace(/\s+/g, " ")}`) : ["- (no answer per finding)"])] : []),
+        `test fix rounds: ${done.summaries.length}`,
+        "code changed in this run:",
+        gitRepo.diffStat(commit) || "(nothing)",
+        "summary:",
+        brief(summaries[0]),
+      ]);
+    };
+    if (!done.ok) {
+      traced(`FAILED, tests still fail after ${maxFixRounds} fix rounds`);
+      return { result: { ok: false, summary: done.summary, failures: done.failures }, ...(from && { from }) };
+    }
     if (from) {
       addToImplementation(task, reworkHeadings[from], summaries, sourceFiles());
       rework.clearRework(task);
     } else {
       writeImplementation(task, summaries.join("\n\n"), sourceFiles());
     }
+    // Before the commit, so the trace is committed with the step's logs.
+    traced("done, all tests pass");
     commitWith(`${prefix}Implement`, from ? `Round ${rework.goBacks(task)} of going back to Implement` : "");
     return { result: { ok: true, summary: summaries.join("\n\n"), failures: [] }, ...(from && { from }) };
   } catch (e) {

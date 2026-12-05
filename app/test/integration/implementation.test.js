@@ -257,7 +257,8 @@ test("a file in the failing tests list is protected even when it does not look l
 test("stopping while the implementer works rolls back the code it wrote and keeps earlier work and the task folder", async () => {
   fake.queue([hang({ "src/greet.js": "half done\n", "src/helper.js": "new file\n", "notes.txt": null }), tester()]);
   const pending = run();
-  await waitFor(() => exists("src/helper.js"), "the implementer to write code");
+  // notes.txt is removed last: once it is gone, every change the implementer makes is there.
+  await waitFor(() => exists("src/helper.js") && !exists("notes.txt"), "the implementer to write code");
 
   assert.equal(running(), true);
   assert.deepEqual(await implementTask(task, () => {}), { error: "The task is already being implemented." });
@@ -512,4 +513,24 @@ test("stopping a rework run keeps the pending rework for the next run", async ()
   stop();
   await pending;
   assert.equal(rework.pendingRework(task)?.instructions, "Do it.");
+});
+
+test("rework is added to the loop trace: what the implementer was given, what it says it did about each, and what changed", async () => {
+  const issue = { kind: "test-gaming", file: "src/greet.js", problem: "Only greets Ann." };
+  rework.sendBack(task, "review", { issues: [issue], instructions: "Greet every name." });
+  git("add", "-A");
+  git("commit", "-q", "-m", "earlier");
+  const fixes = [{ finding: "Only greets Ann", outcome: "not fixed", reason: "The specification only names Ann." }];
+  fake.queue([
+    { stdout: streamed({ summary: "Left it.", fixes }, { session: "impl" }), writes: { "src/greet.js": "changed\n", "src/new.js": "new\n" } },
+    tester(),
+  ]);
+  const answer = await run();
+  assert.equal(answer.result.ok, true);
+  const log = read(taskFile("logs/loop.log"));
+  assert.match(log, /Implement, rework from Review \(go-back 1 of 3\): done, all tests pass/);
+  assert.ok(log.includes("given:\n    - Only greets Ann."));
+  assert.ok(log.includes("- not fixed: Only greets Ann — The specification only names Ann."));
+  assert.ok(log.includes("src/greet.js") && log.includes("src/new.js (new, not committed yet)"), "the code changed in the run");
+  assert.equal(status(), "", "the trace is committed with the step");
 });

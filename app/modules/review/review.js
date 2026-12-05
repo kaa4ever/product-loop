@@ -1,11 +1,11 @@
 // Review: the step after "UA Testing" for a ready task, and the last before the merge. All tests pass and no
-// bugs were found; the review asks whether the tests could pass while the behaviour is wrong. It needs the
+// bugs were found; the review is a code review: bugs, convoluted code, best practices, and tests that could pass while the behaviour is wrong. It needs the
 // task implemented (<task folder>/3-implementation.md, written by the Implement step). The step is read-only:
 //   1. The task branch starts clean: Implement committed its work.
 //   2. A fresh "reviewer" agent reads the plan (the spec), then the code changes (diffed against the task's
-//      base commit, shared/git.js), then the tests written for the task, and looks for test gaming and
-//      overfitting, test tampering, weak mutation adequacy and coverage gaps in property-based and oracle
-//      tests (prompts/6-1-review.md). It may change files and run the suites to try mutations.
+//      base commit, shared/git.js), then the tests written for the task, and looks for bugs, code that needs
+//      a refactoring or does not follow the best practices, test gaming, test tampering, weak mutation
+//      adequacy and coverage gaps in property-based and oracle tests (prompts/6-1-review.md). It may change files and run the suites to try mutations.
 //   3. When it is done, every file outside the task folder is put back to HEAD. If that fails, the step
 //      fails, listing the files: it never sends the task back on top of a dirty tree.
 //   4. If it approves, the step is done, and the loop merges the task (Git: Merging to main).
@@ -30,13 +30,14 @@ const { readSpec, failingTestsFileName, readImplementedFiles, reviewFileName } =
 const { isTestFile } = require("../../shared/snapshot");
 const gitRepo = require("../../shared/git");
 const rework = require("../../shared/rework");
+const { trace, brief } = require("../../shared/trace");
 const { listedTestFiles, fill, bullets, issueLine, bugLine } = require("../implementation/implement");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const reviewPromptFile = path.join(promptsDir, "6-1-review.md");
 const reviewer = agent("reviewer");
 
-const issueKinds = ["test-gaming", "test-tampering", "mutation", "coverage-gap", "spec-mismatch"];
+const issueKinds = ["bug", "code-quality", "spec-mismatch", "test-gaming", "test-tampering", "mutation", "coverage-gap"];
 const reviewSchema = {
   type: "object",
   properties: {
@@ -166,15 +167,27 @@ async function reviewTask(task, send = () => {}) {
     const approved = Boolean(review.approved) && !issues.length;
     send({ kind: "review", approved, issues: issues.length });
     const full = { summary: String(review.summary || ""), issues: approved ? [] : issues, testGaps };
+    // The loop trace (shared/trace.js): how the review ended, and each issue.
+    const traced = (outcome) =>
+      trace(task, `Review ${rounds.length + 1}: ${outcome}`, [
+        `commit ${gitRepo.head().slice(0, 10)}`,
+        ...full.issues.map((i) => `- [${i.kind}, ${i.file || "?"}] ${String(i.problem || "").replace(/\s+/g, " ")}`),
+        ...testGaps.map((g) => `- test gap: ${g}`),
+        "summary:",
+        brief(full.summary),
+      ]);
     if (approved) {
+      traced("approved");
       addToReport(task, { outcome: "Approved", review: full });
       return { result: { ok: true, sentBack: false, summary: full.summary.trim(), issues: [], testGaps } };
     }
     if (rounds.length >= rework.maxGoBacks) {
+      traced(`${issues.length} issue(s), FAILED: no go-backs left (${rounds.length} of ${rework.maxGoBacks} used)`);
       addToReport(task, { outcome: `Not approved after ${rework.maxGoBacks} go-backs to Implement`, review: full });
       return { result: { ok: false, sentBack: false, summary: full.summary.trim(), issues, testGaps } };
     }
     const instructions = String(review.instructions || "").trim() || bullets(issues.map(issueLine));
+    traced(`${issues.length} issue(s), sent back to Implement (go-back ${rounds.length + 1} of ${rework.maxGoBacks})`);
     rework.sendBack(task, "review", { issues, instructions });
     addToReport(task, { outcome: "Sent back to Implement", review: full });
     return { result: { ok: false, sentBack: true, summary: full.summary.trim(), issues, testGaps } };

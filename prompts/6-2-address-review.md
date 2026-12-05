@@ -1,4 +1,4 @@
-You built this task earlier and all its tests pass, but an independent reviewer found that the tests could pass while the behaviour is wrong, and sent the task back to you. Fix the source code as the reviewer instructs. This is go-back {{round}} of at most {{rounds}} for the task.
+You built this task earlier and all its tests pass, but an independent code reviewer found problems: bugs, code that needs a refactoring or does not follow the best practices in your role, or tests that could pass while the behaviour is wrong. The reviewer sent the task back to you. Fix the source code as the reviewer instructs. This is go-back {{round}} of at most {{rounds}} for the task.
 
 The task specification:
 
@@ -28,12 +28,16 @@ The reviewer's instructions:
 </review-instructions>
 
 Steps:
-1. Read the instructions, the specification and the code they point to. Do not ask any questions. The specification comes first: where the instructions ask for more than the specification, build only what the specification asks for, and say so.
+1. Read the instructions, the specification and the code they point to. Do not ask any questions. The specification comes first: where the instructions ask for behaviour the specification does not ask for, build only what the specification asks for, and say so. A refactoring of the code the task changed is in scope: it is not "unrelated refactoring".
 2. Write one short message saying what you will fix.
-3. Fix the source code. Make it right for every input the specification covers, not only for the inputs the tests use. Keep every test passing.
+3. Fix the source code. Make it right for every input the specification covers, not only for the inputs the tests use. Refactor where the reviewer asks, keeping the behaviour as it is and following the best practices in your role. Keep every test passing.
 4. You may run the suites to check your work. A separate test agent runs them all when you are done, the app commits your work, and then the UAT agent and the reviewer check the task again.
 
 Remember: change source code only. Never change a test file, even if the reviewer says a test is weak.
 
 Your answer:
 - "summary": a short Markdown report for the user: what you fixed, in a few bullets.
+- "fixes": one entry per issue you were given, in the same order:
+  - "finding": the issue's title, or a short name for it.
+  - "outcome": "fixed", "partly fixed" or "not fixed".
+  - "reason": how you fixed it, in one sentence. For "partly fixed" and "not fixed": why not, for example that the task specification does not ask for it, or that it contradicts the specification or a test.

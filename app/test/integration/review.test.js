@@ -131,7 +131,7 @@ test("a fresh reviewer reads the plan, then the code changes against the base co
   assert.ok(at(`git diff ${base}..HEAD -- <file>`) >= 0, "the reviewer diffs against the base commit");
   assert.ok(at(failingTests.trim()) >= 0, "the reviewer gets the tests");
   assert.ok(at(spec.trim()) < at("`src/greet.js`") && at("`src/greet.js`") < at(failingTests.trim()), "plan, then code, then tests");
-  for (const topic of ["test gaming", "tampering", "mutation", "property-based"]) assert.ok(prompt.toLowerCase().includes(topic), topic);
+  for (const topic of ["bugs", "refactoring", "best practices", "satisfy the tests", "tampering", "mutation", "property-based"]) assert.ok(prompt.toLowerCase().includes(topic), topic);
   assert.ok(!prompt.includes("{{"), "every placeholder is filled in");
 
   const report = read(taskFile("5-review.md"));

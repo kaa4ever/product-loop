@@ -37,3 +37,5 @@ Your answer:
     - **Reproduce**: the exact input or steps, and what the code does now.
     - **Expected**: what it must do instead, from the task specification (quote it where you can), or from plain correctness where the specification is silent.
     - **Acceptance criteria**: a short list of checkable statements the fix must meet, covering the whole class of input, not only your example.
+  - "earlier": "new" when no earlier go-back listed this bug. When one did, "not fixed: go-back <n>" if the fix did not work or was not made, or "caused by fix: go-back <n>" if the fix for that go-back caused it.
+  - "specRule": the sentence of the task specification this bug breaks, quoted. Leave it empty when the specification does not ask for the behaviour and the bug is about plain correctness only.

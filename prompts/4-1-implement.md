@@ -17,9 +17,9 @@ The project's configured test suites (name: command):
 
 Steps:
 1. Read the specification and the failing tests, and work out what to build. Do not ask any questions.
-2. Read the code the task touches.
+2. Read the code the task touches, and how the codebase already solves similar things: follow its patterns and conventions.
 3. Write one short message saying what you will build.
-4. Write the source code.
+4. Write the source code, as clean, readable code that follows the best practices in your role. A code reviewer checks it for that later.
 5. You may run the suites to check your work. A separate test agent runs them all when you are done. The app commits your work once the tests pass, and independent reviewers then check it.
 
 Remember: change source code only. Never change a test file. Build only what the specification asks for and do not go outside its boundaries.

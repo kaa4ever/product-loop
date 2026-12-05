@@ -27,10 +27,14 @@ The bug specifications:
 Steps:
 1. Read the bug specifications, the task specification and the code they point to. Do not ask any questions. The task specification comes first: where a bug specification asks for more than the task specification, fix only what the task needs, and say so.
 2. Write one short message saying what you will fix.
-3. Fix each bug in the source code. Meet every acceptance criterion, for the whole class of input it describes, not only the example. Keep every test passing.
+3. Fix each bug in the source code. Meet every acceptance criterion, for the whole class of input it describes, not only the example. Fix it where it belongs, following the best practices in your role, rather than patching around it. Keep every test passing.
 4. You may run the code and the suites to check your work. A separate test agent runs them all when you are done, the app commits your work, and then the UAT agent and the reviewer check the task again.
 
 Remember: change source code only. Never change a test file, even to add a test for a bug you fixed.
 
 Your answer:
 - "summary": a short Markdown report for the user: which bugs you fixed and how, in a few bullets.
+- "fixes": one entry per bug you were given, in the same order:
+  - "finding": the bug's title, or a short name for it.
+  - "outcome": "fixed", "partly fixed" or "not fixed".
+  - "reason": how you fixed it, in one sentence. For "partly fixed" and "not fixed": why not, for example that the task specification does not ask for it, or that it contradicts the specification or a test.

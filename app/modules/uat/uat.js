@@ -31,6 +31,7 @@ const gitRepo = require("../../shared/git");
 const rework = require("../../shared/rework");
 const { listedTestFiles, fill, bullets, bugSpecs } = require("../implementation/implement");
 const { earlierFindings } = require("../review/review");
+const { trace, brief } = require("../../shared/trace");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const huntPromptFile = path.join(promptsDir, "5-1-uat.md");
@@ -50,8 +51,10 @@ const huntSchema = {
           kind: { type: "string", enum: bugKinds },
           file: { type: "string" },
           specification: { type: "string" },
+          earlier: { type: "string" },
+          specRule: { type: "string" },
         },
-        required: ["title", "kind", "file", "specification"],
+        required: ["title", "kind", "file", "specification", "earlier", "specRule"],
       },
     },
   },
@@ -85,6 +88,10 @@ const cleanBugs = (bugs) =>
       kind: bugKinds.includes(b?.kind) ? b.kind : "other",
       file: String(b?.file || "").trim(),
       specification: String(b?.specification || "").trim(),
+      // For the loop trace: "new", or the earlier go-back it was already found in; and the rule in the task
+      // specification it breaks, "" when the specification does not ask for it.
+      ...(String(b?.earlier || "").trim() && { earlier: String(b.earlier).trim() }),
+      ...(String(b?.specRule || "").trim() && { specRule: String(b.specRule).trim() }),
     }))
     .filter((b) => b.title && b.specification);
 
@@ -104,6 +111,23 @@ function addToReport(task, { outcome, summary, bugs }) {
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// Adds a hunt to the loop trace (shared/trace.js): how it ended, what was hunted (the commit), how many
+// bugs were found again or are new, how many the task specification does not ask for, and each bug.
+function traceHunt(task, { hunt, outcome, summary, bugs }) {
+  const count = (test) => bugs.filter(test).length;
+  const again = count((b) => b.earlier && !/^new\b/i.test(b.earlier));
+  const details = [`commit ${gitRepo.head().slice(0, 10)}`];
+  if (bugs.length) {
+    details.push(`${again} found before, ${bugs.length - again} new; ${count((b) => !b.specRule)} not asked for by the specification`);
+    for (const b of bugs) {
+      details.push(`- ${b.title} [${b.kind}, ${b.file || "?"}] [${b.earlier || "earlier: not said"}]`);
+      details.push(`  spec: ${b.specRule ? b.specRule.replace(/\s+/g, " ") : "(not in the specification)"}`);
+    }
+  }
+  details.push("summary:", brief(summary));
+  trace(task, `UA Testing, hunt ${hunt}: ${outcome}`, details);
+}
 
 // Hunts for bugs in a ready task ("ready/name"). Resolves with { result: { ok, sentBack, summary, bugs } },
 // { stopped: true, rolledBack: [files] | rollbackError } or { error }.
@@ -167,14 +191,18 @@ async function runUat(task, send = () => {}) {
     const bugs = cleanBugs(hunt.bugs);
     const summary = String(hunt.summary || "");
     send({ kind: "hunt", bugs: bugs.length });
+    const hunted = (outcome) => traceHunt(task, { hunt: rounds.length + 1, outcome, summary, bugs });
     if (!bugs.length) {
+      hunted("no bugs, passed");
       addToReport(task, { outcome: "No bugs found", summary, bugs });
       return { result: { ok: true, sentBack: false, summary: summary.trim(), bugs: [] } };
     }
     if (rounds.length >= rework.maxGoBacks) {
+      hunted(`${plural(bugs.length, "bug")}, FAILED: no go-backs left (${rounds.length} of ${rework.maxGoBacks} used)`);
       addToReport(task, { outcome: `${plural(bugs.length, "bug")}, not fixed after ${rework.maxGoBacks} go-backs to Implement`, summary, bugs });
       return { result: { ok: false, sentBack: false, summary: summary.trim(), bugs } };
     }
+    hunted(`${plural(bugs.length, "bug")}, sent back to Implement (go-back ${rounds.length + 1} of ${rework.maxGoBacks})`);
     rework.sendBack(task, "uat", { bugs });
     addToReport(task, { outcome: `${plural(bugs.length, "bug")}, sent back to Implement`, summary, bugs });
     return { result: { ok: false, sentBack: true, summary: summary.trim(), bugs } };

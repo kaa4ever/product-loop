@@ -1,7 +1,7 @@
 // The "+ Log details" link at the bottom of a completed (passed or failed) step. Clicking it expands the
 // step further to show what the step's agents did, made readable (see parseRun in shared/logs.js): per run,
 // a heading (agent, time, how long, how it ended), what the agent said, and one line per thing it did.
-// Clicking a line shows its full input and output; "Show prompt" shows what the agent was asked, and
+// The agent's final answer (e.g. the bugs it found) is shown open, as plain text. Clicking a line shows its full input and output; "Show prompt" shows what the agent was asked, and
 // "Raw log" opens the agent's log file. Clicking the link again collapses the log. Clicks here do not
 // expand or collapse the step itself.
 // load() resolves with { result: [run] }; openRaw(agent) opens that agent's raw log file.
@@ -17,8 +17,10 @@ function duration(ms) {
   const s = Math.round(ms / 1000);
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
 }
-const statusMark = { passed: "✓", failed: "✗", stopped: "■" };
+const statusMark = { passed: "✓", failed: "✗", stopped: "■", problem: "✗" };
 const statusText = { passed: "done", failed: "failed", stopped: "stopped" };
+// The run's outcome: a finished run whose answer reports a problem (bugs, issues, failed tests) is marked failed with it.
+const outcome = (run) => (run.status === "passed" && run.problem ? "problem" : run.status);
 
 function Tool({ event }) {
   const [open, setOpen] = useState(false);
@@ -38,12 +40,14 @@ function Tool({ event }) {
 
 function Run({ run, openRaw }) {
   const [showPrompt, setShowPrompt] = useState(false);
+  const status = outcome(run);
   const facts = [time(run.at), run.durationMs && duration(run.durationMs), run.filesChanged && `${run.filesChanged} file${run.filesChanged === 1 ? "" : "s"} changed`].filter(Boolean);
   return html`
     <section class="log-run">
       <header class="log-run-head">
-        <span class="log-status" data-status=${run.status} title=${statusText[run.status]}>${statusMark[run.status]}</span>
+        <span class="log-status" data-status=${status} title=${run.problem || statusText[run.status]}>${statusMark[status]}</span>
         <strong>${agentTitle(run.agent)}</strong>
+        ${status === "problem" && html`<span class="log-problem">${run.problem}</span>`}
         <span class="log-facts">${facts.join(" · ")}</span>
         <span class="log-actions">
           <button class="log-action" aria-expanded=${String(showPrompt)} onClick=${() => setShowPrompt(!showPrompt)}>${showPrompt ? "Hide prompt" : "Show prompt"}</button>
@@ -53,7 +57,9 @@ function Run({ run, openRaw }) {
       ${showPrompt && html`<pre class="log-pre log-prompt">${run.prompt}</pre>`}
       <ol class="log-events">
         ${run.events.map((e) =>
-          e.kind === "text" ? html`<li class="log-say">${e.text}</li>` : html`<${Tool} event=${e} />`,
+          e.kind === "text" ? html`<li class="log-say">${e.text}</li>`
+          : e.kind === "answer" ? html`<li class="log-answer"><strong>Answer</strong><div class="log-answer-text">${e.detail}</div></li>`
+          : html`<${Tool} event=${e} />`,
         )}
         ${!run.events.length && html`<li class="log-empty">The agent did nothing that was logged.</li>`}
       </ol>

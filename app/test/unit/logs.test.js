@@ -62,3 +62,34 @@ test("a run without a result was stopped; one with only error text failed", () =
   assert.equal(crashed.events[0].label, "claude: not logged in");
   assert.equal(crashed.events[0].error, true);
 });
+
+test("the final answer is shown as plain text: the summary, then each bug with its kind, file and specification", () => {
+  const answer = parseRun(raw).events.at(-1);
+  assert.equal(answer.kind, "answer");
+  assert.equal(answer.detail, "Two bugs found.\nMore.\n\nOk: no\n\nBugs (1):\n1. a");
+
+  const uat = parseRun(raw.replace(/\{"type":"assistant","message":\{"content":\[\{"type":"tool_use","id":"t4".*\n/, line({
+    type: "assistant",
+    message: { content: [{ type: "tool_use", id: "t4", name: "StructuredOutput", input: {
+      summary: "Found one bug.",
+      bugs: [{ title: "A list starting at 0 copies from 1", kind: "edge-case", file: "ui/shell.js", specification: "Given a list at 0\nThen it starts at 0" }],
+    } }] },
+  }) + "\n"));
+  assert.equal(
+    uat.events.at(-1).detail,
+    "Found one bug.\n\nBugs (1):\n1. A list starting at 0 copies from 1 (edge-case, ui/shell.js)\n   Specification:\n      Given a list at 0\n      Then it starts at 0",
+  );
+});
+
+test("a run whose answer reports a problem says what it is; one without says nothing", () => {
+  assert.equal(parseRun(raw).problem, "1 bug found");
+  const answer = (input) =>
+    parseRun(raw.replace(/\{"type":"assistant","message":\{"content":\[\{"type":"tool_use","id":"t4".*\n/,
+      line({ type: "assistant", message: { content: [{ type: "tool_use", id: "t4", name: "StructuredOutput", input }] } }) + "\n")).problem;
+  assert.equal(answer({ summary: "", bugs: [1, 2, 3, 4] }), "4 bugs found");
+  assert.equal(answer({ approved: false, issues: [1] }), "1 issue found");
+  assert.equal(answer({ approved: false, issues: [] }), "not approved");
+  assert.equal(answer({ passed: false }), "tests failed");
+  assert.equal(answer({ summary: "All good.", bugs: [] }), "");
+  assert.equal(answer({ approved: true, issues: [] }), "");
+});

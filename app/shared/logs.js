@@ -115,26 +115,75 @@ function describeTool(name, input = {}) {
     case "Glob":
       return { label: `Listed ${input.pattern}${input.path ? ` in ${short(input.path)}` : ""}`, detail: JSON.stringify(input, null, 2) };
     case "StructuredOutput": {
-      // The agent's final answer, e.g. why a review sent the task back. Opening it shows all of it.
+      // The agent's final answer, e.g. the bugs UAT found or why a review sent the task back, as plain text.
       const summary = firstLine(input.summary || input.result || "");
-      return { label: summary ? `Answered: ${summary}` : "Answered", detail: JSON.stringify(input, null, 2) };
+      return { label: summary ? `Answered: ${summary}` : "Answered", detail: answerText(input) };
     }
     default:
       return { label: name, detail: JSON.stringify(input, null, 2) };
   }
 }
 
+// "testGaps" -> "Test gaps"
+const fieldTitle = (key) => {
+  const words = key.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+const indent = (text, by = "   ") => text.split("\n").map((l) => (l ? by + l : l)).join("\n");
+// One item of a list in an answer, e.g. a bug: its title (or problem) with its kind and file, then the rest.
+function answerItem(item, number) {
+  if (item === null || typeof item !== "object") return `${number}. ${String(item).trim()}`;
+  const titleKey = ["title", "name", "test", "problem"].find((k) => typeof item[k] === "string" && item[k].trim());
+  const tags = ["kind", "file", "command"].filter((k) => k !== titleKey && item[k] !== undefined && item[k] !== "").map((k) => String(item[k]));
+  const head = `${number}. ${titleKey ? item[titleKey].trim() : ""}${tags.length ? ` (${tags.join(", ")})` : ""}`;
+  const rest = Object.entries(item)
+    .filter(([k, v]) => k !== titleKey && !tags.includes(String(v)) && v !== "" && v !== undefined && v !== null)
+    .map(([k, v]) => (typeof v === "string" && v.includes("\n") ? `${fieldTitle(k)}:\n${indent(v.trim())}` : `${fieldTitle(k)}: ${typeof v === "object" ? JSON.stringify(v) : String(v).trim()}`));
+  return [head.trimEnd(), ...rest.map((r) => indent(r))].join("\n");
+}
+// An agent's structured final answer as plain text: the summary first, then every other field, lists
+// numbered one item per entry. Empty fields are left out.
+function answerText(input = {}) {
+  const parts = [];
+  const { summary, ...rest } = input;
+  if (typeof summary === "string" && summary.trim()) parts.push(summary.trim());
+  for (const [key, value] of Object.entries(rest)) {
+    if (value === "" || value === null || value === undefined) continue;
+    if (Array.isArray(value)) {
+      if (value.length) parts.push(`${fieldTitle(key)} (${value.length}):\n${value.map((v, i) => answerItem(v, i + 1)).join("\n\n")}`);
+    } else if (typeof value === "boolean") parts.push(`${fieldTitle(key)}: ${value ? "yes" : "no"}`);
+    else if (typeof value === "object") parts.push(`${fieldTitle(key)}: ${JSON.stringify(value, null, 2)}`);
+    else parts.push(`${fieldTitle(key)}:${String(value).includes("\n") ? "\n" : " "}${String(value).trim()}`);
+  }
+  return parts.join("\n\n");
+}
+
+// What an agent's final answer says went wrong, for the run's heading, or "" when it reports no problem:
+// bugs found (UAT), issues or no approval (Review), or tests that did not pass.
+function answerProblem(input = {}) {
+  const count = (list, word) => `${list.length} ${word}${list.length === 1 ? "" : "s"}`;
+  if (Array.isArray(input.bugs) && input.bugs.length) return `${count(input.bugs, "bug")} found`;
+  if (Array.isArray(input.issues) && input.issues.length) return `${count(input.issues, "issue")} found`;
+  if (input.approved === false) return "not approved";
+  if (input.passed === false) return "tests failed";
+  if (input.ok === false) return "failed";
+  return "";
+}
+
 const resultText = (content) =>
   Array.isArray(content) ? content.map((c) => c.text || "").join("\n") : String(content ?? "");
 
 // One run of an agent's log (as startAgentLog wrote it), made readable for a person:
-//   { agent, step, at, prompt, events, status: "passed" | "failed" | "stopped", durationMs, turns, filesChanged }
+//   { agent, step, at, prompt, events, status: "passed" | "failed" | "stopped", problem, durationMs, turns, filesChanged }
+// status is how the agent's run ended; problem is what its answer says went wrong ("4 bugs found",
+// "not approved", "tests failed"), or "" when nothing did.
 // events, in order: { kind: "text", text } for what the agent said, and
 // { kind: "tool", name, label, detail, output, error } for each thing it did, ending with its final
-// structured answer ("Answered: …"). System noise (rate limits, thinking) is left out.
+// structured answer: { kind: "answer", label: "Answered: …", detail } with the answer as plain text.
+// System noise (rate limits, thinking) is left out.
 function parseRun(text) {
   const head = text.match(/^=== run · (.+?) · (.+?) · (\S+) ===\n/) || [];
-  const run = { step: head[1] || "", agent: head[2] || "", at: head[3] || "", prompt: "", events: [], status: "stopped", durationMs: 0, turns: 0, filesChanged: 0 };
+  const run = { step: head[1] || "", agent: head[2] || "", at: head[3] || "", prompt: "", events: [], status: "stopped", problem: "", durationMs: 0, turns: 0, filesChanged: 0 };
   const body = text.slice(head[0]?.length || 0);
   const split = body.indexOf("\n--- Output ---\n");
   run.prompt = (split < 0 ? body : body.slice(0, split)).replace(/^--- Input ---\n/, "");
@@ -166,7 +215,10 @@ function parseRun(text) {
       } else if (data.type === "assistant" && part.type === "tool_use") {
         const { changes, ...tool } = describeTool(part.name, part.input);
         if (changes) changed.add(changes);
-        const event = { kind: "tool", name: part.name, ...tool, detail: clip(tool.detail), output: "", error: false };
+        // The final answer is shown open, as text, not as a line to click (it is never cut).
+        const answer = part.name === "StructuredOutput";
+        if (answer) run.problem = answerProblem(part.input);
+        const event = { kind: answer ? "answer" : "tool", name: part.name, ...tool, detail: answer ? tool.detail : clip(tool.detail), output: "", error: false };
         tools.set(part.id, event);
         run.events.push(event);
       } else if (data.type === "user" && part.type === "tool_result" && tools.has(part.tool_use_id)) {
@@ -223,4 +275,4 @@ function registerStepLogs(ipcMain, prefix, step, openFile = (file) => require("e
   });
 }
 
-module.exports = { startAgentLog, readStepLog, readStepRuns, parseRun, saveStepItems, readStepItems, registerStepLogs, stepAgents };
+module.exports = { answerText, startAgentLog, readStepLog, readStepRuns, parseRun, saveStepItems, readStepItems, registerStepLogs, stepAgents };

@@ -91,11 +91,16 @@
 .log-run-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
 .log-run-head strong { color: var(--text); font-weight: 600; }
 .log-status[data-status="passed"] { color: var(--accent); }
-.log-status[data-status="failed"] { color: #e5534b; }
+.log-status[data-status="failed"], .log-status[data-status="problem"] { color: #e5534b; }
+/* What the run's answer says went wrong, e.g. "4 bugs found", after the agent's name. */
+.log-problem { color: #e5534b; }
 .log-actions { margin-left: auto; display: flex; gap: 10px; }
 .log-action, .log-tool-line { border: 0; background: none; padding: 0; color: var(--muted); font: inherit; cursor: pointer; }
 .log-action:hover { color: var(--text); }
 .log-events { list-style: none; margin: 0; padding: 0; }
+.log-answer { margin: 10px 0 6px; padding: 8px 10px; border-left: 2px solid var(--border); color: var(--text); }
+.log-answer strong { display: block; margin-bottom: 4px; font-weight: 600; }
+.log-answer-text { white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
 .log-say { margin: 6px 0; color: var(--text); white-space: pre-wrap; word-break: break-word; }
 .log-tool-line { display: flex; gap: 8px; width: 100%; padding: 2px 0; text-align: left; font: 11px/1.5 ui-monospace, Menlo, monospace; }
 .log-tool-line:hover .log-tool-label { color: var(--text); }

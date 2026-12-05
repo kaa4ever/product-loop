@@ -424,7 +424,22 @@ function taskCommits(task) {
   return commits;
 }
 
+// What changed in the project since a commit, committed or not, outside the task folders: `git diff --stat`
+// (one line per file and a total), then each new file git does not track yet. "" when nothing changed or
+// git fails. For the loop trace (shared/trace.js).
+function diffStat(from) {
+  try {
+    const paths = ["--", ".", ":(exclude).product-loop"];
+    const stat = git(["diff", "--stat=100", from, ...paths]).trim();
+    const added = git(["ls-files", "--others", "--exclude-standard", ...paths]).trim().split("\n").filter(Boolean);
+    return [stat, ...added.map((f) => ` ${f} (new, not committed yet)`)].filter(Boolean).join("\n");
+  } catch {
+    return "";
+  }
+}
+
 module.exports = {
+  diffStat,
   mainBranch, baseFileName, branchName, currentBranch, head, isRepo,
   checkClean, checkoutTaskBranch, readBase, resumeTaskBranch,
   commit, onCommit, isRuntimeFile,
