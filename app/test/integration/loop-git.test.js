@@ -167,7 +167,7 @@ test("the git mini steps are shown between the steps, in the order of the loop",
   const ids = $$(".steps > .step").map((el) => el.id).filter(Boolean);
   assert.deepEqual(ids, [
     "git-verify-step", "test-step", "git-checkout-step", "write-tests-step", "git-commit-tests-step",
-    "implement-step", "git-commit-implement-step", "uat-step", "review-step", "git-merge-step",
+    "implement-step", "git-commit-implement-step", "uat-step", "review-step", "git-merge-step", "handover-step",
   ]);
   for (const id of ids.filter((i) => i.startsWith("git-"))) assert.ok($(`#${id}`).classList.contains("mini"), `${id} is a mini step`);
   assert.equal($("#git-verify-step h2").textContent, "Git: Verifying clean branch");

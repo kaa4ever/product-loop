@@ -28,8 +28,8 @@ function readPrompt(name) {
   return fs.readFileSync(path.join(promptsDir, `${name}.md`), "utf8").trim();
 }
 
-test("the app has the writer, spec-verifier, tester, test-builder, test-writer, implementer, uat and reviewer agents", () => {
-  assert.deepEqual(agentNames, ["writer", "spec-verifier", "tester", "test-builder", "test-writer", "implementer", "uat", "reviewer"]);
+test("the app has the writer, spec-verifier, tester, test-builder, test-writer, implementer, uat, reviewer and handover agents", () => {
+  assert.deepEqual(agentNames, ["writer", "spec-verifier", "tester", "test-builder", "test-writer", "implementer", "uat", "reviewer", "handover"]);
   assert.throws(() => agent("nobody"), /No agent named nobody/);
 });
 
