@@ -13,8 +13,9 @@
 // Implement, which builds the reviewer's findings.
 // A step with failed() true blocks the loop: it does not continue past it, and the play button is disabled.
 // To add a step: add it to `steps`, with run(task) resolving with the step's state afterwards.
-// When the last step (Git: Merging to main) passes, the task has moved to the completed folder, and stays
-// open there, read-only (nothing runs from a completed task).
+// When Git: Merging to main passes, the task has moved to the completed folder, and stays open there, read-only
+// (nothing runs from a completed task). The last step, Handover (modules/handover/), then leaves the user notes
+// about the completed task, once.
 // One loop runs at a time. While it runs, the user can open other tasks: the loop keeps going in the
 // background (see park() in ui/shell.js), and the task list shows its state at the right of the task:
 // running, failed (until the task is opened) or completed.
@@ -27,6 +28,7 @@ import { store as writing, writeTests, stopWriting } from "../test-writing/rende
 import { store as implementation, implement, stopImplementing, reopen as reopenImplement } from "../implementation/renderer.js";
 import { store as reviewing, review, stopReviewing, reopen as reopenReview } from "../review/renderer.js";
 import { store as uat, runUat, stopUat, reopen as reopenUat } from "../uat/renderer.js";
+import { store as handover, handOver } from "../handover/renderer.js";
 import { store as git, commits, verifyClean, checkoutBranch, commitStep, mergeTask, resumeBranch, reopenCommit } from "../git/renderer.js";
 
 const view = (s) => s.get();
@@ -93,7 +95,18 @@ export const steps = [
     stop: stopReviewing,
   },
   gitStep("merge", "Git: Merging to main", (task) => completeTask(task)),
+  {
+    name: "Handover",
+    done: (at = view) => at(handover).state === "done",
+    started: (at = view) => at(handover).state !== "idle",
+    run: (task) => handOver(task),
+    // It cannot be stopped: pausing waits for it.
+    stop: () => {},
+  },
 ];
+
+// The steps that must be done before the task is merged into main.
+const stepsBeforeMerge = steps.slice(0, steps.findIndex((s) => s.name === "Git: Merging to main"));
 
 export const store = createStore({
   running: false, // the loop is working through the steps
@@ -198,12 +211,12 @@ export function toggleLoop() {
   else startLoop();
 }
 
-// Git: Merging to main, the last step. Moves the running ready task ("ready/name") to the completed folder,
+// Git: Merging to main, the step before Handover. Moves the running ready task ("ready/name") to the completed folder,
 // commits that on the task branch and merges the branch into main (see mergeTask in modules/git/), then shows
 // a completed icon on it in the task list. If it is open, it stays open, with its steps as they are, under
 // its new name. Resolves with the step's state.
 export async function completeTask(task) {
-  if (!String(task).startsWith("ready/") || !steps.slice(0, -1).every((s) => s.done(ofRun))) return git.run.get().merge;
+  if (!String(task).startsWith("ready/") || !stepsBeforeMerge.every((s) => s.done(ofRun))) return git.run.get().merge;
   const { state, task: completed } = await mergeTask(task);
   if (completed) {
     if (state === "done") runChat.say("note", "All steps passed. The task was moved to Completed and merged into main.");

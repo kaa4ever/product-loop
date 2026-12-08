@@ -5,7 +5,7 @@
 //   checkout     "Git: Checking out task branch"   after a green Run test suite
 //   commitTests  "Git: Committing"                 after Write failing tests: "Write failing tests"
 //   commitImpl   "Git: Committing"                 after Implement: "<prefix>Implement", what is left
-//   merge        "Git: Merging to main"            the last step: "Complete task", then the merge commit
+//   merge        "Git: Merging to main"            before Handover: "Complete task", then the merge commit
 // Each step's state: idle, working, done or failed. A failed git step does not block the loop: the play
 // button runs it again (e.g. after the user cleaned up the project).
 // These steps never write to the task folder (no logs or saved items), so the merge leaves main clean.

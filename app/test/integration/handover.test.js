@@ -100,7 +100,9 @@ before(async () => {
     listTasks: async () => JSON.parse(JSON.stringify(tasks)),
     completeTask: async (t) => {
       calls.push("merge");
-      if (gitAnswers.merge) return gitAnswers.merge;
+      const answer = gitAnswers.merge;
+      delete gitAnswers.merge;
+      if (answer) return answer;
       const name = String(t).split("/")[1];
       tasks.ready = tasks.ready.filter((n) => n !== name);
       tasks.completed = [name, ...tasks.completed];

@@ -1,5 +1,5 @@
 // The content area for a ready task: its title with the loop's revert and play buttons, its finished spec, and the
-// steps of the loop in order, with the git mini steps between them (modules/git/).
+// steps of the loop in order, with the git mini steps between them (modules/git/), and the Handover last.
 import { html } from "../../../ui/shell.js";
 import { store } from "../renderer.js";
 import { SpecStep } from "./SpecStep.js";
@@ -11,6 +11,7 @@ import { UatStep } from "../../uat/components/UatStep.js";
 import { LoopButton } from "../../loop/components/LoopButton.js";
 import { RevertButton } from "../../loop/components/RevertButton.js";
 import { GitStep } from "../../git/components/GitStep.js";
+import { HandoverStep } from "../../handover/components/HandoverStep.js";
 
 export function TestsView() {
   const { title } = store.use();
@@ -29,6 +30,7 @@ export function TestsView() {
         <${UatStep} />
         <${ReviewStep} />
         <${GitStep} id="git-merge-step" step="merge" title="Git: Merging to main" />
+        <${HandoverStep} />
       </div>
     </div>
   `;
