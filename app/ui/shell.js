@@ -157,6 +157,11 @@ export function unpark(task) {
   return true;
 }
 
+// Whether `task` ("status/name") is parked: it ran in the background and its state is kept.
+export function isParked(task) {
+  return parked?.task === task;
+}
+
 // Parks a ready task that is not open as if it was just opened, so its loop can run in the background:
 // every run store at its first state, with `patches` (store -> state) on top. Replaces any parked task.
 export function parkFresh(task, patches = new Map()) {
