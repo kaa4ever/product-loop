@@ -26,11 +26,7 @@ const writeWhole = (file, text) => {
   fs.writeFileSync(file + ".tmp", text);
   fs.renameSync(file + ".tmp", file);
 };
-writeWhole(path.join(dir, "call.json"), JSON.stringify(call));
-const callsFile = path.join(dir, "calls.json");
-const calls = fs.existsSync(callsFile) ? JSON.parse(fs.readFileSync(callsFile, "utf8")) : [];
-writeWhole(callsFile, JSON.stringify([...calls, call]));
-const queueFile = path.join(dir, "queue.json");
+// Take the answer before recording the call: a test that sees the call and then stops the run must\n// find the answer already used, even when the stop kills this process right after the record.\nconst queueFile = path.join(dir, "queue.json");
 let response;
 if (fs.existsSync(queueFile)) {
   const queue = JSON.parse(fs.readFileSync(queueFile, "utf8"));
@@ -39,6 +35,10 @@ if (fs.existsSync(queueFile)) {
 } else {
   response = JSON.parse(fs.readFileSync(path.join(dir, "response.json"), "utf8"));
 }
+writeWhole(path.join(dir, "call.json"), JSON.stringify(call));
+const callsFile = path.join(dir, "calls.json");
+const calls = fs.existsSync(callsFile) ? JSON.parse(fs.readFileSync(callsFile, "utf8")) : [];
+writeWhole(callsFile, JSON.stringify([...calls, call]));
 for (const [file, content] of Object.entries(response.writes || {})) {
   const target = path.join(process.cwd(), file);
   if (content === null) fs.rmSync(target, { force: true });
