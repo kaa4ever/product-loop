@@ -110,6 +110,8 @@
 .log-actions { margin-left: auto; display: flex; gap: 10px; }
 .log-action, .log-tool-line { border: 0; background: none; padding: 0; color: var(--muted); font: inherit; cursor: pointer; }
 .log-action:hover { color: var(--text); }
+.log-action:disabled { opacity: 0.5; cursor: default; }
+.log-action:disabled:hover { color: var(--muted); }
 .log-events { list-style: none; margin: 0; padding: 0; }
 .log-answer { margin: 10px 0 6px; padding: 8px 10px; border-left: 2px solid var(--border); color: var(--text); }
 .log-answer strong { display: block; margin-bottom: 4px; font-weight: 600; }
