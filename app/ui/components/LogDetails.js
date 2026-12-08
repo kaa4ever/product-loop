@@ -45,30 +45,30 @@ const COPY_FEEDBACK_MS = 2000;
 
 // "Copy log": copies text() to the clipboard and reads "Copied" for a moment. When the clipboard cannot be
 // written, the link is disabled for a moment instead.
-// Every copy stores a new outcome object, so each one restarts the feedback timer, even a repeated "copied".
-const IDLE = { state: "idle" };
+const COPY_IDLE = { state: "idle" };
 
 function CopyLog({ text, disabled }) {
-  const [outcome, setOutcome] = useState(IDLE);
+  const [copyResult, setCopyResult] = useState(COPY_IDLE);
 
+  // Every copy stores a new copyResult object, so each one restarts the feedback timer, even a repeated "copied".
   useEffect(() => {
-    if (outcome === IDLE) return;
-    const timer = setTimeout(() => setOutcome(IDLE), COPY_FEEDBACK_MS);
+    if (copyResult === COPY_IDLE) return;
+    const timer = setTimeout(() => setCopyResult(COPY_IDLE), COPY_FEEDBACK_MS);
     return () => clearTimeout(timer);
-  }, [outcome]);
+  }, [copyResult]);
 
-  const unavailable = disabled || outcome.state === "failed";
+  const unavailable = disabled || copyResult.state === "failed";
   async function copy() {
     if (unavailable) return;
     try {
       await navigator.clipboard.writeText(text());
-      setOutcome({ state: "copied" });
+      setCopyResult({ state: "copied" });
     } catch {
-      setOutcome({ state: "failed" });
+      setCopyResult({ state: "failed" });
     }
   }
 
-  return html`<button class="log-action" type="button" disabled=${unavailable} onClick=${copy}>${outcome.state === "copied" ? "Copied" : "Copy log"}</button>`;
+  return html`<button class="log-action" type="button" disabled=${unavailable} onClick=${copy}>${copyResult.state === "copied" ? "Copied" : "Copy log"}</button>`;
 }
 
 function Tool({ event, open, onToggle }) {
