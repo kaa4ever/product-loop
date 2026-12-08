@@ -90,6 +90,12 @@ function restore(snap, files = changedSince(snap)) {
   return files;
 }
 
+// Takes files (relative to the project folder) into the snapshot as they are now, so restoring keeps
+// them: for changes that are allowed, e.g. tests the test writer updated while the implementer works.
+function accept(snap, files) {
+  for (const file of files) snap.files.set(snap.prefix + file, read(snap.root, snap.prefix + file));
+}
+
 // Removes dir and its parents while they are empty, up to (not including) root.
 function removeEmptyFolders(dir, root) {
   while (dir.startsWith(root + path.sep)) {
@@ -114,4 +120,4 @@ function isTestFile(file) {
   return /[._-](test|spec)s?\.[^/]+$/i.test(name) || /^test_.+\.py$/i.test(name) || /^conftest\.py$/i.test(name) || /Tests?\.(java|kt|cs|swift|php)$/.test(name);
 }
 
-module.exports = { takeSnapshot, changedSince, restore, isTestFile };
+module.exports = { takeSnapshot, changedSince, restore, accept, isTestFile };

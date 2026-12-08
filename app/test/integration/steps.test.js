@@ -342,6 +342,24 @@ test("Implement keeps its title, keeps one item per round, and adds Implementati
   assert.deepEqual(labelsOf("implement-step"), ["Writing source code", "Running tests", "Fixing failing tests", "Implementation failed"]);
 });
 
+test("Implement lists the test writer checking tests the implementer says contradict the spec as an item", async () => {
+  testing.store.set({ testState: "passed" });
+  testWriting.store.set({ state: "done" });
+  await settle();
+  const run = implementation.implement(task);
+  await settle();
+  implementationApi.progress({ kind: "phase", phase: "writing" });
+  implementationApi.progress({ kind: "phase", phase: "testing" });
+  implementationApi.progress({ kind: "tests", passed: false, failures: 1 });
+  implementationApi.progress({ kind: "phase", phase: "fixing", round: 1 });
+  implementationApi.progress({ kind: "phase", phase: "checking-tests" });
+  implementationApi.progress({ kind: "phase", phase: "testing" });
+  await settle();
+  assert.deepEqual(labelsOf("implement-step"), ["Writing source code", "Running tests", "Fixing failing tests", "Test writer checking tests", "Running tests"]);
+  implementationApi.pending({ result: { ok: true, summary: "Built.", failures: [] } });
+  assert.equal(await run, "done");
+});
+
 // --- Review -----------------------------------------------------------------------
 
 test("Code Review is locked until the task passed UA Testing, lists each review and fix, and adds Approved as the last item", async () => {

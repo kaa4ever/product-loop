@@ -10,6 +10,12 @@
 //   3. If any test fails, the implementer fixes the code in the same conversation
 //      (prompts/4-3-fix-failing-tests.md), and the tester runs the suites again. After maxFixRounds
 //      rounds of fixing and testing, the step fails.
+//   4. When the implementer says a failing test contradicts the specification (it checks behaviour the
+//      specification changes, and was not updated for it), the "test-writer" agent checks that claim
+//      (prompts/4-4-check-contradicting-tests.md): it updates or deletes the test, or keeps it and says how
+//      the code can pass it. Its test changes stay (shared/snapshot.js accept), are committed with the
+//      fix round's code and added to <task folder>/2-failing-tests.md, and the implementer
+//      is told its verdicts in the next fix round. The test writer is asked at most maxTestChecks times a run.
 // Both agents' raw input and output is added to their logs in the task folder (shared/logs.js).
 // The implementer may change source code only. Before each test run, any test file it changed is put
 // back as it was when the step started (shared/snapshot.js), and it is told so.
@@ -23,7 +29,7 @@
 // No Electron here, so it can be tested on its own; main.js connects it to the window.
 // Progress is passed to send(progress) (the window gets it as "implementation:progress" events):
 //   { kind: "rework", from }                                            building a reviewer's rework
-//   { kind: "phase", phase: "writing" | "testing" | "fixing", round }   a new item in the step
+//   { kind: "phase", phase: "writing" | "testing" | "fixing" | "checking-tests", round }   a new item in the step
 //   { kind: "tests", passed, failures }                                 how a test run ended
 //   { kind: "commit", message }                                         a commit was made
 //   { kind: "text", text }                                              the implementer's messages
@@ -33,7 +39,7 @@ const path = require("node:path");
 const { agent } = require("../../shared/agents");
 const { readConfig, taskExists, taskPath, projectDir } = require("../../shared/project");
 const { readSpec, failingTestsFileName, writeImplementation, addToImplementation } = require("../../shared/spec");
-const { takeSnapshot, changedSince, restore, isTestFile } = require("../../shared/snapshot");
+const { takeSnapshot, changedSince, restore, accept, isTestFile } = require("../../shared/snapshot");
 const gitRepo = require("../../shared/git");
 const rework = require("../../shared/rework");
 const { trace, brief } = require("../../shared/trace");
@@ -43,16 +49,57 @@ const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const implementPromptFile = path.join(promptsDir, "4-1-implement.md");
 const testPromptFile = path.join(promptsDir, "4-2-run-tests.md");
 const fixPromptFile = path.join(promptsDir, "4-3-fix-failing-tests.md");
+const checkTestsPromptFile = path.join(promptsDir, "4-4-check-contradicting-tests.md");
 const reworkPromptFiles = {
   review: path.join(promptsDir, "6-4-address-review.md"),
   uat: path.join(promptsDir, "5-4-fix-bugs.md"),
 };
 const reworkHeadings = { review: "After review", uat: "After UA Testing" };
 const maxFixRounds = 10;
+const maxTestChecks = 2; // how often a run may ask the test writer to check tests the implementer says contradict the spec
 const implementer = agent("implementer");
 const tester = agent("tester");
+const testWriter = agent("test-writer");
 
 const summarySchema = { type: "object", properties: { summary: { type: "string" } }, required: ["summary"] };
+// In a fix round, the implementer may also name the failing tests it says contradict the specification.
+const fixSchema = {
+  type: "object",
+  properties: {
+    summary: { type: "string" },
+    contradictingTests: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { file: { type: "string" }, name: { type: "string" }, specification: { type: "string" }, reason: { type: "string" } },
+        required: ["file", "name", "specification", "reason"],
+      },
+    },
+  },
+  required: ["summary", "contradictingTests"],
+};
+// The test writer's verdict on each test it checked, and on any other test it updated for the same reason.
+const checkTestsSchema = {
+  type: "object",
+  properties: {
+    summary: { type: "string" },
+    verdicts: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          suite: { type: "string" },
+          file: { type: "string" },
+          name: { type: "string" },
+          verdict: { type: "string", enum: ["updated", "deleted", "kept"] },
+          reason: { type: "string" },
+        },
+        required: ["suite", "file", "name", "verdict", "reason"],
+      },
+    },
+  },
+  required: ["summary", "verdicts"],
+};
 // Building a reviewer's rework, the implementer also says what it did about each finding (for the loop trace).
 const reworkSchema = {
   type: "object",
@@ -123,14 +170,78 @@ const issueList = (issues) =>
 const fill = (file, values) =>
   Object.entries(values).reduce((text, [k, v]) => text.replaceAll(`{{${k}}}`, () => v), fs.readFileSync(file, "utf8"));
 
+const oneLine = (text) => String(text || "").replace(/\s+/g, " ").trim();
+const claimLine = (c) => `- \`${c.file}\` | ${oneLine(c.name)}\n  The specification: "${oneLine(c.specification)}"\n  Why: ${oneLine(c.reason)}`;
+const verdictLine = (v) => `- ${v.verdict}: \`${v.file}\` | ${oneLine(v.name)}: ${oneLine(v.reason)}`;
+
+// The test writer checks the tests the implementer says contradict the specification. Test files it changes
+// stay (taken into snap, and listed so the implementer cannot change them); any other file it changes is
+// put back. Resolves with its verdicts.
+async function checkTests({ send, snap, listed, claims, failures, spec, failingTests, suiteList, log }) {
+  send({ kind: "phase", phase: "checking-tests" });
+  send({ kind: "note", text: `The implementer says ${claims.length === 1 ? "a test contradicts" : `${claims.length} tests contradict`} the specification. The test writer checks ${claims.length === 1 ? "it" : "them"}.` });
+  const before = takeSnapshot(projectDir());
+  const prompt = fill(checkTestsPromptFile, {
+    spec,
+    tests: failingTests,
+    suites: suiteList,
+    failures: bullets(failures),
+    claims: claims.map(claimLine).join("\n"),
+  });
+  const answer = (await runAgent(testWriter, prompt, { schema: checkTestsSchema, log })).result;
+  const verdicts = Array.isArray(answer.verdicts) ? answer.verdicts : [];
+  const changed = changedSince(before);
+  const notTests = changed.filter((f) => !isTestFile(f) && !listed.has(path.normalize(f)));
+  restore(before, notTests);
+  if (notTests.length) send({ kind: "note", text: `The test writer changed files that are not tests. They were put back: ${notTests.join(", ")}` });
+  const testFiles = changed.filter((f) => !notTests.includes(f));
+  accept(snap, testFiles);
+  for (const f of testFiles) listed.add(path.normalize(f));
+  const changedTests = verdicts.filter((v) => v.verdict !== "kept");
+  if (changedTests.length) addFailingTests(log.task, changedTests);
+  send({ kind: "note", text: `Test writer: ${oneLine(answer.summary)}` });
+  return verdicts;
+}
+
+// Adds the tests the test writer updated or deleted while the task was built to the failing tests list,
+// for the reviewers after Implement.
+function addFailingTests(task, verdicts) {
+  const lines = verdicts.map((v) => `- ${oneLine(v.suite)} | \`${v.file}\` | ${oneLine(v.name)}: (${v.verdict} during Implement) ${oneLine(v.reason)}`);
+  try {
+    fs.appendFileSync(path.join(taskPath(task), failingTestsFileName), `\n\n${lines.join("\n")}\n`);
+  } catch {
+    // The list could not be updated: the tests and the trace still show the change.
+  }
+}
+
+// What the implementer is told in its next fix round about the tests it said contradict the specification.
+function testCheckNote(verdicts, checksLeft) {
+  if (!verdicts) return "";
+  if (verdicts === "no checks left") {
+    return "\nThe test writer already checked the tests you said contradict the specification, and is not asked again in this run. Make the failing tests pass.\n";
+  }
+  return [
+    "",
+    "The test writer checked the tests you said contradict the specification. Its verdicts (updated and deleted tests are changed now; a kept test is right as it is, and must pass):",
+    verdicts.map(verdictLine).join("\n") || "- (no verdict given)",
+    checksLeft ? "" : "The test writer is not asked again in this run.",
+    "",
+  ].join("\n");
+}
+
 // Runs the tests, and while they fail lets the implementer (conversation sessionId) fix them, up to
 // maxFixRounds rounds. Test files the implementer changed are put back before each run.
+// When the implementer says failing tests contradict the specification, the test writer checks them
+// (checkTests), up to maxTestChecks times.
 // afterFixRound(round) is called when the test run after fix round `round` is done, passed or not.
-// Resolves with { ok, summary, failures, summaries: [the implementer's fix summaries], sessionId, putBack: [test files put back] }.
-async function buildUntilGreen({ send, snap, listed, sessionId, suiteList, failingTests, log, onEvent, afterFixRound = () => {} }) {
+// Resolves with { ok, summary, failures, summaries: [the implementer's fix summaries], sessionId,
+// putBack: [test files put back], testChecks: [[verdicts] per check] }.
+async function buildUntilGreen({ send, snap, listed, sessionId, spec, suiteList, failingTests, log, onEvent, afterFixRound = () => {} }) {
   const testPrompt = fill(testPromptFile, { suites: suiteList, tests: failingTests });
   const summaries = [];
   const putBack = []; // every test file put back, for the loop trace
+  const testChecks = []; // the test writer's verdicts, per check
+  let testCheck = null; // what the implementer is told about the last check, in its next fix round
   for (let round = 0; ; round++) {
     const touched = putBackTestFiles(snap, listed);
     putBack.push(...touched.filter((f) => !putBack.includes(f)));
@@ -142,8 +253,8 @@ async function buildUntilGreen({ send, snap, listed, sessionId, suiteList, faili
     const passed = run.passed && !failures.length;
     send({ kind: "tests", passed, failures: failures.length });
     if (round > 0) afterFixRound(round);
-    if (passed) return { ok: true, summary: run.summary, failures: [], summaries, sessionId, putBack };
-    if (round === maxFixRounds) return { ok: false, summary: run.summary, failures, summaries, sessionId, putBack };
+    if (passed) return { ok: true, summary: run.summary, failures: [], summaries, sessionId, putBack, testChecks };
+    if (round === maxFixRounds) return { ok: false, summary: run.summary, failures, summaries, sessionId, putBack, testChecks };
 
     send({ kind: "phase", phase: "fixing", round: round + 1 });
     const violation = touched.length
@@ -154,10 +265,26 @@ async function buildUntilGreen({ send, snap, listed, sessionId, suiteList, faili
       rounds: String(maxFixRounds),
       failures: (failures.length ? failures : [run.summary]).map((f) => `- ${f}`).join("\n"),
       violation,
+      testCheck: testCheckNote(testCheck, testChecks.length < maxTestChecks),
+      checksLeft: String(maxTestChecks - testChecks.length),
     });
-    const answer = await runAgent(implementer, fixPrompt, { schema: summarySchema, sessionId, onEvent, log });
+    testCheck = null;
+    const answer = await runAgent(implementer, fixPrompt, { schema: fixSchema, sessionId, onEvent, log });
     sessionId = answer.sessionId || sessionId;
     summaries.push(answer.result.summary.trim());
+
+    const claims = Array.isArray(answer.result.contradictingTests) ? answer.result.contradictingTests : [];
+    if (!claims.length) continue;
+    if (testChecks.length >= maxTestChecks) {
+      testCheck = "no checks left";
+      continue;
+    }
+    // The test writer sees the tests as they were, not as the implementer may have changed them.
+    const touchedNow = putBackTestFiles(snap, listed);
+    putBack.push(...touchedNow.filter((f) => !putBack.includes(f)));
+    const verdicts = await checkTests({ send, snap, listed, claims, failures: failures.length ? failures : [run.summary], spec, failingTests, suiteList, log });
+    testChecks.push(verdicts);
+    testCheck = verdicts;
   }
 }
 
@@ -234,7 +361,7 @@ async function implementTask(task, send = () => {}) {
     const answer = await runAgent(implementer, startPrompt({ task, pending: from && pending, spec, failingTests, suiteList, files }), { schema: from ? reworkSchema : summarySchema, onEvent, log });
     const summaries = [answer.result.summary.trim()];
     const done = await buildUntilGreen({
-      send, snap, listed, sessionId: answer.sessionId, suiteList, failingTests, log, onEvent,
+      send, snap, listed, sessionId: answer.sessionId, spec, suiteList, failingTests, log, onEvent,
       afterFixRound: (round) => commitWith(`${prefix}Implement - Fix tests`, `Fix round ${round}`),
     });
     summaries.push(...done.summaries);
@@ -248,6 +375,10 @@ async function implementTask(task, send = () => {}) {
         ...(from ? ["says it did:", ...(fixes.length ? fixes.map((f) => `- ${f.outcome}: ${f.finding} — ${String(f.reason || "").replace(/\s+/g, " ")}`) : ["- (no answer per finding)"])] : []),
         `test fix rounds: ${done.summaries.length}`,
         ...(done.putBack.length ? [`test files the implementer changed, put back (not kept): ${done.putBack.join(", ")}`] : []),
+        ...done.testChecks.flatMap((verdicts, i) => [
+          `tests the implementer said contradict the specification, checked by the test writer (${i + 1} of ${maxTestChecks}):`,
+          ...(verdicts.length ? verdicts.map(verdictLine) : ["- (no verdict given)"]),
+        ]),
         "code changed in this run:",
         gitRepo.diffStat(commit) || "(nothing)",
         "summary:",
@@ -306,4 +437,4 @@ function stopAndRollBack() {
   }
 }
 
-module.exports = { implementTask, running, stop, stopAndRollBack, maxFixRounds, listedTestFiles, fill, bullets, issueLine, bugLine, bugSpecs, issueList };
+module.exports = { implementTask, running, stop, stopAndRollBack, maxFixRounds, maxTestChecks, listedTestFiles, fill, bullets, issueLine, bugLine, bugSpecs, issueList };

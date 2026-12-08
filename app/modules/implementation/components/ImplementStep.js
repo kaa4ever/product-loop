@@ -1,7 +1,7 @@
 // The "Implement" step. Its icon only shows the step's state: the step is run, paused and stopped
 // from the loop's play / pause button next to the task title (modules/loop/).
 // Clicking the rest of the card shows or hides its items: one status line per round of writing,
-// running tests and fixing, and the result as the last item. The details are in the Agent Chat.
+// running tests, fixing and the test writer checking tests, and the result as the last item. The details are in the Agent Chat.
 // The title stays the same, and the step stays open while it works. Earlier runs (also those saved in the
 // task folder) stay listed above the latest one. A step with a finished run (also one sent back, or saved earlier) has a "+ Log details" link at its
 // bottom, for the step's agent log.
@@ -17,7 +17,7 @@ import { store as testWriting } from "../../test-writing/renderer.js";
 import { store, canStart, readLog, openLog, reviewerNames } from "../renderer.js";
 
 const results = { done: ["Implemented", "passed"], failed: ["Implementation failed", "failed"] };
-const itemNames = { writing: "Writing source code", testing: "Running tests", fixing: "Fixing failing tests" };
+const itemNames = { writing: "Writing source code", testing: "Running tests", fixing: "Fixing failing tests", "checking-tests": "Test writer checking tests" };
 
 // The items of one run: one line per round, and the result.
 function RunItems({ state, items = [], sentBackBy, earlier }) {

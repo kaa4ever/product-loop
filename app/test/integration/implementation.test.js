@@ -11,7 +11,7 @@ const { installFakeClaude, flag } = require("./fake-claude");
 
 const fake = installFakeClaude();
 const project = require("../../shared/project");
-const { implementTask, running, stop, maxFixRounds } = require("../../modules/implementation/implement");
+const { implementTask, running, stop, maxFixRounds, maxTestChecks } = require("../../modules/implementation/implement");
 const rework = require("../../shared/rework");
 
 const task = "ready/1-greet";
@@ -94,11 +94,19 @@ const tester = (failures = []) => ({
   stdout: streamed({ passed: !failures.length, summary: failures.length ? "Some tests fail." : "All tests pass.", failures }),
 });
 const hang = (writes = {}) => ({ hang: true, writes });
+// The implementer in a fix round, saying which failing tests contradict the specification.
+const claiming = (summary, contradictingTests, writes = {}) => ({
+  stdout: streamed({ summary, contradictingTests }, { session: "impl-1" }),
+  writes,
+});
+// The test writer, checking the tests the implementer named.
+const testWriter = (verdicts, writes = {}) => ({ stdout: streamed({ summary: "Checked the tests.", verdicts }), writes });
 
 // --- Reading what happened -----------------------------------------------------
 
 const isImplementer = (call) => flag(call.args, "--system-prompt").startsWith("You are the implementer agent");
 const isTester = (call) => flag(call.args, "--system-prompt").startsWith("You are the test agent");
+const isTestWriter = (call) => flag(call.args, "--system-prompt").startsWith("You are the test writer agent");
 const phases = () => events.filter((e) => e.kind === "phase").map((e) => e.phase);
 const testRuns = () => events.filter((e) => e.kind === "tests").map((e) => e.passed);
 
@@ -250,6 +258,112 @@ test("a file in the failing tests list is protected even when it does not look l
   fake.queue([implementer("Done.", { "checks/greeting.js": "changed\n" }), tester()]);
   await run();
   assert.equal(read("checks/greeting.js"), "a new failing test outside a test folder\n");
+});
+
+// --- Tests that contradict the specification -------------------------------------
+
+const oldTest = "Unit: greets with hi: expected 'hi', got 'hi Ann'";
+const claim = {
+  file: "test/greet.test.js",
+  name: "greets with hi",
+  specification: "The greeting says the user's name.",
+  reason: "It expects 'hi' alone, without the name.",
+};
+const verdict = (v, reason) => ({ suite: "Unit", file: "test/greet.test.js", name: "greets with hi", verdict: v, reason });
+
+test("a failing test the implementer says contradicts the spec is checked by the test writer, and its update stays", async () => {
+  fake.queue([
+    implementer("Added the name.", { "src/greet.js": "named\n" }),
+    tester([oldTest]),
+    claiming("Nothing else to fix.", [claim], { "test/greet.test.js": "weakened by the implementer\n" }),
+    testWriter([verdict("updated", "The greeting now says the name.")], {
+      "test/greet.test.js": "updated by the test writer\n",
+      "src/greet.js": "changed by the test writer\n",
+    }),
+    tester(),
+  ]);
+  const answer = await run();
+
+  assert.equal(answer.result.ok, true);
+  assert.deepEqual(phases(), ["writing", "testing", "fixing", "checking-tests", "testing"]);
+  assert.equal(read("test/greet.test.js"), "updated by the test writer\n", "the test writer's update is not put back");
+  assert.equal(read("src/greet.js"), "named\n", "source code the test writer changed is put back");
+
+  const check = fake.calls()[3];
+  assert.ok(isTestWriter(check), "the test writer is asked");
+  assert.equal(flag(check.args, "--resume"), undefined, "in a conversation of its own");
+  const prompt = flag(check.args, "-p");
+  for (const part of [spec.trim(), failingTests.trim(), `- ${oldTest}`, claim.specification, claim.reason, "`test/greet.test.js` | greets with hi"]) {
+    assert.ok(prompt.includes(part), part);
+  }
+  assert.ok(!prompt.includes("{{"), "every placeholder is filled in");
+  assert.ok(events.some((e) => e.kind === "note" && e.text.includes("test writer checks")), "the chat says the test writer checks the test");
+
+  // The updated test is listed for the reviewers, traced, and committed.
+  assert.match(read(taskFile("2-failing-tests.md")), /- Unit \| `test\/greet.test.js` \| greets with hi: \(updated during Implement\) The greeting now says the name\./);
+  const log = read(taskFile("logs/loop.log"));
+  assert.ok(log.includes(`checked by the test writer (1 of ${maxTestChecks})`));
+  assert.ok(log.includes("- updated: `test/greet.test.js` | greets with hi: The greeting now says the name."));
+  assert.equal(git("show", "HEAD:test/greet.test.js"), "updated by the test writer\n");
+  assert.equal(status(), "");
+});
+
+test("a test the test writer keeps stays as it is, and the implementer is told why in its next fix round", async () => {
+  const kept = verdict("kept", "The spec keeps 'hi' first: greet with 'hi Ann'.");
+  fake.queue([
+    implementer("First try."),
+    tester([oldTest]),
+    claiming("Nothing else to fix.", [claim]),
+    testWriter([kept]),
+    tester([oldTest]),
+    implementer("Greets with hi first."),
+    tester(),
+  ]);
+  const answer = await run();
+
+  assert.equal(answer.result.ok, true);
+  assert.equal(read("test/greet.test.js"), original["test/greet.test.js"]);
+  assert.ok(!read(taskFile("2-failing-tests.md")).includes("during Implement"), "a kept test is not added to the list");
+  const nextFix = flag(fake.calls()[5].args, "-p");
+  assert.ok(nextFix.includes("The test writer checked the tests you said contradict the specification"));
+  assert.ok(nextFix.includes("- kept: `test/greet.test.js` | greets with hi: The spec keeps 'hi' first: greet with 'hi Ann'."));
+  const firstFix = flag(fake.calls()[2].args, "-p");
+  assert.ok(!firstFix.includes("The test writer checked"), "nothing to report before a check");
+  assert.ok(firstFix.includes(`asked ${maxTestChecks} more time(s)`));
+});
+
+test(`the test writer is asked at most ${maxTestChecks} times in a run, then the implementer must make the tests pass`, async () => {
+  assert.equal(maxTestChecks, 2);
+  const kept = verdict("kept", "It is right.");
+  fake.queue([
+    implementer("First try."),
+    tester([oldTest]),
+    claiming("Claim 1.", [claim]),
+    testWriter([kept]),
+    tester([oldTest]),
+    claiming("Claim 2.", [claim]),
+    testWriter([kept]),
+    tester([oldTest]),
+    claiming("Claim 3.", [claim]),
+    tester([oldTest]),
+    implementer("Fixed it."),
+    tester(),
+  ]);
+  const answer = await run();
+
+  assert.equal(answer.result.ok, true);
+  assert.equal(fake.calls().filter(isTestWriter).length, maxTestChecks);
+  assert.equal(phases().filter((p) => p === "checking-tests").length, maxTestChecks);
+  const lastFix = flag(fake.calls().at(-2).args, "-p");
+  assert.ok(lastFix.includes("is not asked again in this run"));
+  assert.ok(lastFix.includes("asked 0 more time(s)"));
+});
+
+test("a fix round that names no contradicting tests does not ask the test writer", async () => {
+  fake.queue([implementer("First try."), tester([oldTest]), claiming("Fixed.", []), tester()]);
+  await run();
+  assert.equal(fake.calls().filter(isTestWriter).length, 0);
+  assert.deepEqual(phases(), ["writing", "testing", "fixing", "testing"]);
 });
 
 // --- Stopping --------------------------------------------------------------------

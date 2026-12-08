@@ -4,7 +4,8 @@
 // the implementer fixes them and the tests run again, up to 10 rounds. Implement commits as it goes.
 // When a reviewer sends the task back, the loop reopens this step (reopen): the run before stays listed above,
 // and the new run builds the reviewer's findings, shown as "Sent back by Code Review" (or UA Testing).
-// The step lists one line per round ("Writing source code", "Running tests", "Fixing failing tests").
+// The step lists one line per round ("Writing source code", "Running tests", "Fixing failing tests"), and
+// "Test writer checking tests" when the implementer says failing tests contradict the specification.
 // The Agent Chat shows only high-level progress: the implementer's short messages and the app's notes.
 import { onTaskLoad } from "../testing/renderer.js";
 import { store as testWriting } from "../test-writing/renderer.js";

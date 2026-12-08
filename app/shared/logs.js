@@ -13,7 +13,7 @@ const logsFolder = "logs";
 const stepAgents = {
   test: ["tester"],
   "write-tests": ["test-writer", "tester"],
-  implement: ["implementer", "tester"],
+  implement: ["implementer", "tester", "test-writer"], // test-writer: checks tests the implementer says contradict the spec
   review: ["reviewer", "test-writer", "tester", "implementer"], // implementer: older tasks, from before Code Review was read-only
   uat: ["uat", "test-writer", "tester", "implementer"], // implementer: older tasks
 };
