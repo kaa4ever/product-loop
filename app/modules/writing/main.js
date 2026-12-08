@@ -173,14 +173,12 @@ function currentFollowUpChain() {
 }
 
 // Saves the spec and the Claude session id in the current task folder. The first save of a follow-up draft
-// records its parent.
+// records its parent, unless the parent was deleted in the meantime: then it is saved like a normal draft.
 function saveTask(markdown) {
   const dir = taskDir();
   fs.mkdirSync(dir, { recursive: true });
-  if (newFollowUpOf) {
-    setFollowUpOf(task, newFollowUpOf);
-    newFollowUpOf = "";
-  }
+  if (isCompletedTask(newFollowUpOf)) setFollowUpOf(task, newFollowUpOf);
+  newFollowUpOf = "";
   fs.writeFileSync(path.join(dir, specFileName), toRelativeImages(markdown, dir).trim() + "\n");
   if (sessionId) fs.writeFileSync(path.join(dir, ".session"), sessionId + "\n");
 }
