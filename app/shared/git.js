@@ -330,6 +330,20 @@ function changedSinceBase(task) {
   return changedOutside(task, base).filter((f) => !f.startsWith(".product-loop/"));
 }
 
+// The source files the task branch changed since its base commit (committed only, whatever is checked out),
+// relative to the project folder, outside the .product-loop folder. Used after the merge, with main checked out.
+function changedOnBranch(task) {
+  const base = readBase(task);
+  if (!base) return [];
+  const prefix = git(["rev-parse", "--show-prefix"]).trim();
+  return git(["diff", "--name-only", "-z", `${base}..${branchName(task)}`], { cwd: root() })
+    .split("\0")
+    .filter((p) => p && p.startsWith(prefix))
+    .map((p) => p.slice(prefix.length))
+    .filter((f) => !f.startsWith(".product-loop/"))
+    .sort();
+}
+
 // --- Git: Merging to main ---------------------------------------------------------------
 // Checks out main and merges the task branch with a merge commit. main stays checked out and the task
 // branch is kept. On conflicts everything is left as it is (main mid-merge), for the user to resolve.
@@ -475,6 +489,6 @@ module.exports = {
   mainBranch, baseFileName, branchName, currentBranch, head, isRepo,
   checkClean, checkoutTaskBranch, readBase, resumeTaskBranch,
   commit, onCommit, isRuntimeFile,
-  resetTo, restoreToHead, changedOutside, changedSinceBase,
+  resetTo, restoreToHead, changedOutside, changedSinceBase, changedOnBranch,
   mergeTaskBranch, completeAndMerge, taskCommits, revertTask,
 };

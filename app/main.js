@@ -18,6 +18,7 @@ const testWriting = require("./modules/test-writing/main");
 const implementation = require("./modules/implementation/main");
 const review = require("./modules/review/main");
 const uat = require("./modules/uat/main");
+const handover = require("./modules/handover/main");
 const setup = require("./modules/setup/main");
 const gitSteps = require("./modules/git/main");
 
@@ -100,6 +101,7 @@ testWriting.register();
 implementation.register();
 review.register();
 uat.register();
+handover.register();
 setup.register();
 gitSteps.register();
 

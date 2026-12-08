@@ -2,7 +2,7 @@
 // the name of the list of failing tests written for it, <task folder>/2-failing-tests.md,
 // what the Implement step built, <task folder>/3-implementation.md, the UA Testing step's report
 // with the bug specifications it wrote, <task folder>/4-uat.md, and the Code Review step's report,
-// <task folder>/5-review.md.
+// <task folder>/5-review.md, and the handover notes left once the task was merged, <task folder>/6-handover.json.
 const fs = require("node:fs");
 const path = require("node:path");
 const { taskPath } = require("./project");
@@ -12,6 +12,7 @@ const failingTestsFileName = "2-failing-tests.md";
 const implementationFileName = "3-implementation.md";
 const uatFileName = "4-uat.md";
 const reviewFileName = "5-review.md";
+const handoverFileName = "6-handover.json";
 
 // Links to images/<file> in the task folder become absolute paths, for the window and Claude.
 function toAbsoluteImages(markdown, dir) {
@@ -65,6 +66,7 @@ module.exports = {
   implementationFileName,
   reviewFileName,
   uatFileName,
+  handoverFileName,
   toAbsoluteImages,
   readSpec,
   writeImplementation,

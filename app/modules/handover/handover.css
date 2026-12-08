@@ -1,0 +1,11 @@
+/* The "Handover" step. It reuses the step styles from testing.css. */
+#handover-step .step-icon svg { display: none; }
+#handover-step[data-state="idle"] .icon-idle,
+#handover-step[data-state="working"] .icon-idle,
+#handover-step[data-state="done"] .icon-done { display: block; }
+#handover-step[data-state="done"] .step-icon svg { width: 18px; height: 18px; margin-left: 0; }
+/* Until the handover is done (also while it runs), the step is faded gray, like the other steps that have not run. */
+#handover-step:not([data-state="done"]) h2 { color: var(--muted); }
+#handover-step:not([data-state="done"]) .step-icon { background: rgba(255, 255, 255, 0.05); color: var(--muted); }
+.handover-notes { margin: 0; padding-left: 104px; display: flex; flex-direction: column; gap: 6px; }
+.handover-empty { margin: 0; color: var(--muted); font-style: italic; }

@@ -111,6 +111,13 @@ contextBridge.exposeInMainWorld("work", {
     items: (task) => ipcRenderer.invoke("uat:items", task),
     saveItems: (task, data) => ipcRenderer.invoke("uat:save-items", task, data),
   },
+  handover: {
+    // Leaves handover notes for a task that was just completed ("completed/name"), once: { result: { notes } }
+    // or { error }. The notes are saved in the task folder either way (none when it failed).
+    run: (task) => ipcRenderer.invoke("handover:run", task),
+    // The handover saved for a task: { result: { notes } }, or { result: null } for a task completed before it existed.
+    items: (task) => ipcRenderer.invoke("handover:items", task),
+  },
   git: {
     // The git mini steps of the loop. Each resolves with {} (or the values below) or { error }.
     verify: () => ipcRenderer.invoke("git:verify"),
