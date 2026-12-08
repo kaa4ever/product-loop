@@ -203,3 +203,36 @@ test("the spec writer asked in the chat about a follow-up draft gets the chain u
   assert.equal(second.answer.error, undefined, `no error, got: ${JSON.stringify(second.answer)}`);
   assert.ok(!second.prompt.includes("tasks/completed/"), "no follow-up context is added once the parent is deleted");
 });
+
+// A new follow-up draft whose parent is deleted before its first save: the chain just breaks, without errors, and
+// the draft is saved like a normal draft, with no reference to the parent.
+async function expectSavedAsNormalDraft(answer) {
+  assert.equal(answer.error, undefined, `the draft is saved without an error, got: ${JSON.stringify(answer)}`);
+  assert.ok(answer.task && answer.task.startsWith("drafts/"), `the draft is saved in drafts, got: ${JSON.stringify(answer)}`);
+  assert.equal(fs.readFileSync(path.join(dir, taskFile(answer.task, "1-specification.md")), "utf8").trim(), spec, "the spec is saved");
+  assert.ok(!fs.existsSync(path.join(dir, taskFile(answer.task, ".follow-up-of"))), "the draft keeps no reference to the deleted parent");
+  const reopened = await invoke("writing:open-task", answer.task);
+  assert.equal(reopened.error, undefined, "no error");
+  assert.equal(reopened.followUpOf, undefined, "the draft has no parent");
+}
+
+test("a new follow-up draft whose parent is deleted before it is submitted is saved like a normal draft, without an error", async () => {
+  const started = await invoke("writing:new-task", parent);
+  assert.equal(started.followUpOf, parent, "the new draft follows up the parent");
+  deleteTask(parent);
+
+  fake.respondJson(review());
+  const answer = await invoke("writing:submit-spec", spec);
+
+  await expectSavedAsNormalDraft(answer);
+});
+
+test("a new follow-up draft whose parent is deleted before it is saved as a draft is saved like a normal draft, without an error", async () => {
+  const started = await invoke("writing:new-task", parent);
+  assert.equal(started.followUpOf, parent, "the new draft follows up the parent");
+  deleteTask(parent);
+
+  const answer = await invoke("writing:save-draft", spec);
+
+  await expectSavedAsNormalDraft(answer);
+});
