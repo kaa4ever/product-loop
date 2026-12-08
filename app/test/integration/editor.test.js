@@ -49,11 +49,10 @@ const knownWriting = {
   },
   verifySpec: async () => {
     const check = checks.shift() || clear;
-    if (!check.has_issues) currentTask = "ready/1-greet-by-name";
     return { result: check, task: currentTask, file: `.product-loop/tasks/${currentTask}/1-specification.md` };
   },
   mergeClarifications: async () => {
-    currentTask = "ready/1-greet-by-name";
+    currentTask = "drafts/1-greet-by-name";
     return {
       result: { specification: clarifiedSpec, message: "Clarified the greeting." },
       task: currentTask,
@@ -184,7 +183,7 @@ test("when Claude accepts the submitted spec, Submit becomes Save and close", as
   click(footButton());
   await settle();
 
-  assert.ok(chatTexts().some((t) => t.includes("Ready: saved to")), "the spec was accepted");
+  assert.ok(chatTexts().some((t) => t.includes("Click Save and close to move it to Ready")), "the spec was accepted");
   assert.equal(buttonText(), "Save and close");
 });
 
@@ -328,7 +327,7 @@ test("a spec the writer accepts is verified before it is ready", async () => {
   assert.equal(callsOf("verifySpec").length, 1, "the spec-verifier checked the spec");
   assert.deepEqual(callsOf("verifySpec")[0].args[0], [], "there were no agreed answers");
   assert.ok(chatTexts().some((t) => t.includes("The specification is clear and consistent.")));
-  assert.ok(chatTexts().some((t) => t.includes("Ready: saved to")));
+  assert.ok(chatTexts().some((t) => t.includes("Click Save and close to move it to Ready")));
   assert.equal(buttonText(), "Save and close");
 });
 
@@ -362,7 +361,7 @@ test("the verifier's questions are asked in the chat and its clarifications make
   assert.equal(merges[0].args[0][0].answer, "The first name.");
   assert.equal(callsOf("verifySpec").length, 1, "the clarified spec is not verified again");
   assert.ok(chatTexts().some((t) => t.includes("Clarified the greeting.")));
-  assert.ok(chatTexts().some((t) => t.includes("Ready: saved to")));
+  assert.ok(chatTexts().some((t) => t.includes("Click Save and close to move it to Ready")));
   assert.ok($("#editor").textContent.includes("first name"), "the clarified spec is in the editor");
   assert.equal(buttonText(), "Save and close");
 });

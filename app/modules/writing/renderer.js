@@ -185,7 +185,7 @@ export async function submit() {
 
 // The writer is done: the spec-verifier re-reads the saved spec and the agreed answers
 // (items) for contradictions and ambiguities. Its questions are asked in the chat like the
-// writer's; with none, the task moves to Ready with the button on Save and close.
+// writer's; with none, the button is Save and close, which moves the task to Ready.
 async function verify(items) {
   const before = editorMarkdown();
   say("note", "Checking the specification for contradictions and ambiguities.");
@@ -202,7 +202,7 @@ async function verify(items) {
       startQA(check.questions, "verifier");
     } else {
       say("assistant", check.message || "The specification is clear and consistent.");
-      say("note", "Ready: saved to " + data.file);
+      say("note", "Saved to " + data.file + ". Click Save and close to move it to Ready.");
       if (editorMarkdown() === before) store.set({ accepted: true });
     }
   } catch (e) {
@@ -270,7 +270,7 @@ function answer(text) {
 
 // Sends all answers to Claude, which merges them into the spec; the updated spec replaces
 // the editor content. After the writer's merge the spec is verified; after the verifier's
-// it is Ready, with the button on Save and close.
+// the button is Save and close, which moves it to Ready.
 async function merge(items, by) {
   say("note", "All questions answered. Claude is updating the specification.");
   let verifyNext = null;
@@ -286,7 +286,7 @@ async function merge(items, by) {
     if (by === "verifier") {
       // Claude wrote this spec, so it is accepted as it is: Save and close until the user edits it.
       store.set({ accepted: true });
-      say("note", "Ready: saved to " + data.file);
+      say("note", "Saved to " + data.file + ". Click Save and close to move it to Ready.");
     } else {
       verifyNext = items;
     }

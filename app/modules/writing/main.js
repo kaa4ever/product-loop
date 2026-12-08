@@ -4,7 +4,8 @@
 // writer conversation: the spec is saved as <task folder>/1-specification.md, the session id in .session.
 // When the writer is done (no questions, or the answers are merged), the "spec-verifier" agent re-reads
 // the spec and the agreed answers in a fresh conversation, looking for contradictions and ambiguities.
-// Its questions are asked in the chat too, and it merges the answers. Only a verified spec is ready.
+// Its questions are asked in the chat too, and it merges the answers. A verified spec moves to ready only when
+// the user clicks Save and close.
 // A Sentry issue link pasted in the chat is fetched by the app (shared/sentry.js), and the writer writes a
 // bug-fix spec from the issue data, which the window then submits like any other spec.
 const { ipcMain, dialog, BrowserWindow } = require("electron");
@@ -352,7 +353,8 @@ function register() {
 
   // The writer is done: the verifier re-reads the saved spec and the answers the writer merged
   // (items, [] when there were no questions) in a new conversation, looking for contradictions
-  // and ambiguities. With none, the task moves to tasks/ready/. Otherwise the window asks the
+  // and ambiguities. With none, the task stays in drafts and the window shows Save and close, which moves it to
+  // tasks/ready/ (writing:save-spec). Otherwise the window asks the
   // verifier's questions one at a time and calls writing:merge-clarifications.
   ipcMain.handle("writing:verify-spec", async (_event, items) => {
     if (!task) return { error: "Submit the specification first." };
@@ -366,19 +368,12 @@ function register() {
     const check = answer.result;
     check.questions = nonEmptyQuestions(check.questions);
     check.has_issues = check.has_issues && check.questions.length > 0;
-    if (!check.has_issues) {
-      try {
-        moveTask("ready");
-      } catch (e) {
-        return { error: `Could not save the specification: ${e.message}` };
-      }
-    }
     return { ...answer, task, file: specFile() };
   });
 
   // Has the verifier merge the user's clarifications into the saved spec, in the same
-  // conversation as its check. The updated spec is saved and the task moves to ready.
-  ipcMain.handle("writing:merge-clarifications", (_event, items) => mergeAnswers(items, clarifyPromptFile, "verifier", "ready"));
+  // conversation as its check. The updated spec is saved in drafts; Save and close moves it to ready.
+  ipcMain.handle("writing:merge-clarifications", (_event, items) => mergeAnswers(items, clarifyPromptFile, "verifier", "drafts"));
 }
 
 module.exports = { register };
