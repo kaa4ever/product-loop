@@ -14,3 +14,20 @@
 /* Questions from Claude and the user's answers in the chat. */
 .msg .qa-meta { display: block; margin-bottom: 4px; font-size: 12px; color: var(--muted); }
 .msg.user.skipped { color: var(--muted); font-style: italic; }
+
+/* A follow-up task: the Follow up button next to a completed task's checkmark, a ring with the icon, and the
+   paragraph linking the follow-up task to its parent. */
+.follow-up-button {
+  flex: none; display: flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; padding: 0; border: 1px solid var(--border); border-radius: 50%;
+  background: transparent; color: var(--muted); cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s, transform 0.1s;
+}
+.follow-up-button svg { width: 15px; height: 15px; }
+.follow-up-button:not(:disabled):hover { color: var(--text); border-color: #555; background: var(--hover); }
+.follow-up-button:not(:disabled):active { transform: scale(0.96); }
+.follow-up-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.follow-up-button:disabled { opacity: 0.4; cursor: default; }
+.follow-up-note { margin: 0; color: var(--muted); font-size: 15px; user-select: none; }
+.follow-up-note a { color: var(--accent); }
+.view > .follow-up-note { flex: none; padding: 16px 48px 0; }

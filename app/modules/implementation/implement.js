@@ -39,6 +39,7 @@ const path = require("node:path");
 const { agent } = require("../../shared/agents");
 const { readConfig, taskExists, taskPath, projectDir } = require("../../shared/project");
 const { readSpec, failingTestsFileName, writeImplementation, addToImplementation } = require("../../shared/spec");
+const { followUpChain, withFollowUpContext } = require("../../shared/follow-up");
 const { takeSnapshot, changedSince, restore, accept, isTestFile } = require("../../shared/snapshot");
 const gitRepo = require("../../shared/git");
 const rework = require("../../shared/rework");
@@ -288,9 +289,10 @@ async function buildUntilGreen({ send, snap, listed, sessionId, spec, suiteList,
   }
 }
 
-// The prompt that starts the implementer: the task itself, or a reviewer's pending rework.
+// The prompt that starts the implementer: the task itself, or a reviewer's pending rework. The implementer of a
+// follow-up task is told where to find the tasks it follows up.
 function startPrompt({ task, pending, spec, failingTests, suiteList, files }) {
-  if (!pending) return fill(implementPromptFile, { spec, tests: failingTests, suites: suiteList });
+  if (!pending) return withFollowUpContext(fill(implementPromptFile, { spec, tests: failingTests, suites: suiteList }), followUpChain(task));
   const values = {
     spec,
     tests: failingTests,

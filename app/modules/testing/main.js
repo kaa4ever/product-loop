@@ -15,6 +15,7 @@ const { chatPrompt } = require("../../shared/chat");
 const { readConfig, taskExists } = require("../../shared/project");
 const { readSpec } = require("../../shared/spec");
 const { registerStepLogs } = require("../../shared/logs");
+const { followUpOf, followUpChain, withFollowUpContext } = require("../../shared/follow-up");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const runTestsPromptFile = path.join(promptsDir, "2-1-run-tests.md");
@@ -80,13 +81,15 @@ function configuredSuites() {
 }
 
 function register() {
-  // Opens a ready or completed task ("ready/name", "completed/name") and returns its spec as Markdown.
+  // Opens a ready or completed task ("ready/name", "completed/name") and returns its spec as Markdown, and the
+  // completed task it follows up (followUpOf), if any.
   ipcMain.handle("testing:open-task", (_event, name) => {
     if (!/^(ready|completed)\//.test(String(name)) || !taskExists(name)) return { error: `No ready or completed task named ${name}` };
     openTask = name;
     chatSession = "";
     chatHasSpec = false;
-    return { result: readSpec(name), task: name };
+    const parent = followUpOf(name);
+    return { result: readSpec(name), task: name, ...(parent && { followUpOf: parent }) };
   });
 
   // The project's configured test suites: [{ name, command }].
@@ -101,7 +104,8 @@ function register() {
     if (!suites.length) return { error: "No test suites are configured. Add them in Project setup." };
     const send = (progress) => !event.sender.isDestroyed() && event.sender.send("testing:progress", progress);
     const list = suites.map((s) => `- ${s.name}: ${s.command}`).join("\n");
-    const prompt = fs.readFileSync(runTestsPromptFile, "utf8").replace("{{suites}}", () => list);
+    // The tester of a follow-up task is told where to find the tasks it follows up.
+    const prompt = withFollowUpContext(fs.readFileSync(runTestsPromptFile, "utf8").replace("{{suites}}", () => list), followUpChain(task));
     const run = tester.start(prompt, {
       schema: testSchema,
       onEvent: (progress) => (progress.kind === "text" ? sendText(progress.text, send) : send(progress)),

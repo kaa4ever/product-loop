@@ -1,12 +1,14 @@
 // The specification editor with its Submit row (Save and close once Claude accepted the spec). The editor and Submit are locked while
-// Claude works and while questions are being answered.
+// Claude works and while questions are being answered. A follow-up task shows the paragraph linking to its parent
+// above the editor, where the user cannot change it.
 import { useEffect } from "preact/hooks";
 import { html, shell, renderMarkdown } from "../../../ui/shell.js";
+import { FollowUpNote } from "./FollowUpNote.js";
 import { store, editor, endQA, pickImages, onPaste, onDrop, submit, onEdit, saveAndClose } from "../renderer.js";
 
 export function EditorView() {
   const { busy } = shell.use();
-  const { current, title, qa, doc, accepted } = store.use();
+  const { current, title, followUpOf, qa, doc, accepted } = store.use();
   const locked = busy || qa !== null;
 
   useEffect(() => {
@@ -28,6 +30,7 @@ export function EditorView() {
         <h1>${title}</h1>
         <button class="secondary" type="button" onClick=${pickImages}>Insert image</button>
       </div>
+      <${FollowUpNote} parent=${followUpOf} />
       <div
         id="editor"
         class="md"

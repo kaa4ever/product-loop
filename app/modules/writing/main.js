@@ -8,6 +8,8 @@
 // the user clicks Save and close.
 // A Sentry issue link pasted in the chat is fetched by the app (shared/sentry.js), and the writer writes a
 // bug-fix spec from the issue data, which the window then submits like any other spec.
+// A follow-up task starts from a completed task (shared/follow-up.js): the link is saved with the new draft, and the
+// writer is told where to find the specs and logs of the completed tasks it follows up.
 const { ipcMain, dialog, BrowserWindow } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -19,6 +21,7 @@ const { specFileName, readSpec } = require("../../shared/spec");
 const { findSentryLinks, fetchSentryIssue } = require("../../shared/sentry");
 const { readSentryToken } = require("../../shared/secrets");
 const { sentrySpecPrompt } = require("./sentry-spec-prompt");
+const { isCompletedTask, setFollowUpOf, followUpOf, followUpChain, chainFrom, withFollowUpContext } = require("../../shared/follow-up");
 
 const rootDir = path.join(__dirname, "..", "..", "..");
 // "Something new" opens this template in the editor (based on the Confluence page "Deliverable Template").
@@ -87,6 +90,7 @@ const sentrySpecSchema = {
 };
 
 let task = ""; // "status/name", empty until the first Submit of something new
+let newFollowUpOf = ""; // the completed task ("completed/name") something new follows up, until it is first saved
 let sessionId = ""; // the writer's conversation for the task
 let verifierSessionId = ""; // the verifier's conversation, new for each verification
 let busy = false;
@@ -162,10 +166,15 @@ function draftShortName(markdown) {
   return firstLine.replace(/[#>*_`[\]()!]/g, " ").trim().split(/\s+/).slice(0, 4).join("-");
 }
 
-// Saves the spec and the Claude session id in the current task folder.
+// Saves the spec and the Claude session id in the current task folder. The first save of a follow-up draft
+// records its parent.
 function saveTask(markdown) {
   const dir = taskDir();
   fs.mkdirSync(dir, { recursive: true });
+  if (newFollowUpOf) {
+    setFollowUpOf(task, newFollowUpOf);
+    newFollowUpOf = "";
+  }
   fs.writeFileSync(path.join(dir, specFileName), toRelativeImages(markdown, dir).trim() + "\n");
   if (sessionId) fs.writeFileSync(path.join(dir, ".session"), sessionId + "\n");
 }
@@ -220,17 +229,22 @@ function register() {
     if (busy) return { error: "Claude is still answering." };
     if (!taskExists(name)) return { error: `No task named ${name}` };
     task = name;
+    newFollowUpOf = "";
     const sessionFile = path.join(taskDir(), ".session");
     sessionId = fs.existsSync(sessionFile) ? fs.readFileSync(sessionFile, "utf8").trim() : "";
-    return { result: readSpec(task), task };
+    const parent = followUpOf(task);
+    return { result: readSpec(task), task, ...(parent && { followUpOf: parent }) };
   });
 
-  // Starts something new from the Deliverable template; Claude first sees it on Submit.
-  ipcMain.handle("writing:new-task", () => {
+  // Starts something new from the Deliverable template; Claude first sees it on Submit. With `parent`, a
+  // completed task ("completed/name"), the new draft is a follow-up of it.
+  ipcMain.handle("writing:new-task", (_event, parent) => {
     if (busy) return { error: "Claude is still answering." };
     task = "";
     sessionId = "";
-    return { result: fs.readFileSync(newTaskTemplate, "utf8") };
+    newFollowUpOf = isCompletedTask(parent) ? parent : "";
+    const result = fs.readFileSync(newTaskTemplate, "utf8");
+    return { result, ...(newFollowUpOf && { followUpOf: newFollowUpOf }) };
   });
 
   // A message typed in the chat, with the spec as it is in the editor now. It continues
@@ -287,7 +301,8 @@ function register() {
   ipcMain.handle("writing:submit-spec", async (_event, markdown) => {
     const spec = String(markdown || "").trim();
     if (!spec) return { error: "The specification is empty." };
-    const answer = await run(fs.readFileSync(reviewPromptFile, "utf8") + spec, reviewSchema);
+    const chain = task ? followUpChain(task) : chainFrom(newFollowUpOf);
+    const answer = await run(withFollowUpContext(fs.readFileSync(reviewPromptFile, "utf8") + spec, chain), reviewSchema);
     if (answer.error) return answer;
     const review = answer.result;
     review.questions = nonEmptyQuestions(review.questions);

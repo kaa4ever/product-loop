@@ -1,6 +1,6 @@
 // Writing tasks: state and actions for the specification editor (components/EditorView.js)
 // and the question-and-answer session with Claude in the chat. A Sentry issue link pasted in the chat
-// becomes a bug-fix spec written by Claude.
+// becomes a bug-fix spec written by Claude. A follow-up task starts from a completed task (followUp).
 import { createRef } from "preact";
 import {
   createStore, shell, askers, chatHandlers, say, addMessage, removeMessage, clearMessages,
@@ -14,6 +14,7 @@ const api = window.work.writing;
 export const store = createStore({
   current: null, // "status/name", "" for a new unsaved task, null when the editor is not shown
   title: "",
+  followUpOf: null, // the completed task ("completed/name") the task follows up, if any
   qa: null, // { questions, answers, by } while the user answers Claude's questions; by: "writer" or "verifier"
   accepted: false, // Claude accepted the spec as it is in the editor; the button is Save and close
   // What to load into the editor. Bumping `version` replaces the editor's content; keepScroll keeps the
@@ -39,31 +40,41 @@ export async function open(value) {
   const data = await api.openTask(value);
   if (data.error) return say("error", "Error: " + data.error);
   showInEditor(prettyName(value.split("/")[1]), data.result);
-  store.set({ current: data.task, accepted: data.task.startsWith("ready/") });
+  store.set({ current: data.task, accepted: data.task.startsWith("ready/"), followUpOf: data.followUpOf || null });
   shell.set({ active: data.task });
   clearStatus(data.task);
   refreshTasks();
 }
 
 export async function newTask() {
+  await startNewDraft();
+}
+
+// Starts a follow-up task of a completed task ("completed/name"): a new draft that links back to it.
+export async function followUp(parent) {
+  await startNewDraft(parent);
+}
+
+async function startNewDraft(parent) {
   if (shell.get().busy) return;
-  if (!(await openNewDraft())) return;
+  if (!(await openNewDraft(parent))) return;
   say("note", "Fill out the template and click Submit when ready.");
   refreshTasks();
 }
 
 let templateMarkdown = ""; // the template "Something new" starts from, once it has been opened
 
-// Opens something new from the template in the editor, with an empty chat. False if it could not.
-async function openNewDraft() {
-  const data = await api.newTask();
+// Opens something new from the template in the editor, with an empty chat; with `parent`, as a follow-up of that
+// completed task. False if it could not.
+async function openNewDraft(parent) {
+  const data = await api.newTask(parent);
   if (data.error) {
     say("error", "Error: " + data.error);
     return false;
   }
   templateMarkdown = data.result;
   showInEditor("New task", data.result);
-  store.set({ current: "", accepted: false });
+  store.set({ current: "", accepted: false, followUpOf: data.followUpOf || null });
   shell.set({ active: null });
   return true;
 }
