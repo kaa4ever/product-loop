@@ -3,7 +3,7 @@
 // The task whose loop runs shows a play icon with a spinning arc around it at the right of its row; a task whose loop failed
 // while the user was elsewhere shows an X, and a task that was just completed a check, until it is opened.
 // The icon only shows the state: clicking it opens the task like the rest of the row.
-// With reorder(names), the rows can be reordered by a long press and dragging (see useDragOrder); the first
+// With reorder(names), the rows can be reordered by pressing and dragging them (see useDragOrder); the first
 // `pinned` rows stay at the top.
 import { html, shell, prettyName } from "../shell.js";
 import { useDragOrder } from "./useDragOrder.js";

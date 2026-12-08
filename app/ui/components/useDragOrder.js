@@ -1,14 +1,16 @@
-// Reordering a task list by dragging. A long press on a row picks it up; while it is dragged, the row is faded
+// Reordering a task list by dragging. Pressing a row and moving the pointer picks it up at once; holding the
+// press still (a long press) picks it up too. While it is dragged, the row is faded
 // and a line marks where it will be dropped. Releasing it on the list calls reorder(names) with the new order.
 // Releasing it outside the list, or pressing Escape, puts it back. The first `pinned` rows cannot be dragged,
 // and nothing can be dropped above them. With fewer than two rows, or without reorder, nothing can be dragged.
 import { useEffect, useRef, useState } from "preact/hooks";
 
 const holdMs = 400;
+const moveThreshold = 4; // pixels the pointer moves while pressed before the row is picked up; less is a click
 
 export function useDragOrder({ names, reorder, pinned = 0 }) {
   const list = useRef(null);
-  const holdTimer = useRef(null);
+  const endPress = useRef(() => {}); // stops waiting for the pressed row to be picked up
   const dragged = useRef(false); // a drag ended since the last press: the click that follows it does not open the task
   const current = useRef(null);
   const [drag, setDrag] = useState(null); // { name, dropIndex } while a row is dragged; dropIndex is null outside the list
@@ -47,18 +49,36 @@ export function useDragOrder({ names, reorder, pinned = 0 }) {
     };
   }, [Boolean(drag), names, pinned, reorder]);
 
-  useEffect(() => () => clearTimeout(holdTimer.current), []);
+  useEffect(() => () => endPress.current(), []);
 
-  // Starts the long press on a row. Presses on its buttons (e.g. the trash can) do not pick it up.
+  // A press on a row: the row is picked up when the pointer moves more than moveThreshold, or after holdMs
+  // without release. Releasing before that is a click. Presses on its buttons (e.g. the trash can) do not pick it up.
   const press = (event, name) => {
     dragged.current = false;
     const index = names.indexOf(name);
     if (!enabled || event.button !== 0 || index < pinned || event.target.closest?.("button")) return;
-    clearTimeout(holdTimer.current);
-    holdTimer.current = setTimeout(() => update({ name, dropIndex: index }), holdMs);
+    endPress.current();
+    const start = { x: event.clientX, y: event.clientY };
+    const pickUp = (dropIndex) => {
+      endPress.current();
+      update({ name, dropIndex });
+    };
+    const move = (moveEvent) => {
+      if (Math.hypot(moveEvent.clientX - start.x, moveEvent.clientY - start.y) > moveThreshold) {
+        pickUp(dropIndexAt(list.current, moveEvent, pinned));
+      }
+    };
+    const timer = setTimeout(() => pickUp(index), holdMs);
+    const end = () => {
+      clearTimeout(timer);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      endPress.current = () => {};
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    endPress.current = end;
   };
-
-  const release = () => clearTimeout(holdTimer.current);
 
   // The classes a row gets while a row is dragged: "dragging" on the dragged row, "drop-before" or "drop-after"
   // on the row the line is drawn at.
@@ -75,7 +95,7 @@ export function useDragOrder({ names, reorder, pinned = 0 }) {
     list,
     sortable: enabled,
     dragging: Boolean(drag),
-    rowProps: (name) => ({ onPointerDown: (event) => press(event, name), onPointerUp: release, onPointerLeave: release }),
+    rowProps: (name) => ({ onPointerDown: (event) => press(event, name) }),
     rowClasses,
     // True right after a drag, so the click that ends it does not open the task.
     endedDrag: () => dragged.current,

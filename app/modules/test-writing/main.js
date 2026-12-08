@@ -118,7 +118,9 @@ function register() {
 
       const result = combine(tests, verified);
       const otherFailures = verified.otherFailures || [];
-      const ok = result.every((t) => t.state === "red") && !otherFailures.length;
+      // Ready when at least one test fails as it should and none is broken. A test that already passes
+      // (e.g. a guard that realistic values stay valid) is allowed: the Implement step must keep it passing.
+      const ok = result.some((t) => t.state === "red") && !result.some((t) => t.state === "broken") && !otherFailures.length;
       const summary = `${written.summary.trim()}\n\n${verified.summary.trim()}`;
       if (ok) saveTests(task, tests, removed, summary);
       return { result: { ok, summary, tests: result, removed, otherFailures } };
