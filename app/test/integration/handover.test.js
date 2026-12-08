@@ -432,3 +432,53 @@ test("a handover that finishes after the user left the just-merged task stays wi
   assert.equal(isExpanded(), true);
   assert.deepEqual(itemsOf(handoverStep()), notes, "the completed task shows its notes");
 });
+
+test("a handover runs after the merge even while the user is on a completed task that has saved notes", async () => {
+  saved["completed/2-old-feature"] = { notes: ["old"] };
+  const { run } = await runToReview();
+  await testing.open("completed/2-old-feature");
+  await settle();
+  await settle();
+  assert.equal(shell.get().active, "completed/2-old-feature");
+
+  await answer(reviewApi, approved);
+  await settle();
+  assert.deepEqual(calls.slice(-2), ["merge", `handover:${completedTask}`], "the handover runs in the background right after the merge");
+  await answer(handoverApi, { result: { notes } });
+  await run;
+  await settle();
+
+  assert.equal(shell.get().active, "completed/2-old-feature", "the user stays on the other completed task");
+  assert.deepEqual(itemsOf(handoverStep()), ["old"], "the other completed task still shows its own notes");
+
+  await testing.open(completedTask);
+  await settle();
+  await settle();
+  assert.ok(handoverStep(), "the just-merged task has a Handover step");
+  assert.equal(isExpanded(), true);
+  assert.deepEqual(itemsOf(handoverStep()), notes, "the just-merged task shows its notes");
+});
+
+test("a handover runs after the merge even while the user is on a task completed before the Handover step existed", async () => {
+  const { run } = await runToReview();
+  await testing.open("completed/5-older-feature");
+  await settle();
+  await settle();
+  assert.equal(shell.get().active, "completed/5-older-feature");
+
+  await answer(reviewApi, approved);
+  await settle();
+  assert.deepEqual(calls.slice(-2), ["merge", `handover:${completedTask}`], "the handover runs in the background right after the merge");
+  await answer(handoverApi, { result: { notes } });
+  await run;
+  await settle();
+
+  assert.equal(shell.get().active, "completed/5-older-feature", "the user stays on the older task");
+  assert.equal(handoverStep(), null, "the older task still has no Handover step");
+
+  await testing.open(completedTask);
+  await settle();
+  await settle();
+  assert.ok(handoverStep(), "the just-merged task has a Handover step");
+  assert.deepEqual(itemsOf(handoverStep()), notes, "the just-merged task shows its notes");
+});
