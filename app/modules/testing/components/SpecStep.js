@@ -2,6 +2,7 @@
 import { html, markdownToPlainText } from "../../../ui/shell.js";
 import { Markdown } from "../../../ui/components/Markdown.js";
 import { CopyButton } from "./CopyButton.js";
+import { EditButton } from "../../loop/components/EditButton.js";
 import { store, onKey } from "../renderer.js";
 
 export function SpecStep() {
@@ -23,7 +24,10 @@ export function SpecStep() {
       </div>
       ${specOpen && html`
         <div class="spec-body">
-          ${spec && html`<${CopyButton} text=${markdownToPlainText(spec)} label="Copy specification" />`}
+          <div class="spec-actions">
+            <${EditButton} />
+            ${spec && html`<${CopyButton} text=${markdownToPlainText(spec)} label="Copy specification" />`}
+          </div>
           <${Markdown} class="step-body" text=${spec || "*This task has no specification.*"} />
         </div>
       `}
