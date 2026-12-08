@@ -290,9 +290,14 @@ async function buildUntilGreen({ send, snap, listed, sessionId, spec, suiteList,
 }
 
 // The prompt that starts the implementer: the task itself, or a reviewer's pending rework. The implementer of a
-// follow-up task is told where to find the tasks it follows up.
+// follow-up task is told where to find the tasks it follows up, on the first build and on every go-back.
 function startPrompt({ task, pending, spec, failingTests, suiteList, files }) {
-  if (!pending) return withFollowUpContext(fill(implementPromptFile, { spec, tests: failingTests, suites: suiteList }), followUpChain(task));
+  return withFollowUpContext(taskPrompt({ task, pending, spec, failingTests, suiteList, files }), followUpChain(task));
+}
+
+// The task itself, or a reviewer's pending rework.
+function taskPrompt({ task, pending, spec, failingTests, suiteList, files }) {
+  if (!pending) return fill(implementPromptFile, { spec, tests: failingTests, suites: suiteList });
   const values = {
     spec,
     tests: failingTests,

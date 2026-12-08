@@ -166,6 +166,12 @@ function draftShortName(markdown) {
   return firstLine.replace(/[#>*_`[\]()!]/g, " ").trim().split(/\s+/).slice(0, 4).join("-");
 }
 
+// The completed tasks the task in the editor follows up, nearest first: those of a saved task, or of something new
+// started with Follow up. [] when it is not a follow-up, or its parent was deleted.
+function currentFollowUpChain() {
+  return task ? followUpChain(task) : chainFrom(newFollowUpOf);
+}
+
 // Saves the spec and the Claude session id in the current task folder. The first save of a follow-up draft
 // records its parent.
 function saveTask(markdown) {
@@ -254,9 +260,10 @@ function register() {
   ipcMain.handle("writing:ask", async (_event, message, markdown) => {
     const question = String(message || "").trim();
     if (!question) return { error: "Empty message." };
-    const prompt = fs.readFileSync(chatPromptFile, "utf8")
+    const chatPrompt = fs.readFileSync(chatPromptFile, "utf8")
       .replace("{{specification}}", () => String(markdown || "").trim() || "(empty)")
       .replace("{{question}}", () => question);
+    const prompt = withFollowUpContext(chatPrompt, currentFollowUpChain());
     const answer = await run(prompt, chatSchema, "writer", ["Read", "Glob", "Grep", ...webTools]);
     if (!answer.error) {
       answer.result = {
@@ -301,8 +308,7 @@ function register() {
   ipcMain.handle("writing:submit-spec", async (_event, markdown) => {
     const spec = String(markdown || "").trim();
     if (!spec) return { error: "The specification is empty." };
-    const chain = task ? followUpChain(task) : chainFrom(newFollowUpOf);
-    const answer = await run(withFollowUpContext(fs.readFileSync(reviewPromptFile, "utf8") + spec, chain), reviewSchema);
+    const answer = await run(withFollowUpContext(fs.readFileSync(reviewPromptFile, "utf8") + spec, currentFollowUpChain()), reviewSchema);
     if (answer.error) return answer;
     const review = answer.result;
     review.questions = nonEmptyQuestions(review.questions);
