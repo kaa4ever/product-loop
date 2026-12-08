@@ -107,3 +107,46 @@ test("when a task up the chain was deleted, the chain breaks there: the follow-u
   assert.ok(prompt.includes(`tasks/${parent}`), "the parent, which still exists, is named");
   assert.ok(!prompt.includes(`tasks/${grandparent}`), "the deleted task is not referred to");
 });
+
+// Sends the follow-up task back to Implement with a reviewer's findings, as Code Review or UA Testing does.
+function sendBack(from, findings) {
+  require("../../shared/rework").sendBack(task, from, findings);
+  git("add", "-A");
+  git("commit", "-q", "-m", "Send back");
+}
+
+test("the implementer fixing a follow-up task after Code Review is told where to find the parent task and every task up the chain", async () => {
+  sendBack("review", { issues: [{ kind: "bug", file: "src/greet.js", problem: "Says hej, not goddag." }], instructions: "Use the formal greeting." });
+  fake.queue([implementer(), tester()]);
+  const answer = await implementTask(task, () => {});
+
+  assert.equal(answer.error, undefined, `no error, got: ${JSON.stringify(answer)}`);
+  const prompt = implementerPrompt();
+  assert.ok(prompt.includes("Says hej, not goddag."), "the implementer gets the review's issues");
+  assert.ok(prompt.includes(`tasks/${parent}`), "the prompt names the parent task's folder");
+  assert.ok(prompt.includes(`tasks/${grandparent}`), "the prompt names the folder of the parent's parent too");
+});
+
+test("the implementer fixing a follow-up task after UA Testing is told where to find the parent task and every task up the chain", async () => {
+  sendBack("uat", { bugs: [{ title: "Informal greeting", kind: "spec-mismatch", file: "src/greet.js", specification: "**Problem**: says hej." }] });
+  fake.queue([implementer(), tester()]);
+  const answer = await implementTask(task, () => {});
+
+  assert.equal(answer.error, undefined, `no error, got: ${JSON.stringify(answer)}`);
+  const prompt = implementerPrompt();
+  assert.ok(prompt.includes("### Bug 1: Informal greeting"), "the implementer gets the bug specifications");
+  assert.ok(prompt.includes(`tasks/${parent}`), "the prompt names the parent task's folder");
+  assert.ok(prompt.includes(`tasks/${grandparent}`), "the prompt names the folder of the parent's parent too");
+});
+
+test("when a task up the chain was deleted, the implementer fixing a follow-up task after a go-back gets the rest of the chain, without an error", async () => {
+  fs.rmSync(file(`.product-loop/tasks/${grandparent}`), { recursive: true, force: true });
+  sendBack("review", { issues: [{ kind: "bug", file: "src/greet.js", problem: "Says hej, not goddag." }], instructions: "Use the formal greeting." });
+  fake.queue([implementer(), tester()]);
+  const answer = await implementTask(task, () => {});
+
+  assert.equal(answer.error, undefined, `no error, got: ${JSON.stringify(answer)}`);
+  const prompt = implementerPrompt();
+  assert.ok(prompt.includes(`tasks/${parent}`), "the parent, which still exists, is named");
+  assert.ok(!prompt.includes(`tasks/${grandparent}`), "the deleted task is not referred to");
+});

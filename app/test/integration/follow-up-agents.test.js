@@ -151,3 +151,55 @@ test("the tester of a ready follow-up task is told where to find the parent task
   assert.ok(prompt.includes(`tasks/${parent}`), "the prompt names the parent task's folder");
   assert.ok(prompt.includes(`tasks/${grandparent}`), "the prompt names the folder of the parent's parent too");
 });
+
+const chatAnswer = () => ({ structured_output: { message: "It translated the greeting.", specification: "" }, session_id: "writer-chat" });
+
+// Asks the spec writer a question in the chat; returns the answer and the writer's prompt.
+async function ask(question) {
+  fake.respondJson(chatAnswer());
+  const answer = await invoke("writing:ask", question, spec);
+  return { answer, prompt: flag(fake.lastCall().args, "-p") };
+}
+
+test("the spec writer asked in the chat about a new follow-up draft is told where to find the parent task and every task up the chain", async () => {
+  const started = await invoke("writing:new-task", parent);
+  assert.equal(started.followUpOf, parent, "the new draft follows up the parent");
+
+  const { answer, prompt } = await ask("What did the parent task build?");
+
+  assert.equal(answer.error, undefined, `the writer answers, got: ${JSON.stringify(answer)}`);
+  assert.ok(prompt.includes("What did the parent task build?"), "the writer gets the question");
+  assert.ok(prompt.includes(`tasks/${parent}`), "the prompt names the parent task's folder, where its spec and logs are");
+  assert.ok(prompt.includes(`tasks/${grandparent}`), "the prompt names the folder of the parent's parent too: the whole chain");
+});
+
+test("the spec writer asked in the chat about a saved follow-up draft is told where to find the parent task and every task up the chain", async () => {
+  write(taskFile(draft, "1-specification.md"), spec + "\n");
+  setFollowUpOf(draft, parent);
+  const opened = await invoke("writing:open-task", draft);
+  assert.equal(opened.followUpOf, parent);
+
+  const { answer, prompt } = await ask("What did the parent task build?");
+
+  assert.equal(answer.error, undefined, `the writer answers, got: ${JSON.stringify(answer)}`);
+  assert.ok(prompt.includes(`tasks/${parent}`), "the prompt names the parent task's folder");
+  assert.ok(prompt.includes(`tasks/${grandparent}`), "the prompt names the folder of the parent's parent too");
+});
+
+test("the spec writer asked in the chat about a follow-up draft gets the chain up to a deleted task, and no follow-up context once the parent is deleted", async () => {
+  write(taskFile(draft, "1-specification.md"), spec + "\n");
+  setFollowUpOf(draft, parent);
+  deleteTask(grandparent);
+  await invoke("writing:open-task", draft);
+
+  const first = await ask("What did the parent task build?");
+  assert.equal(first.answer.error, undefined, `no error, got: ${JSON.stringify(first.answer)}`);
+  assert.ok(first.prompt.includes(`tasks/${parent}`), "the parent, which still exists, is named");
+  assert.ok(!first.prompt.includes(`tasks/${grandparent}`), "the deleted task is not referred to");
+
+  deleteTask(parent);
+  await invoke("writing:open-task", draft);
+  const second = await ask("What did the parent task build?");
+  assert.equal(second.answer.error, undefined, `no error, got: ${JSON.stringify(second.answer)}`);
+  assert.ok(!second.prompt.includes("tasks/completed/"), "no follow-up context is added once the parent is deleted");
+});
