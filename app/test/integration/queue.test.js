@@ -75,6 +75,7 @@ const gitApi = {
 
 let shell;
 let refreshTasks;
+let dropParked;
 let writing;
 
 before(async () => {
@@ -118,7 +119,7 @@ before(async () => {
   globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
 
   const preact = await import("preact");
-  ({ shell, refreshTasks } = await import("../../ui/shell.js"));
+  ({ shell, refreshTasks, dropParked } = await import("../../ui/shell.js"));
   const { App } = await import("../../ui/components/App.js");
   await import("../../modules/testing/renderer.js");
   writing = await import("../../modules/writing/renderer.js");
@@ -147,6 +148,7 @@ beforeEach(async () => {
   gitCalls = [];
   writing.store.set({ current: null, qa: null, accepted: false });
   shell.set({ view: "empty", active: null, messages: [], busy: false, inputMode: null });
+  dropParked(); // a task an earlier test ran in the background is not kept
   await refreshTasks();
   await settle();
 });
@@ -472,4 +474,55 @@ test("the queue resumes a task it paused in the background from where it stopped
   assert.equal(runs[0], "testWriting ready/1-greet-by-name", "the paused step runs first, not the test suite");
   assert.ok(!runs.some((r) => r.startsWith("testing ")), "the passed test suite does not run again");
   assert.equal(isPause(queueButton()), true, "the queue button is a pause button while the resumed task runs");
+});
+
+// --- Starting the queue again after a task failed in the background ---------------------------
+
+test("starting the queue again after a merge conflict in the background retries the merge without rerunning the task's steps", async () => {
+  click(rowOf("Tasks", "A draft"));
+  await settle();
+  assert.equal(shell.get().active, "drafts/3-a-draft");
+  gitAnswers.merge = { error: "Merge conflict in app/main.js." };
+
+  click(queueButton());
+  await waitFor(() => runs.length > 0, "the queue starts the top task");
+  await passTask();
+  await settleMany(8);
+  assert.deepEqual(completeCalls, ["ready/1-greet-by-name"], "the merge was tried");
+  assert.equal(shell.get().statuses["ready/1-greet-by-name"], "failed", "the task failed in the background");
+  assert.equal(isPause(queueButton()), false, "the queue stopped");
+
+  runs = [];
+  completeCalls = [];
+  click(queueButton());
+  await waitFor(() => completeCalls.length > 0 || runs.length > 0, "the queue carries on the failed task");
+  assert.deepEqual(runs, [], "the task's completed steps do not run again");
+  assert.deepEqual(completeCalls, ["ready/1-greet-by-name"], "the merge is tried again");
+  await waitFor(() => runs.length > 0, "the queue goes on to the next ready task");
+  assert.deepEqual(ranTasks(), ["ready/4-dark-mode"], "only the next ready task runs");
+  assert.ok(!namesOf("Ready").includes("Greet by name"), "the merged task left Ready");
+});
+
+test("starting the queue again after Implement failed in the background does not rerun the task's steps and stops again", async () => {
+  click(rowOf("Tasks", "A draft"));
+  await settle();
+  assert.equal(shell.get().active, "drafts/3-a-draft");
+
+  click(queueButton());
+  await waitFor(() => runs.length > 0, "the queue starts the top task");
+  await answer(testingApi, passed.testing, "testing");
+  await answer(testWritingApi, passed.testWriting, "test writer");
+  await answer(implementationApi, { result: { ok: false, summary: "x", failures: ["a"] } }, "implementation");
+  await settleMany(8);
+  assert.equal(shell.get().running, null, "the queue stopped");
+  assert.equal(isPause(queueButton()), false);
+
+  runs = [];
+  click(queueButton());
+  await settleMany(10);
+  assert.deepEqual(runs, [], "no step runs again: the failed Implement blocks the loop");
+  assert.deepEqual(completeCalls, []);
+  assert.equal(shell.get().running, null, "nothing runs");
+  assert.equal(isPause(queueButton()), false, "the queue button is back to play");
+  assert.equal(shell.get().active, "drafts/3-a-draft", "the user is still on the draft");
 });
