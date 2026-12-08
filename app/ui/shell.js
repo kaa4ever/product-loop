@@ -7,11 +7,13 @@ import htm from "htm";
 export const html = htm.bind(h);
 
 // Lists of elements are iterable in every browser. Some DOM implementations (e.g. domino, used to
-// render the window outside Electron) leave this out for lists found by tag name: add it there.
-const byTag = globalThis.document?.getElementsByTagName?.("*");
-if (byTag && !byTag[Symbol.iterator]) {
-  Object.getPrototypeOf(byTag)[Symbol.iterator] = function* () {
-    for (let i = 0; i < this.length; i++) yield this.item(i);
+// render the window outside Electron) leave this out for lists found by tag name and for an element's
+// children: add it there.
+const elementLists = [globalThis.document?.getElementsByTagName?.("*"), globalThis.document?.documentElement?.children];
+for (const list of elementLists) {
+  if (!list || list[Symbol.iterator]) continue;
+  Object.getPrototypeOf(list)[Symbol.iterator] = function* () {
+    for (let index = 0; index < this.length; index++) yield this.item(index);
   };
 }
 // querySelector finds nothing: null in every browser, undefined in domino. Domino's prototypes cannot

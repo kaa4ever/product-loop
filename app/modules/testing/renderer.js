@@ -11,6 +11,7 @@ const api = window.work.testing;
 
 export const store = createStore({
   title: "",
+  followUpOf: null, // the completed task ("completed/name") the task follows up, if any
   spec: "",
   specOpen: false,
   testsOpen: false, // whether the suites are shown under the "Run test suite" step
@@ -174,7 +175,7 @@ export async function loadTask(task) {
   const data = await api.openTask(task);
   if (data.error) return { error: data.error };
   const patches = await Promise.all([...loaders].map(async ([runStore, stateOf]) => [runStore, await stateOf(task)]));
-  const opened = { title: prettyName(task.split("/")[1]), spec: data.result, testState: isCompleted(task) ? "passed" : "idle", ...(await savedState(task)) };
+  const opened = { title: prettyName(task.split("/")[1]), followUpOf: data.followUpOf || null, spec: data.result, testState: isCompleted(task) ? "passed" : "idle", ...(await savedState(task)) };
   return { states: openedStates(new Map([...patches, [store, opened]])) };
 }
 

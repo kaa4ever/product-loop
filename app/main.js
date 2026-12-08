@@ -11,6 +11,7 @@ const path = require("node:path");
 const project = require("./shared/project");
 const git = require("./shared/git");
 const { specFileName } = require("./shared/spec");
+const { linkFileName: followUpLinkFileName } = require("./shared/follow-up");
 const { agent } = require("./shared/agents");
 const writing = require("./modules/writing/main");
 const testing = require("./modules/testing/main");
@@ -123,9 +124,9 @@ async function confirmReset(event, task, button, message) {
 }
 
 // Resets a ready task to before it was started: its branch is deleted, and its folder keeps only the spec,
-// its images and the writer's session. Returns { branch }.
+// its images, the writer's session and its follow-up link. Returns { branch }.
 function resetTask(task) {
-  return git.revertTask(task, [specFileName, "images", ".session"]);
+  return git.revertTask(task, [specFileName, "images", ".session", followUpLinkFileName]);
 }
 
 writing.register();
