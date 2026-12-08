@@ -4,7 +4,7 @@
 import { onSaved } from "../setup/renderer.js";
 import {
   createStore, shell, askers, say, runChat, clearMessages, show, refreshTasks, prettyName, isCompleted, park, unpark, clearStatus,
-  savingRun, savedRuns,
+  savingRun, savedRuns, parkFresh,
 } from "../../ui/shell.js";
 
 const api = window.work.testing;
@@ -167,8 +167,15 @@ async function loadRuns(task) {
   store.set({ history: runs, ...(crashed && !isCompleted(task) && { testState: "failed" }) });
 }
 
-// Runs all ready tasks. Not wired up yet.
-export function runReady() {}
+// Readies a ready task that is not open ("ready/name") to run in the background (the Ready queue, modules/loop/):
+// it is parked as if it was just opened, so the user can open it while it runs. Resolves with false when
+// the task could not be read.
+export async function openInBackground(task) {
+  const data = await api.openTask(task);
+  if (data.error) return false;
+  parkFresh(task, new Map([[store, { title: prettyName(task.split("/")[1]), spec: data.result }]]));
+  return true;
+}
 
 // A saved project setup changes the suites: list them again, unless tests are running.
 onSaved(() => {

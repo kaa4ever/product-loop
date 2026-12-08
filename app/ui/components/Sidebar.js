@@ -1,11 +1,13 @@
 // Task list. Clicking a draft opens it in the editor; clicking a ready task opens its tests.
 // Completed tasks open read-only, and cannot be deleted.
 // The ready tasks are a priority list, top to bottom, that is reordered by dragging; the running task is at the top.
+// The play button right of the Ready title runs them all, in that order (the Ready queue, modules/loop/queue.js).
 // "Project setup" at the bottom opens the setup wizard again once it has been saved.
 import { html, shell, show, say, clearMessages, refreshTasks } from "../shell.js";
 import * as writing from "../../modules/writing/renderer.js";
 import * as testing from "../../modules/testing/renderer.js";
 import * as setup from "../../modules/setup/renderer.js";
+import { QueueButton } from "../../modules/loop/components/QueueButton.js";
 import { TaskList } from "./TaskList.js";
 
 // Deletes a task after the main process has asked the user to confirm. If it was open,
@@ -72,9 +74,7 @@ export function Sidebar() {
       <${TaskList} status="drafts" names=${tasks.drafts} open=${writing.open} remove=${removeTask} />
       <div class="col-head ready">
         <span>Ready</span>
-        <button class="icon-btn" type="button" title="Run ready tasks" aria-label="Run ready tasks" onClick=${testing.runReady}>
-          <svg viewBox="0 0 12 12" fill="currentColor"><path d="M3.5 1.8v8.4L10 6z"/></svg>
-        </button>
+        <${QueueButton} />
       </div>
       <${TaskList} status="ready" names=${ready.names} pinned=${ready.pinned} open=${testing.open} remove=${removeTask} reorder=${reorderReady} />
       <div class="col-head ready completed">

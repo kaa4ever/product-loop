@@ -18,6 +18,7 @@
 // One loop runs at a time. While it runs, the user can open other tasks: the loop keeps going in the
 // background (see park() in ui/shell.js), and the task list shows its state at the right of the task:
 // running, failed (until the task is opened) or completed.
+// The Ready queue (queue.js) runs the ready tasks' loops one after another with runLoop.
 // The step checks take `at`, which reads a store: the open task's state by default (view),
 // or the running task's state (ofRun).
 import { createStore, shell, runChat, say, refreshTasks, readOnly, dropParked, setStatus, clearStatus } from "../../ui/shell.js";
@@ -118,49 +119,59 @@ function goBackToImplement(from) {
 }
 
 // Runs the open task's steps that are not done yet, in order, until one does not finish (it failed
-// or was paused). Nothing starts while another task's loop runs.
+// or was paused). Nothing starts while another task's loop or the Ready queue runs.
 export async function startLoop() {
-  if (store.get().running || shell.get().running || shell.get().busy || readOnly() || allDone() || blocked()) return;
-  const task = shell.get().active;
+  const { running, busy, queue } = shell.get();
+  if (store.get().running || running || busy || queue !== "idle" || readOnly() || allDone() || blocked()) return;
   dropParked(); // the state of an earlier run that is not open is let go
+  await runLoop(shell.get().active);
+}
+
+// Runs the steps of `task` ("ready/name") that are not done yet, open or parked in the background.
+// Resolves with how the run ended: "completed" (the task moved to Completed), "failed" or "paused".
+export async function runLoop(task) {
+  if (blocked(ofRun)) return "failed";
   clearStatus(task);
   shell.set({ running: task });
   store.run.set({ running: true, pausing: false });
-  let failed = false;
+  let outcome = "paused";
   try {
     // A halted task continues on its own branch.
-    if (!(await resumeBranch(task))) {
-      failed = true;
-      return;
-    }
-    for (let i = 0; i < steps.length; i++) {
-      const step = steps[i];
-      if (step.done(ofRun)) continue;
-      if (store.run.get().pausing) break;
-      current = step;
-      const state = await step.run(task);
-      if (step.done(ofRun)) continue;
-      if (state === "sent-back") {
-        goBackToImplement(step === steps.find((s) => s.name === "Code Review") ? "review" : "uat");
-        i = -1; // the first step that is not done is Implement
-        continue;
-      }
-      failed = state === "failed";
-      break;
-    }
+    outcome = (await resumeBranch(task)) ? await runSteps(task) : "failed";
+    return outcome;
   } finally {
     current = null;
     store.run.set({ running: false, pausing: false });
     shell.set({ running: null });
     // A task that failed while the user was elsewhere shows an X until it is opened.
-    if (failed && shell.get().active !== task) setStatus(task, "failed");
+    if (outcome === "failed" && shell.get().active !== task) setStatus(task, "failed");
   }
 }
 
-// Asks the running step to stop. The loop ends once it has.
+// Runs the steps that are not done yet, in order. Resolves with "completed", "failed" or "paused".
+async function runSteps(task) {
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+    if (step.done(ofRun)) continue;
+    if (store.run.get().pausing) return "paused";
+    current = step;
+    const state = await step.run(task);
+    // The merge lets go of a task's parked state as it moves to Completed, so its answer counts too.
+    if (state === "done" || step.done(ofRun)) continue;
+    if (state === "sent-back") {
+      goBackToImplement(step === steps.find((s) => s.name === "Code Review") ? "review" : "uat");
+      i = -1; // the first step that is not done is Implement
+      continue;
+    }
+    return state === "failed" ? "failed" : "paused";
+  }
+  return "completed";
+}
+
+// Asks the running step to stop, open or in the background. The loop ends once it has.
 export function pauseLoop() {
-  if (!store.get().running || store.get().pausing) return;
-  store.set({ pausing: true });
+  if (!store.run.get().running || store.run.get().pausing) return;
+  store.run.set({ pausing: true });
   current?.stop();
 }
 

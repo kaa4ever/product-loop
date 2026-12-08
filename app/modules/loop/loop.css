@@ -37,3 +37,9 @@
 .revert-button:not(:disabled):active { transform: scale(0.96); }
 .revert-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .revert-button:disabled { opacity: 0.4; cursor: default; }
+/* The play button right of the Ready title (the Ready queue): a pause button while the queue runs. */
+.queue-button svg { display: none; }
+.queue-button[data-state="idle"] .icon-play,
+.queue-button[data-state="running"] .icon-pause,
+.queue-button[data-state="pausing"] .icon-pausing { display: block; }
+.queue-button[data-state="pausing"] .icon-pausing { animation: spin 0.9s linear infinite; }

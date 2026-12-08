@@ -62,6 +62,7 @@ export function createStore(initial, { run = false } = {}) {
     },
   };
   if (run) {
+    store.initial = initial; // the state of a task that was just opened, before anything ran
     runStores.add(store);
     store.run = {
       get: () => (parked ? parked.states.get(store) : state),
@@ -80,6 +81,7 @@ export const shell = createStore({
   project: "product-loop", // project folder name, shown in the title bar
   busy: false, // Claude is working on what is open; blocks switching tasks and the chat input
   running: null, // the ready task ("ready/name") whose loop runs, in the background or open; only one at a time
+  queue: "idle", // the Ready queue (modules/loop/): idle, running (its tasks' loops run one after another) or pausing
   statuses: {}, // "status/name" -> "failed" or "completed": the icon at the right of a task in the list, until it is opened
   active: null, // task highlighted in the list ("status/name")
   view: "empty", // what fills the content area: "empty", "editor" or "tests"
@@ -153,6 +155,12 @@ export function unpark(task) {
   shell.set({ active: task, messages, inputMode: null });
   clearStatus(task);
   return true;
+}
+
+// Parks a ready task that is not open as if it was just opened, so its loop can run in the background:
+// every run store at its first state, with `patches` (store -> state) on top. Replaces any parked task.
+export function parkFresh(task, patches = new Map()) {
+  parked = { task, states: new Map([...runStores].map((s) => [s, { ...s.initial, ...patches.get(s) }])), messages: [] };
 }
 
 // Forgets the parked task, e.g. when another loop starts or the parked task was completed.
