@@ -22,7 +22,7 @@
 // The step checks take `at`, which reads a store: the open task's state by default (view),
 // or the running task's state (ofRun).
 import { createStore, shell, runChat, say, refreshTasks, readOnly, dropParked, setStatus, clearStatus } from "../../ui/shell.js";
-import { store as testing, runTests, stopTests, onTaskOpened, open as openTask } from "../testing/renderer.js";
+import { store as testing, runTests, stopTests, open as openTask } from "../testing/renderer.js";
 import { store as writing, writeTests, stopWriting } from "../test-writing/renderer.js";
 import { store as implementation, implement, stopImplementing, reopen as reopenImplement } from "../implementation/renderer.js";
 import { store as reviewing, review, stopReviewing, reopen as reopenReview } from "../review/renderer.js";
@@ -214,5 +214,3 @@ export async function completeTask(task) {
   await refreshTasks();
   return state;
 }
-
-onTaskOpened(() => store.set({ running: false, pausing: false }));

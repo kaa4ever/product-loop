@@ -4,7 +4,7 @@
 import { onSaved } from "../setup/renderer.js";
 import {
   createStore, shell, askers, say, runChat, clearMessages, show, refreshTasks, prettyName, isCompleted, park, unpark, clearStatus,
-  savingRun, savedRuns, parkFresh,
+  savingRun, savedRuns, openedStates,
 } from "../../ui/shell.js";
 
 const api = window.work.testing;
@@ -32,14 +32,15 @@ const run = savingRun(store, api, (s) => ({ runs: [...s.history, ...(s.ran ? [ru
 export const readLog = () => api.log?.(shell.get().active);
 export const openLog = (agent) => api.openLog?.(shell.get().active, agent);
 
-// The next steps of the loop reset themselves when a task is opened (fn gets "status/name").
+// What else happens when a task is opened on screen, after the run stores hold its state (fn gets "status/name"),
+// e.g. reading its commits. Not called for a task readied in the background.
 const openedListeners = new Set();
 export const onTaskOpened = (fn) => openedListeners.add(fn);
 
-// The other run stores' state for a task that was just opened, read when a task is readied in the background
-// (see openInBackground): stateOf(task) resolves with the patch on top of the store's first state.
-const backgroundStates = new Map(); // store -> stateOf
-export const onReadiedInBackground = (runStore, stateOf) => backgroundStates.set(runStore, stateOf);
+// Each run store's state for a task as it opens (see loadTask): stateOf(task) resolves with the patch on top of
+// the store's first state. A store without one opens at its first state.
+const loaders = new Map(); // store -> stateOf
+export const onTaskLoad = (runStore, stateOf) => loaders.set(runStore, stateOf);
 
 // Enter or Space on a focused card acts like a click.
 export const onKey = (fn) => (e) => {
@@ -142,30 +143,39 @@ export async function open(value, { reload = false } = {}) {
   const { busy, view, active } = shell.get();
   if (busy || (view === "tests" && value === active && !reload)) return;
   // The running task (or one whose loop ended while the user was elsewhere) opens as it is.
-  if (!reload && unpark(value)) {
-    show("tests");
-    return refreshTasks();
-  }
-  const data = await api.openTask(value);
-  if (data.error) return say("error", "Error: " + data.error);
+  if (!reload && showParked(value)) return;
+  const loaded = await loadTask(value);
+  if (loaded.error) return say("error", "Error: " + loaded.error);
+  // The Ready queue may have readied the task in the background and started it meanwhile.
+  if (!reload && showParked(value)) return;
   park(); // the running task, if it is open, keeps running in the background
   clearStatus(value);
-  const completed = isCompleted(value);
-  store.set({ title: prettyName(value.split("/")[1]), spec: data.result, specOpen: false, testsOpen: false, testState: completed ? "passed" : "idle", ran: false, suites: [], suiteNote: null, history: [] });
+  for (const [runStore, state] of loaded.states) runStore.set(state);
   shell.set({ active: value });
   clearMessages();
   openedListeners.forEach((fn) => fn(value));
   show("tests");
   refreshTasks();
-  if (!completed) loadSuites(value);
-  loadRuns(value);
+  if (!isCompleted(value)) loadSuites(value);
 }
 
-// Shows the runs saved for the task.
-async function loadRuns(task) {
-  const saved = await savedState(task);
-  if (shell.get().active !== task || store.get().ran) return;
-  store.set(saved);
+// Shows the parked task, as it is now. False if `task` is not the parked task.
+function showParked(task) {
+  if (!unpark(task)) return false;
+  show("tests");
+  refreshTasks();
+  return true;
+}
+
+// Reads a task ("status/name") as it opens: every run store's state, with the runs saved in the task folder.
+// Opening the task shows these states; the Ready queue (modules/loop/queue.js) parks them to run the task in
+// the background. Resolves with { states: Map(store -> state) }, or { error } when the task could not be read.
+export async function loadTask(task) {
+  const data = await api.openTask(task);
+  if (data.error) return { error: data.error };
+  const patches = await Promise.all([...loaders].map(async ([runStore, stateOf]) => [runStore, await stateOf(task)]));
+  const opened = { title: prettyName(task.split("/")[1]), spec: data.result, testState: isCompleted(task) ? "passed" : "idle", ...(await savedState(task)) };
+  return { states: openedStates(new Map([...patches, [store, opened]])) };
 }
 
 // The step's state from the runs saved for the task: { history, testState? }. A run that was still running
@@ -176,18 +186,6 @@ async function savedState(task) {
   const crashed = last?.testState === "running";
   if (crashed) runs[runs.length - 1] = { ...last, testState: "failed", suites: (last.suites || []).map((s) => (s.state === "running" ? { ...s, state: "pending" } : s)) };
   return { history: runs, ...(crashed && !isCompleted(task) && { testState: "failed" }) };
-}
-
-// Readies a ready task that is not open ("ready/name") to run in the background (the Ready queue, modules/loop/):
-// it is parked as opening it would leave it, with its saved runs, so the user can open it while it runs.
-// Resolves with false when the task could not be read.
-export async function openInBackground(task) {
-  const data = await api.openTask(task);
-  if (data.error) return false;
-  const opened = { title: prettyName(task.split("/")[1]), spec: data.result, ...(await savedState(task)) };
-  const others = await Promise.all([...backgroundStates].map(async ([runStore, stateOf]) => [runStore, await stateOf(task)]));
-  parkFresh(task, new Map([[store, opened], ...others]));
-  return true;
 }
 
 // A saved project setup changes the suites: list them again, unless tests are running.

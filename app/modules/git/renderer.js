@@ -9,7 +9,7 @@
 // Each step's state: idle, working, done or failed. A failed git step does not block the loop: the play
 // button runs it again (e.g. after the user cleaned up the project).
 // These steps never write to the task folder (no logs or saved items), so the merge leaves main clean.
-import { onTaskOpened, onReadiedInBackground } from "../testing/renderer.js";
+import { onTaskOpened, onTaskLoad } from "../testing/renderer.js";
 import { createStore, shell, runChat, isCompleted } from "../../ui/shell.js";
 
 const api = window.work.git || {};
@@ -140,9 +140,8 @@ api.onChanged?.(() => refreshCommits());
 // A completed task shows its git steps as done.
 const openedState = (task) => fresh(isCompleted(task) ? "done" : "idle");
 
+onTaskLoad(store, openedState);
 onTaskOpened((task) => {
-  store.set(openedState(task));
   commits.set({ task, list: [] });
   refreshCommits(task);
 });
-onReadiedInBackground(store, openedState);

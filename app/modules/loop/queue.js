@@ -2,12 +2,12 @@
 // loop, one at a time, top-down, in the background: the user stays where they are. Before each task, the Ready
 // list is read again, so the queue follows Ready as it is now (reordered, or with a draft moved into it).
 // The open task, or a task the queue paused or failed in the background, resumes from the state it is in;
-// any other task starts as if it was just opened.
+// any other task is read the same way opening it would (loadTask in modules/testing/) and runs parked.
 // A task that does not complete (it failed, also for a git reason, or was paused) stops the queue.
 // While the queue runs, the button is a pause button: it pauses the running task, and the queue stops.
 // The queue's state is shell.queue (ui/shell.js), so single tasks' play buttons can stay disabled while it runs.
-import { shell, refreshTasks, dropParked, isParked } from "../../ui/shell.js";
-import { openInBackground } from "../testing/renderer.js";
+import { shell, refreshTasks, dropParked, isParked, parkAs } from "../../ui/shell.js";
+import { loadTask } from "../testing/renderer.js";
 import { runLoop, pauseLoop } from "./renderer.js";
 
 // How long the queue waits after a task completed before it reads Ready again and starts the next task,
@@ -42,10 +42,19 @@ async function runQueued(task) {
 }
 
 // The open task, and a task kept in the background (paused or failed while the user was elsewhere, see park()
-// in ui/shell.js), carry on from the state they are in; any other task is readied in the background.
+// in ui/shell.js), carry on from the state they are in. Any other task is loaded as opening it would, and parked.
+// Resolves with false when the task could not be read.
 async function readyToRun(task) {
   if (isParked(task)) return true;
-  if (shell.get().active !== task) return openInBackground(task);
+  if (shell.get().active !== task) {
+    const loaded = await loadTask(task);
+    if (loaded.error) return false;
+    // The user may have opened the task meanwhile: then it runs open, in the state opening it gave.
+    if (shell.get().active !== task) {
+      parkAs(task, loaded.states);
+      return true;
+    }
+  }
   dropParked(); // the state of an earlier run that is not open is let go
   return true;
 }

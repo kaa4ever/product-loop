@@ -580,3 +580,56 @@ test("the queue stops, without running any agent, on a task whose Implement step
     delete implementationApi.items;
   }
 });
+
+// --- Opening the task the queue is getting ready ---------------------------------------------------
+
+// Opens the task at window.work.testing.openTask call number `slow` (1 is the first) only after `ms`.
+function slowOpenTask(slow, ms) {
+  let calls = 0;
+  testingApi.openTask = async (name) => {
+    calls++;
+    if (calls === slow) await new Promise((resolve) => setTimeout(resolve, ms));
+    return openTask(name);
+  };
+}
+
+test("opening the top ready task while the queue is still reading it shows it running", async () => {
+  slowOpenTask(1, 60); // the queue's read of the task
+  try {
+    click(rowOf("Tasks", "A draft"));
+    await settle();
+    assert.equal(shell.get().active, "drafts/3-a-draft");
+
+    click(queueButton());
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    click(rowOf("Ready", "Greet by name"));
+    await waitFor(() => runs.includes("testing ready/1-greet-by-name"), "the queue starts the top task");
+    await settle();
+
+    assert.equal(shell.get().active, "ready/1-greet-by-name", "the task is open");
+    assert.equal($(".loop-button")?.getAttribute("data-state"), "running", "the open task shows its loop running");
+  } finally {
+    testingApi.openTask = openTask;
+  }
+});
+
+test("a task the queue starts while the user is still opening it opens running", async () => {
+  slowOpenTask(1, 150); // the user's read of the task: the queue reads it and starts it meanwhile
+  try {
+    click(rowOf("Tasks", "A draft"));
+    await settle();
+    assert.equal(shell.get().active, "drafts/3-a-draft");
+
+    click(rowOf("Ready", "Greet by name"));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    click(queueButton());
+    await waitFor(() => runs.includes("testing ready/1-greet-by-name"), "the queue starts the top task");
+    assert.equal(shell.get().active, "drafts/3-a-draft", "the user's read of the task is still going");
+    await waitFor(() => shell.get().active === "ready/1-greet-by-name", "the task opens");
+    await settle();
+
+    assert.equal($(".loop-button")?.getAttribute("data-state"), "running", "the open task shows its loop running");
+  } finally {
+    testingApi.openTask = openTask;
+  }
+});

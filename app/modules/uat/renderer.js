@@ -6,7 +6,7 @@
 // which fixes them; then this step and Code Review run again (reopen). After maxGoBacks go-backs, bugs fail the step.
 // The step lists one line per hunt ("Hunting for bugs"), per writing and checking of the bugs' tests, and the result.
 // The Agent Chat shows only high-level progress: the agents' short messages and the app's notes.
-import { onTaskOpened, onReadiedInBackground } from "../testing/renderer.js";
+import { onTaskLoad } from "../testing/renderer.js";
 import { store as implementation } from "../implementation/renderer.js";
 import { createStore, shell, runChat, isCompleted, savingRun, savedRuns } from "../../ui/shell.js";
 
@@ -144,10 +144,4 @@ async function savedState(task) {
 }
 
 // A completed task shows this step as done. The runs saved for the task are shown again.
-onTaskOpened(async (task) => {
-  store.set({ ...fresh(), ...(isCompleted(task) && { state: "done" }) });
-  const saved = await savedState(task);
-  if (shell.get().active !== task || store.get().ran) return;
-  store.set(saved);
-});
-onReadiedInBackground(store, savedState);
+onTaskLoad(store, async (task) => ({ ...(isCompleted(task) && { state: "done" }), ...(await savedState(task)) }));

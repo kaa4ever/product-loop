@@ -2,7 +2,7 @@
 // It runs as part of the loop (modules/loop/) after the "Run test suite" step passed.
 // A test-writer agent writes tests for the task's spec, then a tester agent checks that they fail.
 // Their progress is shown in the Agent Chat, and the tests in the step.
-import { store as testing, onTaskOpened, onReadiedInBackground } from "../testing/renderer.js";
+import { store as testing, onTaskLoad } from "../testing/renderer.js";
 import { createStore, shell, runChat, isCompleted, savingRun, savedRuns } from "../../ui/shell.js";
 
 const api = window.work.testWriting;
@@ -119,10 +119,4 @@ async function savedState(task) {
 }
 
 // A completed task shows this step as done. The runs saved for the task are shown again.
-onTaskOpened(async (task) => {
-  store.set({ ...fresh(), ...(isCompleted(task) && { state: "done" }) });
-  const saved = await savedState(task);
-  if (shell.get().active !== task || store.get().phase) return;
-  store.set(saved);
-});
-onReadiedInBackground(store, savedState);
+onTaskLoad(store, async (task) => ({ ...(isCompleted(task) && { state: "done" }), ...(await savedState(task)) }));

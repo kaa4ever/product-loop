@@ -15,6 +15,7 @@ The task's work is committed on its own branch. It started from commit {{base}}:
 
 Review the changed code as a code reviewer:
 - Bugs: code that is wrong for an input or situation the specification covers.
+- Second code paths: when the specification says the new behaviour works "the same way" as existing behaviour, and the code builds its own copy of that behaviour beside the existing one (a second way to open, load, run or save the same thing) instead of going through it, every difference between the two is a bug, now or after the next change. List the cases where they differ. Raise it as one issue about the cause, with the cases as examples, and ask the implementer to run the new behaviour through the existing code, not to patch each case.
 - Code quality: code that is hard to follow and really needs a refactoring, and code that does not follow the best practices in your role (the project's own patterns, self-documenting names, no needless nesting or nested ternaries, comments that explain intent, SOLID in object-oriented code, a fitting design pattern). Compare with how the rest of the codebase does the same thing. Raise only what makes a real difference to a reader or to the next change, and name the place and the better shape. Not a matter of taste, and nothing in code the task did not change.
 
 3. Read the tests last. These tests were written for the task before it was built, and the implementer was not allowed to change them. Those marked "(updated)" are existing tests that were changed to check the new behaviour:

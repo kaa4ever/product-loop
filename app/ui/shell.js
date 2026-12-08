@@ -162,10 +162,15 @@ export function isParked(task) {
   return parked?.task === task;
 }
 
-// Parks a ready task that is not open as if it was just opened, so its loop can run in the background:
-// every run store at its first state, with `patches` (store -> state) on top. Replaces any parked task.
-export function parkFresh(task, patches = new Map()) {
-  parked = { task, states: new Map([...runStores].map((s) => [s, { ...s.initial, ...patches.get(s) }])), messages: [] };
+// Every run store's state for a task that was just opened: its first state, with `patches` (store -> state) on top.
+export function openedStates(patches = new Map()) {
+  return new Map([...runStores].map((s) => [s, { ...s.initial, ...patches.get(s) }]));
+}
+
+// Parks a ready task that is not open with `states` (see openedStates), so its loop can run in the background.
+// Replaces any parked task.
+export function parkAs(task, states) {
+  parked = { task, states, messages: [] };
 }
 
 // Forgets the parked task, e.g. when another loop starts or the parked task was completed.

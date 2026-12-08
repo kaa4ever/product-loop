@@ -6,7 +6,7 @@
 // and the new run builds the reviewer's findings, shown as "Sent back by Code Review" (or UA Testing).
 // The step lists one line per round ("Writing source code", "Running tests", "Fixing failing tests").
 // The Agent Chat shows only high-level progress: the implementer's short messages and the app's notes.
-import { onTaskOpened, onReadiedInBackground } from "../testing/renderer.js";
+import { onTaskLoad } from "../testing/renderer.js";
 import { store as testWriting } from "../test-writing/renderer.js";
 import { createStore, shell, runChat, isCompleted, savingRun, savedRuns } from "../../ui/shell.js";
 
@@ -141,10 +141,4 @@ async function savedState(task) {
 }
 
 // A completed task shows this step as done. The runs saved for the task are shown again.
-onTaskOpened(async (task) => {
-  store.set({ ...fresh(), ...(isCompleted(task) && { state: "done" }) });
-  const saved = await savedState(task);
-  if (shell.get().active !== task || store.get().ran) return;
-  store.set(saved);
-});
-onReadiedInBackground(store, savedState);
+onTaskLoad(store, async (task) => ({ ...(isCompleted(task) && { state: "done" }), ...(await savedState(task)) }));
