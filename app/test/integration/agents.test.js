@@ -8,7 +8,7 @@ const { installFakeClaude, flag } = require("./fake-claude");
 
 const fake = installFakeClaude();
 const project = require("../../shared/project");
-const { agent, agentNames } = require("../../shared/agents");
+const { agent, agentNames, webTools } = require("../../shared/agents");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts", "agents");
 const projectDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "product-loop-project-")));
@@ -76,6 +76,23 @@ test("a call can narrow the agent's tools but not add to them", async () => {
     message: "The spec-verifier agent may not use Bash, Write.",
   });
   assert.throws(() => agent("writer").start("x", { tools: ["Edit"] }), /The writer agent may not use Edit/);
+});
+
+test("the chat agents may look things up on the web, but only in a call that asks for it", async () => {
+  assert.deepEqual(webTools, ["WebSearch", "WebFetch"]);
+  for (const name of ["writer", "tester"]) {
+    fake.respondJson({ result: "" });
+    await agent(name).ask("x", { tools: ["Read", ...webTools] });
+    assert.equal(flag(fake.lastCall().args, "--tools"), "Read,WebSearch,WebFetch", name);
+    assert.equal(flag(fake.lastCall().args, "--allowedTools"), "Read,WebSearch,WebFetch", name);
+
+    fake.respondJson({ result: "" });
+    await agent(name).ask("x");
+    assert.ok(!flag(fake.lastCall().args, "--tools").includes("Web"), `${name} runs offline by default`);
+  }
+  for (const name of ["spec-verifier", "test-builder", "test-writer", "implementer", "uat", "reviewer"]) {
+    await assert.rejects(agent(name).ask("x", { tools: ["Read", "WebFetch"] }), /may not use WebFetch/, name);
+  }
 });
 
 test("a session started by one agent cannot be continued by another", async () => {

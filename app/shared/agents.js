@@ -18,18 +18,22 @@ const { startAgentLog } = require("./logs");
 
 const systemPromptsDir = path.join(__dirname, "..", "..", "prompts", "agents");
 const readOnly = ["Read", "Glob", "Grep"];
+// Tools to look things up on the web, e.g. documentation. An agent with web: true may use them,
+// but only in a call that asks for them (the chat does): its other runs stay offline.
+const webTools = ["WebSearch", "WebFetch"];
 
 // tools: the built-in tools the agent may use.
 // projectInstructions: true adds the project's own CLAUDE.md files (see projectInstructionFiles)
 // to the agent's system prompt. Your personal ~/.claude/CLAUDE.md is never added.
+// web: true lets a call add webTools (see above).
 const definitions = {
-  // Reviews task specifications and merges the user's answers into them.
-  writer: { tools: readOnly, projectInstructions: false },
+  // Reviews task specifications and merges the user's answers into them. Answers the chat in the editor.
+  writer: { tools: readOnly, projectInstructions: false, web: true },
   // Re-reads a specification the writer finished, looks for contradictions and ambiguities,
   // and merges the user's clarifications into it.
   "spec-verifier": { tools: readOnly, projectInstructions: false },
-  // Finds and runs the project's test suites, and answers questions about the run.
-  tester: { tools: ["Bash", ...readOnly], projectInstructions: true },
+  // Finds and runs the project's test suites, and answers questions about the run in the chat.
+  tester: { tools: ["Bash", ...readOnly], projectInstructions: true, web: true },
   // Suggests test suites for a project that has none and, once the user accepts, creates them
   // in the project code.
   "test-builder": { tools: ["Bash", "Edit", "Write", ...readOnly], projectInstructions: true },
@@ -79,8 +83,9 @@ function projectInstructions() {
 }
 
 function options(name, { sessionId = "", tools, ...rest }) {
-  const allowed = definitions[name].tools;
-  const narrowed = tools || allowed;
+  const { tools: defaults, web } = definitions[name];
+  const allowed = web ? [...defaults, ...webTools] : defaults;
+  const narrowed = tools || defaults;
   const extra = narrowed.filter((t) => !allowed.includes(t));
   if (extra.length) throw new Error(`The ${name} agent may not use ${extra.join(", ")}.`);
   const owner = sessionId && sessionOwners.get(sessionId);
@@ -96,7 +101,7 @@ function remember(name, answer) {
 // Returns the agent called name:
 //   ask(prompt, { sessionId, schema, tools })            resolves with { result, sessionId }
 //   start(prompt, { sessionId, schema, tools, onEvent, log }) returns { done, stop }, with progress events
-// tools narrows the agent's tools for one call; it cannot add tools the agent does not have.
+// tools sets the agent's tools for one call: fewer than its own, plus webTools if it has web: true.
 // log: { task, step } adds the run's raw input and output to this agent's log in the task folder (shared/logs.js).
 function agent(name) {
   if (!definitions[name]) throw new Error(`No agent named ${name}.`);
@@ -111,4 +116,4 @@ function agent(name) {
   };
 }
 
-module.exports = { agent, agentNames: Object.keys(definitions) };
+module.exports = { agent, agentNames: Object.keys(definitions), webTools };

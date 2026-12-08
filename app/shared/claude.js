@@ -60,6 +60,8 @@ const maxOutput = 4000;
 function toolDetail(name, input = {}) {
   if (name === "Bash") return input.command || "";
   if (name === "Read") return input.file_path || "";
+  if (name === "WebSearch") return input.query || "";
+  if (name === "WebFetch") return input.url || "";
   if (name === "Glob" || name === "Grep") return [input.pattern, input.path].filter(Boolean).join(" in ");
   return JSON.stringify(input);
 }

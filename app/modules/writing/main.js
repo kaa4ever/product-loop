@@ -13,7 +13,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
-const { agent } = require("../../shared/agents");
+const { agent, webTools } = require("../../shared/agents");
 const { chatPrompt } = require("../../shared/chat");
 const { statuses, dataDir, tasksDir, taskPath, taskExists, moveToBottomOfReady } = require("../../shared/project");
 const { specFileName, readSpec } = require("../../shared/spec");
@@ -88,11 +88,12 @@ function taskDir() {
 }
 
 // who: "writer" or "verifier", the agent that answers.
-async function run(prompt, schema, who = "writer") {
+// tools: the tools for this call; the agent's own when not given.
+async function run(prompt, schema, who = "writer", tools) {
   if (busy) return { error: "Claude is still answering." };
   busy = true;
   try {
-    const answer = await agents[who].ask(prompt, { sessionId: who === "writer" ? sessionId : verifierSessionId, schema });
+    const answer = await agents[who].ask(prompt, { sessionId: who === "writer" ? sessionId : verifierSessionId, schema, tools });
     if (who === "writer") sessionId = answer.sessionId;
     else verifierSessionId = answer.sessionId;
     return { result: answer.result };
@@ -230,7 +231,8 @@ function register() {
     const question = String(message || "").trim();
     if (!question) return { error: "Empty message." };
     const spec = String(markdown || "").trim();
-    const answer = await run(chatPrompt(question, spec ? `The task specification, as it is in the editor now:\n\n${spec}` : ""));
+    const context = spec ? `The task specification, as it is in the editor now:\n\n${spec}` : "";
+    const answer = await run(chatPrompt(question, context), undefined, "writer", ["Read", "Glob", "Grep", ...webTools]);
     if (!answer.error && task && sessionId) {
       try {
         fs.writeFileSync(path.join(taskDir(), ".session"), sessionId + "\n");

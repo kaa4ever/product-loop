@@ -10,7 +10,7 @@
 const { ipcMain } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
-const { agent } = require("../../shared/agents");
+const { agent, webTools } = require("../../shared/agents");
 const { chatPrompt } = require("../../shared/chat");
 const { readConfig, taskExists } = require("../../shared/project");
 const { readSpec } = require("../../shared/spec");
@@ -129,7 +129,7 @@ function register() {
     const context = chatHasSpec ? "" : `The task specification:\n\n${readSpec(openTask).trim() || "(none)"}`;
     chatBusy = true;
     try {
-      const answer = await tester.ask(chatPrompt(question, context), { sessionId: chatSession, tools: readTools });
+      const answer = await tester.ask(chatPrompt(question, context), { sessionId: chatSession, tools: [...readTools, ...webTools] });
       chatSession = answer.sessionId;
       chatHasSpec = true;
       return { result: answer.result };
