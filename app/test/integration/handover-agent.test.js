@@ -1,0 +1,77 @@
+// Integration tests for the handover agent (modules/handover/handover.js) against a fake `claude` CLI, in a
+// temporary git project where the task was just merged into main, with main checked out.
+const { test, beforeEach, afterEach, after } = require("node:test");
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { installFakeClaude, flag } = require("./fake-claude");
+
+const fake = installFakeClaude();
+const project = require("../../shared/project");
+const gitRepo = require("../../shared/git");
+const { runHandover } = require("../../modules/handover/handover");
+
+const task = "ready/1-greet";
+const completed = "completed/1-greet";
+const spec = "# Greet by name\n\nThe greeting says the user's name.\n";
+
+let dir;
+const file = (name) => path.join(dir, name);
+const write = (name, text) => {
+  fs.mkdirSync(path.dirname(file(name)), { recursive: true });
+  fs.writeFileSync(file(name), text);
+};
+const git = (...args) => execFileSync("git", args, { cwd: dir, stdio: "pipe" }).toString();
+
+beforeEach(() => {
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "product-loop-handover-")));
+  project.setProject(dir);
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "test@example.com");
+  git("config", "user.name", "Test");
+  write("src/greet.js", "module.exports = () => 'hi';\n");
+  write("src/other.js", "module.exports = 1;\n");
+  write(`.product-loop/tasks/${task}/1-specification.md`, spec);
+  git("add", ".");
+  git("commit", "-q", "-m", "first");
+});
+
+afterEach(() => {
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+after(() => fake.cleanup());
+
+const streamed = (structured) =>
+  JSON.stringify({ type: "result", is_error: false, structured_output: structured, session_id: "" }) + "\n";
+
+test("the handover prompt lists only the files the task branch changed, not later changes on main", async () => {
+  // The task branch, from base B, changes src/greet.js.
+  const { base } = gitRepo.checkoutTaskBranch(task);
+  write("src/greet.js", "module.exports = (n) => `hi ${n}`;\n");
+  gitRepo.commit("Implement");
+  // Meanwhile main gets another commit, changing src/other.js.
+  git("checkout", "-q", "main");
+  write("src/other.js", "module.exports = 2;\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "Another task");
+  git("checkout", "-q", "task/greet");
+  // The task is merged into main, which stays checked out.
+  assert.deepEqual(gitRepo.completeAndMerge(task), { task: completed });
+  assert.equal(gitRepo.currentBranch(), "main");
+  write("scratch.txt", "an untracked file\n");
+
+  fake.queue([{ stdout: streamed({ notes: ["Set GREETING before rolling out."] }) }]);
+  const answer = await runHandover(completed);
+  assert.deepEqual(answer, { result: { notes: ["Set GREETING before rolling out."] } });
+
+  const [call] = fake.calls();
+  const prompt = flag(call.args, "-p");
+  assert.ok(prompt.includes(`git diff ${base}..task/greet`), "the agent diffs the task's base against its branch");
+  assert.ok(prompt.includes("- `src/greet.js`"), "the file the task changed is listed");
+  assert.ok(!prompt.includes("src/other.js"), "a file changed on main after the task started is not listed");
+  assert.ok(!prompt.includes("scratch.txt"), "an untracked file in the working tree is not listed");
+  assert.ok(!prompt.includes(".product-loop/"), "the .product-loop folder is left out");
+});
