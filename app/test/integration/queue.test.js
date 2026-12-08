@@ -526,3 +526,57 @@ test("starting the queue again after Implement failed in the background does not
   assert.equal(isPause(queueButton()), false, "the queue button is back to play");
   assert.equal(shell.get().active, "drafts/3-a-draft", "the user is still on the draft");
 });
+
+// --- Tasks with runs saved in their folder from earlier ------------------------------------------
+
+test("the queue keeps a task's earlier saved runs when it runs the task in the background", async () => {
+  const earlier = { testState: "failed", suites: [{ key: "unit", name: "Unit", state: "failed" }] };
+  const saves = [];
+  testingApi.items = async (task) => ({ result: { runs: task === "ready/1-greet-by-name" ? [earlier] : [] } });
+  testingApi.saveItems = async (task, items) => {
+    saves.push({ task, runs: JSON.parse(JSON.stringify(items.runs)) });
+    return {};
+  };
+  try {
+    click(rowOf("Tasks", "A draft"));
+    await settle();
+    assert.equal(shell.get().active, "drafts/3-a-draft");
+
+    click(queueButton());
+    await waitFor(() => runs.length > 0, "the queue starts the top task");
+    assert.deepEqual(runs, ["testing ready/1-greet-by-name"]);
+    await waitFor(() => saves.length > 0, "the test suite step's runs are saved");
+
+    const first = saves[0];
+    assert.equal(first.task, "ready/1-greet-by-name");
+    assert.equal(first.runs.length, 2, "the earlier saved run is saved again with the new run, not erased");
+    assert.deepEqual(first.runs[0], earlier, "the earlier run comes first, as it was saved");
+    assert.equal(first.runs[1].testState, "running", "the new run follows it");
+  } finally {
+    delete testingApi.items;
+    delete testingApi.saveItems;
+  }
+});
+
+test("the queue stops, without running any agent, on a task whose Implement step was cut off in an earlier session", async () => {
+  // The app was closed while Implement ran for the top task: its last saved run is still working.
+  const cutOff = { state: "working", items: [{ key: "writing", phase: "writing", state: "running" }], sentBackBy: null };
+  implementationApi.items = async (task) => ({ result: { runs: task === "ready/1-greet-by-name" ? [cutOff] : [] } });
+  try {
+    click(rowOf("Tasks", "A draft"));
+    await settle();
+    assert.equal(shell.get().active, "drafts/3-a-draft");
+
+    click(queueButton());
+    await settleMany(10);
+
+    assert.deepEqual(runs, [], "no agent runs: the failed Implement step blocks the task, as when it is opened");
+    assert.deepEqual(completeCalls, []);
+    assert.deepEqual(namesOf("Ready"), ["Greet by name", "Dark mode", "Sign in"], "the task stays at the top of Ready");
+    assert.equal(shell.get().running, null, "nothing runs");
+    assert.equal(isPause(queueButton()), false, "the queue button is back to play");
+    assert.equal(shell.get().active, "drafts/3-a-draft", "the user is still on the draft");
+  } finally {
+    delete implementationApi.items;
+  }
+});
