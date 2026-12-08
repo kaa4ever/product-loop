@@ -448,3 +448,28 @@ test("the queue resumes a task that was paused earlier from where it stopped", a
   assert.deepEqual(runs, ["testWriting ready/1-greet-by-name"], "the passed test suite does not run again: the paused step runs");
   assert.equal(isPause(queueButton()), true, "the queue runs");
 });
+
+test("the queue resumes a task it paused in the background from where it stopped, without the task being opened", async () => {
+  click(rowOf("Tasks", "A draft"));
+  await settle();
+  assert.equal(shell.get().active, "drafts/3-a-draft");
+
+  click(queueButton());
+  await waitFor(() => runs.length > 0, "the queue starts the top task");
+  assert.deepEqual(runs, ["testing ready/1-greet-by-name"]);
+  await answer(testingApi, passed.testing, "testing");
+  await waitFor(() => testWritingApi.pending, "the test writer runs");
+
+  click(queueButton());
+  await answer(testWritingApi, { stopped: true }, "test writer");
+  await settleMany(3);
+  assert.equal(shell.get().running, null, "the queue is paused");
+  assert.equal(shell.get().active, "drafts/3-a-draft", "the user is still on the draft");
+
+  runs = [];
+  click(queueButton());
+  await waitFor(() => runs.length > 0, "the queue resumes the top task");
+  assert.equal(runs[0], "testWriting ready/1-greet-by-name", "the paused step runs first, not the test suite");
+  assert.ok(!runs.some((r) => r.startsWith("testing ")), "the passed test suite does not run again");
+  assert.equal(isPause(queueButton()), true, "the queue button is a pause button while the resumed task runs");
+});
