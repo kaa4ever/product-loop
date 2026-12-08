@@ -91,13 +91,22 @@ test("readConfig keeps other keys and cleans the suites", () => {
     path.join(dir, ".product-loop", "config.json"),
     JSON.stringify({ other: 1, testSuites: [{ name: " Unit ", command: " npm test " }, { name: "", command: "x" }] }),
   );
-  assert.deepEqual(project.readConfig(), { other: 1, testSuites: [{ name: "Unit", command: "npm test" }] });
+  assert.deepEqual(project.readConfig(), { other: 1, testSuites: [{ name: "Unit", command: "npm test" }], services: [] });
 });
 
-test("readConfig gives an empty suite list when testSuites is missing", () => {
+test("readConfig gives empty suite and service lists when they are missing", () => {
   fs.mkdirSync(path.join(dir, ".product-loop"), { recursive: true });
   fs.writeFileSync(path.join(dir, ".product-loop", "config.json"), "{}");
-  assert.deepEqual(project.readConfig(), { testSuites: [] });
+  assert.deepEqual(project.readConfig(), { testSuites: [], services: [] });
+});
+
+test("readConfig cleans the services", () => {
+  fs.mkdirSync(path.join(dir, ".product-loop"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, ".product-loop", "config.json"),
+    JSON.stringify({ testSuites: [], services: [{ name: " API ", check: " docker ps ", start: " up " }, { name: "No check", start: "x" }] }),
+  );
+  assert.deepEqual(project.readConfig().services, [{ name: "API", check: "docker ps", start: "up" }]);
 });
 
 test("cleanSuites trims and drops suites without a name or a command", () => {
@@ -122,8 +131,12 @@ test("cleanSuites trims and drops suites without a name or a command", () => {
 });
 
 test("saveConfig creates the folder, writes clean JSON and returns it", () => {
-  const saved = project.saveConfig({ other: "kept", testSuites: [{ name: " Unit ", command: "npm test" }, { name: "x" }] });
-  const expected = { other: "kept", testSuites: [{ name: "Unit", command: "npm test" }] };
+  const saved = project.saveConfig({
+    other: "kept",
+    testSuites: [{ name: " Unit ", command: "npm test" }, { name: "x" }],
+    services: [{ name: "DB", check: "pg_isready" }],
+  });
+  const expected = { other: "kept", testSuites: [{ name: "Unit", command: "npm test" }], services: [{ name: "DB", check: "pg_isready", start: "" }] };
   assert.deepEqual(saved, expected);
 
   const text = fs.readFileSync(path.join(dir, ".product-loop", "config.json"), "utf8");

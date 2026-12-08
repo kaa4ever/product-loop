@@ -134,11 +134,21 @@ contextBridge.exposeInMainWorld("work", {
     // Calls fn after each commit or merge the app makes.
     onChanged: (fn) => ipcRenderer.on("git:changed", () => fn()),
   },
+  services: {
+    // Checks the services the tests need and starts those that are down:
+    // { result: { checked, started: [names] } }, { stopped: true } or { error }.
+    ensure: () => ipcRenderer.invoke("services:ensure"),
+    stop: () => ipcRenderer.invoke("services:stop"),
+    // Calls fn with { kind: "checking" | "starting" | "up", name } while they are checked.
+    onProgress: (fn) => ipcRenderer.on("services:progress", (_event, progress) => fn(progress)),
+  },
   setup: {
-    // The saved project configuration ({ testSuites }), or null before the wizard was saved.
+    // The saved project configuration ({ testSuites, services }), or null before the wizard was saved.
     config: () => ipcRenderer.invoke("setup:config"),
     // Scans the project for test suites, [{ name, command }], without running them.
     scanTests: () => ipcRenderer.invoke("setup:scan-tests"),
+    // Looks for the services the configured suites need, [{ name, check, start }], without running anything.
+    scanServices: (suites) => ipcRenderer.invoke("setup:scan-services", suites),
     save: (config) => ipcRenderer.invoke("setup:save", config),
     // The test-builder agent, for a project without tests. suggestSuites() reads the project and
     // resolves with { summary, suites: [{ name, framework, command, covers }] }; createSuites(suites)

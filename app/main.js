@@ -21,6 +21,7 @@ const uat = require("./modules/uat/main");
 const handover = require("./modules/handover/main");
 const setup = require("./modules/setup/main");
 const gitSteps = require("./modules/git/main");
+const services = require("./modules/services/main");
 
 function argValue(name) {
   const args = process.argv.slice(1);
@@ -136,6 +137,7 @@ uat.register();
 handover.register();
 setup.register();
 gitSteps.register();
+services.register();
 
 // Dev mode (--dev): reload the window when a renderer file (index.html, *.css,
 // renderer.js, ui/**, components/**) changes, and restart the whole app when any other .js file changes.
@@ -194,4 +196,5 @@ app.on("will-quit", () => {
   review.stopAndRollBack();
   uat.stopAndRollBack();
   setup.stop();
+  services.stop();
 });

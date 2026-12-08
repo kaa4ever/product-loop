@@ -4,16 +4,17 @@
 // can switch to "Create test suite" (CreateSuitePage), which cannot be saved itself.
 import { useEffect, useRef } from "preact/hooks";
 import { html } from "../../../ui/shell.js";
-import { store, pages, back, next, cancel, save, suitesProblem, sentryProblem } from "../renderer.js";
+import { store, pages, back, next, cancel, save, suitesProblem, servicesProblem, sentryProblem } from "../renderer.js";
 import { TestConfigPage } from "./TestConfigPage.js";
 import { SentryPage } from "./SentryPage.js";
+import { ServicesPage } from "./ServicesPage.js";
 import { CreateSuitePage } from "./CreateSuitePage.js";
 
-const pageComponents = { tests: TestConfigPage, sentry: SentryPage };
+const pageComponents = { tests: TestConfigPage, services: ServicesPage, sentry: SentryPage };
 
 export function SetupModal() {
   const state = store.use();
-  const { open, page, configured, suites, scanning, saving, saveError, view } = state;
+  const { open, page, configured, suites, services, scanning, servicesScanning, saving, saveError, view } = state;
   const dialog = useRef(null);
 
   useEffect(() => {
@@ -28,7 +29,8 @@ export function SetupModal() {
   const creating = view === "create";
   const Page = creating ? CreateSuitePage : pageComponents[pages[page].key];
   const last = page === pages.length - 1;
-  const problem = suitesProblem(suites) || sentryProblem(state);
+  const problem = suitesProblem(suites) || servicesProblem(services) || sentryProblem(state);
+  const busy = scanning || servicesScanning;
   return html`
     <div class="modal-backdrop" onMouseDown=${(e) => e.target === e.currentTarget && configured && cancel()}>
       <div class="modal setup-modal" role="dialog" aria-modal="true" aria-labelledby="setup-title" tabindex="-1" ref=${dialog}>
@@ -49,11 +51,11 @@ export function SetupModal() {
         </ol>
         <div class="wizard-body"><${Page} /></div>
         <div class="wizard-foot">
-          <span class="wizard-hint">${saveError ? "Could not save: " + saveError : !scanning && !creating && problem}</span>
+          <span class="wizard-hint">${saveError ? "Could not save: " + saveError : !busy && !creating && problem}</span>
           ${configured && html`<button class="secondary" type="button" onClick=${cancel}>Cancel</button>`}
           ${page > 0 && !creating && html`<button class="secondary" type="button" onClick=${back}>Back</button>`}
           ${last
-            ? html`<button class="primary" type="button" disabled=${scanning || saving || creating || !!problem} onClick=${save}>Save</button>`
+            ? html`<button class="primary" type="button" disabled=${busy || saving || creating || !!problem} onClick=${save}>Save</button>`
             : !creating && html`<button class="primary" type="button" onClick=${next}>Next</button>`}
         </div>
       </div>

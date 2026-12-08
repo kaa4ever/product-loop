@@ -7,11 +7,13 @@ const api = window.work.setup;
 
 export const pages = [
   { key: "tests", title: "Test configuration" },
+  { key: "services", title: "Services" },
   { key: "sentry", title: "Sentry" },
 ];
 
 let nextId = 1;
 const row = (s = {}) => ({ id: nextId++, name: s.name || "", command: s.command || "" });
+const serviceRow = (s = {}) => ({ id: nextId++, name: s.name || "", check: s.check || "", start: s.start || "" });
 
 export const store = createStore({
   open: false, // the dialog is shown
@@ -23,6 +25,10 @@ export const store = createStore({
   saving: false,
   saveError: "",
   view: "suites", // "suites" (the Test configuration page) or "create" (Create test suite)
+  services: [], // [{ id, name, check, start }], what the user is editing
+  servicesScanning: false,
+  servicesScanError: "",
+  servicesScanned: false, // the Services page was scanned since the wizard opened
   ...freshCreate(),
   ...freshSentry(false),
 });
@@ -164,6 +170,41 @@ export function finishCreate() {
   store.set({ view: "suites", ...freshCreate() });
 }
 
+// --- Services ---------------------------------------------------------------------
+// What the suites need to be running, such as a Docker container: each with a check command and a start command
+// (see shared/services.js). The loop starts them before the tests run.
+let servicesToken = 0; // ignores a scan answer when the wizard was closed or rescanned meanwhile
+
+// Asks the tester agent which services the suites on the Test configuration page need, and replaces the list
+// with what it found.
+export async function scanServices() {
+  const token = ++servicesToken;
+  const suites = store.get().suites.map(({ name, command }) => ({ name, command }));
+  store.set({ servicesScanning: true, servicesScanError: "", servicesScanned: true });
+  const data = await api.scanServices(suites).catch((e) => ({ error: e.message }));
+  if (token !== servicesToken) return;
+  if (data.error) return store.set({ servicesScanning: false, servicesScanError: data.error });
+  store.set({ servicesScanning: false, services: (data.result || []).map(serviceRow) });
+}
+
+export function addService() {
+  store.set(({ services }) => ({ services: [...services, serviceRow()] }));
+}
+
+export function removeService(id) {
+  store.set(({ services }) => ({ services: services.filter((s) => s.id !== id) }));
+}
+
+export function updateService(id, field, value) {
+  store.set(({ services }) => ({ services: services.map((s) => (s.id === id ? { ...s, [field]: value } : s)) }));
+}
+
+// Why the services cannot be saved yet, or "". Services are optional; a start command is too.
+export function servicesProblem(services) {
+  if (services.some((s) => !s.name.trim() || !s.check.trim())) return "Every service needs a name and a check command.";
+  return "";
+}
+
 // --- Sentry ---------------------------------------------------------------------
 // An optional sentry.io token, so Sentry issues can be debugged from a draft's chat. The main process keeps
 // it encrypted on this computer; the window only knows whether one is saved.
@@ -241,6 +282,10 @@ export async function start() {
     saving: false,
     saveError: "",
     view: "suites",
+    services: (config?.services || []).map(serviceRow),
+    servicesScanning: false,
+    servicesScanError: "",
+    servicesScanned: false,
     ...freshCreate(),
     ...freshSentry(sentry?.result === true),
   });
@@ -254,30 +299,38 @@ export function back() {
 export function next() {
   if (store.get().view !== "suites") return; // not while "Create test suite" is open
   store.set(({ page }) => ({ page: Math.min(pages.length - 1, page + 1) }));
+  // The first time the Services page opens without services, the agent looks for them.
+  const s = store.get();
+  if (pages[s.page].key === "services" && !s.services.length && !s.servicesScanned && s.suites.length) scanServices();
 }
 
 // Closes the wizard without saving. Only offered once the project has a configuration.
 export function cancel() {
   scanToken++;
+  servicesToken++;
   stopBuilder();
-  store.set({ open: false, scanning: false, view: "suites", ...freshCreate() });
+  store.set({ open: false, scanning: false, servicesScanning: false, view: "suites", ...freshCreate() });
 }
 
 export async function save() {
   const state = store.get();
-  const { suites, scanning, view } = state;
-  if (scanning || view !== "suites" || suitesProblem(suites) || sentryProblem(state)) return;
+  const { suites, services, scanning, servicesScanning, view } = state;
+  if (scanning || servicesScanning || view !== "suites" || suitesProblem(suites) || servicesProblem(services) || sentryProblem(state)) return;
   store.set({ saving: true, saveError: "" });
   // A typed token that was not tested yet is tested first: an invalid token is never saved.
   const untestedToken = state.sentryToken.trim() && state.sentryCheck !== "connected";
   if (untestedToken && !(await testSentryToken())) return store.set({ saving: false });
   const sentryError = await saveSentryChoice();
   if (sentryError) return store.set({ saving: false, saveError: sentryError });
-  const data = await api.save({ testSuites: suites.map(({ name, command }) => ({ name, command })) });
+  const data = await api.save({
+    testSuites: suites.map(({ name, command }) => ({ name, command })),
+    services: services.map(({ name, check, start }) => ({ name, check, start })),
+  });
   if (data.error) return store.set({ saving: false, saveError: data.error });
   store.set({ open: false, saving: false, configured: true });
   savedListeners.forEach((fn) => fn(data.result));
-  say("note", `Project setup saved: ${data.result.testSuites.length} test suite${data.result.testSuites.length === 1 ? "" : "s"}.`);
+  const n = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+  say("note", `Project setup saved: ${n(data.result.testSuites.length, "test suite")}, ${n(data.result.services.length, "service")}.`);
 }
 
 // Opens the wizard right away when the project has never been set up.

@@ -92,3 +92,6 @@ button.primary { border-radius: 999px; padding: 8px 22px; font-weight: 600; }
 .sentry-hidden-token { font: 13px/1.6 ui-monospace, Menlo, monospace; letter-spacing: 0.1em; }
 .sentry-saved { flex: 1; color: var(--muted); font-size: 14px; }
 .sentry-connected { color: var(--accent); font-size: 14px; }
+
+/* Wizard page "Services": name, check and start commands. */
+.service-row { grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1fr) 26px; }

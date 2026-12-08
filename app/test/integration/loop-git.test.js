@@ -25,6 +25,8 @@ let calls; // ["verify", "testing", "checkout", "commit:Write failing tests", ..
 let gitAnswers; // name -> answer for the next git call of that name
 let commitList; // what window.work.git.commits answers
 let changed; // the window's git:changed listener
+let serviceChecks; // for each services check, the agent and git calls made before it: calls.length
+let serviceAnswers; // answers for the next services checks, in order; then { result: { checked: 1, started: [] } }
 
 function agentApi(name) {
   const api = {
@@ -66,6 +68,15 @@ const gitApi = {
   onChanged: (fn) => (changed = fn),
 };
 
+const servicesApi = {
+  ensure: async () => {
+    serviceChecks.push(calls.length);
+    return serviceAnswers.shift() || { result: { checked: 1, started: [] } };
+  },
+  stop: () => {},
+  onProgress: () => {},
+};
+
 let shell, testing, loop, implementation;
 
 before(async () => {
@@ -89,6 +100,7 @@ before(async () => {
     review: reviewApi,
     uat: uatApi,
     git: gitApi,
+    services: servicesApi,
     setup: anything({ config: async () => ({ testSuites: [{ name: "Unit", command: "npm test" }] }) }),
   });
   globalThis.window = window;
@@ -107,6 +119,8 @@ before(async () => {
   implementation = await import("../../modules/implementation/renderer.js");
   const { html } = await import("../../ui/shell.js");
   calls = [];
+  serviceChecks = [];
+  serviceAnswers = [];
   gitAnswers = {};
   commitList = [];
   preact.render(html`<${App} />`, document.getElementById("app"));
@@ -115,6 +129,8 @@ before(async () => {
 
 beforeEach(async () => {
   calls = [];
+  serviceChecks = [];
+  serviceAnswers = [];
   gitAnswers = {};
   commitList = [];
   shell.set({ view: "empty", active: null, messages: [], busy: false, inputMode: null, running: null });
@@ -166,14 +182,15 @@ const sentBackByUat = { result: { ok: false, sentBack: true, summary: "A bug.", 
 test("the git mini steps are shown between the steps, in the order of the loop", () => {
   const ids = $$(".steps > .step").map((el) => el.id).filter(Boolean);
   assert.deepEqual(ids, [
-    "git-verify-step", "test-step", "git-checkout-step", "write-tests-step", "git-commit-tests-step",
+    "git-verify-step", "services-step", "test-step", "git-checkout-step", "write-tests-step", "git-commit-tests-step",
     "implement-step", "git-commit-implement-step", "uat-step", "review-step", "git-merge-step", "handover-step",
   ]);
-  for (const id of ids.filter((i) => i.startsWith("git-"))) assert.ok($(`#${id}`).classList.contains("mini"), `${id} is a mini step`);
+  for (const id of ids.filter((i) => i.startsWith("git-") || i === "services-step")) assert.ok($(`#${id}`).classList.contains("mini"), `${id} is a mini step`);
   assert.equal($("#git-verify-step h2").textContent, "Git: Verifying clean branch");
   assert.equal($("#git-checkout-step h2").textContent, "Git: Checking out task branch");
   assert.equal($("#git-commit-tests-step h2").textContent, "Git: Committing");
   assert.equal($("#git-merge-step h2").textContent, "Git: Merging to main");
+  assert.equal($("#services-step h2").textContent, "Starting services");
 });
 
 test("a clean run goes through every step and git step in order, and merges at the end", async () => {
@@ -212,6 +229,61 @@ test("no branch is checked out when the tests are not green", async () => {
   await run;
   assert.deepEqual(calls, ["verify", "testing"]);
   assert.equal(stateOf("git-checkout-step"), "idle");
+});
+
+// --- Starting services --------------------------------------------------------------
+
+test("the services are checked after the clean check, and again before each later step that runs the tests", async () => {
+  const run = loop.startLoop();
+  await settle();
+  await answer(testingApi, passedTests);
+  await answer(testWritingApi, written);
+  await answer(implementationApi, built);
+  await answer(uatApi, noBugs);
+  await answer(reviewApi, approved);
+  await run;
+  // calls: verify, testing, checkout, testWriting, commit, implementation, commit, uat, review, merge
+  assert.deepEqual(serviceChecks, [1, 3, 5, 7, 8], "after verify; before writing tests, Implement, UA Testing and Code Review");
+});
+
+test("a service that cannot be started stops the loop before the tests run, and the play button can try again", async () => {
+  serviceAnswers.push({ error: "Could not start API (Docker): its start command exited with code 1:\nCannot connect to the Docker daemon" });
+  await loop.startLoop();
+  await settle();
+  assert.deepEqual(calls, ["verify"], "the tests do not run");
+  assert.equal(stateOf("services-step"), "failed");
+  assert.ok($("#services-step").textContent.includes("Could not start API (Docker)"), "the step shows the problem");
+  assert.ok(messages().includes("Cannot connect to the Docker daemon"), "the chat has the command's output");
+  assert.equal(stateOf("test-step") === "failed", false, "the test suite is not marked failed");
+  assert.equal($(".loop-button").disabled, false);
+
+  const again = loop.startLoop();
+  await settle();
+  assert.equal(stateOf("services-step"), "done");
+  assert.equal(calls.at(-1), "testing", "the next try goes on to the tests");
+  await answer(testingApi, { result: { passed: false, summary: "Fails.", suites: [] } });
+  await again;
+});
+
+test("the step says which services it started", async () => {
+  serviceAnswers.push({ result: { checked: 2, started: ["Docker", "API"] } });
+  const run = loop.startLoop();
+  await settle();
+  assert.ok($("#services-step").textContent.includes("Started Docker, API"), "the step's line stays after Run test suite clears the chat");
+  await answer(testingApi, { result: { passed: false, summary: "Fails.", suites: [] } });
+  await run;
+});
+
+test("a service that went down and cannot be started again stops the loop before Implement", async () => {
+  serviceAnswers.push({ result: { checked: 1, started: [] } }, { result: { checked: 1, started: [] } }, { error: "API did not come up" });
+  const run = loop.startLoop();
+  await settle();
+  await answer(testingApi, passedTests);
+  await answer(testWritingApi, written);
+  await run;
+  assert.ok(!calls.includes("implementation"), "Implement does not run");
+  assert.equal(stateOf("services-step"), "failed");
+  assert.equal(stateOf("implement-step") === "working", false);
 });
 
 // --- Going back to Implement -------------------------------------------------------

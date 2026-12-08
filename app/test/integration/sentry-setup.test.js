@@ -118,14 +118,16 @@ function typeToken(text) {
 }
 
 async function openSentryPage() {
+  click(button("Next")); // Services
+  await settle();
   click(button("Next"));
   await settle();
   assert.ok(modal().querySelector(".wizard-body h2")?.textContent.includes("Sentry"), "the Sentry page is open");
 }
 
-test("the wizard's second page is Sentry, with a hidden token field, Test connection and help text naming the read-only access", async () => {
+test("the wizard's last page is Sentry, with a hidden token field, Test connection and help text naming the read-only access", async () => {
   const pageTitles = [...modal().querySelectorAll(".wizard-pages li")].map((li) => li.textContent.replace(/^\s*\d+/, "").trim());
-  assert.deepEqual(pageTitles, ["Test configuration", "Sentry"]);
+  assert.deepEqual(pageTitles, ["Test configuration", "Services", "Sentry"]);
 
   await openSentryPage();
 

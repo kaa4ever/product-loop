@@ -5,6 +5,9 @@
 //   When the project has no tests, "Create test suite" lets the "test-builder" agent suggest
 //   suites (prompts/2-0-1-suggest-test-suites.md) and, once the user accepts, create them in
 //   the project code (prompts/2-0-2-create-test-suites.md), continuing the same conversation.
+//   Services: what the suites need to be running (a Docker container, a database, ...), with a check and a start
+//   command each; the "tester" agent suggests them from the suites (prompts/2-0-3-find-services.md). The loop
+//   starts them before the tests run (modules/services/).
 //   Sentry: an optional sentry.io token, so Sentry issues can be debugged from a draft's chat.
 // The result is saved in .product-loop/config.json (shared/project.js); the Sentry token is not, it is
 // kept encrypted on this computer (shared/secrets.js).
@@ -13,6 +16,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { agent } = require("../../shared/agents");
 const { readConfig, saveConfig, cleanSuites } = require("../../shared/project");
+const { cleanServices } = require("../../shared/services");
 const { testSentryToken } = require("../../shared/sentry");
 const secrets = require("../../shared/secrets");
 
@@ -20,6 +24,7 @@ const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const findTestsPromptFile = path.join(promptsDir, "2-0-find-tests.md");
 const suggestPromptFile = path.join(promptsDir, "2-0-1-suggest-test-suites.md");
 const createPromptFile = path.join(promptsDir, "2-0-2-create-test-suites.md");
+const findServicesPromptFile = path.join(promptsDir, "2-0-3-find-services.md");
 const tester = agent("tester");
 const builder = agent("test-builder");
 // Scanning and suggesting only read files: no Bash, no edits.
@@ -38,6 +43,21 @@ const findSchema = {
     },
   },
   required: ["suites"],
+};
+
+const findServicesSchema = {
+  type: "object",
+  properties: {
+    services: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { name: { type: "string" }, check: { type: "string" }, start: { type: "string" } },
+        required: ["name", "check", "start"],
+      },
+    },
+  },
+  required: ["services"],
 };
 
 const suggestSchema = {
@@ -73,6 +93,7 @@ const createSchema = {
 };
 
 let scan = null; // the agent scanning for suites, if any: { run, done }
+let serviceScan = null; // the agent looking for services, if any
 let builderRun = null; // the running test-builder agent, if any
 let builderSession = ""; // the conversation in which the suites were suggested
 
@@ -113,6 +134,23 @@ function register() {
       return { result: await scanSuites() };
     } catch (e) {
       return { error: e.message };
+    }
+  });
+
+  // Looks for the services the suites ([{ name, command }]) need: { result: [{ name, check, start }] } or { error }.
+  ipcMain.handle("setup:scan-services", async (_event, suites) => {
+    const list = cleanSuites(suites).map((s) => `- ${s.name}: ${s.command}`).join("\n");
+    if (!list) return { result: [] };
+    if (serviceScan) return { error: "Already looking for services." };
+    const prompt = fs.readFileSync(findServicesPromptFile, "utf8").replace("{{suites}}", () => list);
+    serviceScan = tester.start(prompt, { schema: findServicesSchema, tools: readTools });
+    try {
+      const answer = await serviceScan.done;
+      return { result: cleanServices(answer.result.services) };
+    } catch (e) {
+      return { error: e.message };
+    } finally {
+      serviceScan = null;
     }
   });
 
@@ -198,6 +236,7 @@ function stopBuilder() {
 // Stops a running scan and the test builder (when the app quits).
 function stop() {
   if (scan) scan.run.stop();
+  serviceScan?.stop();
   stopBuilder();
 }
 

@@ -4,6 +4,7 @@
 // and the order of the ready tasks in <project>/.product-loop/ready-order.json.
 const fs = require("node:fs");
 const path = require("node:path");
+const { cleanServices } = require("./services");
 
 const statuses = ["drafts", "ready", "completed"];
 let projectPath = "";
@@ -146,7 +147,7 @@ function ensureTaskFolders() {
 
 // --- Project configuration -------------------------------------------------------
 // Set by the project setup wizard (modules/setup/) and kept in .product-loop/config.json:
-//   { testSuites: [{ name, command }] }
+//   { testSuites: [{ name, command }], services: [{ name, check, start }] }  (services: see shared/services.js)
 // null until the wizard has been saved once.
 function configFile() {
   return path.join(dataDir(), "config.json");
@@ -156,7 +157,7 @@ function readConfig() {
   try {
     const config = JSON.parse(fs.readFileSync(configFile(), "utf8"));
     if (!config || typeof config !== "object") return null;
-    return { ...config, testSuites: cleanSuites(config.testSuites) };
+    return { ...config, testSuites: cleanSuites(config.testSuites), services: cleanServices(config.services) };
   } catch {
     return null;
   }
@@ -170,7 +171,7 @@ function cleanSuites(suites) {
 }
 
 function saveConfig(config) {
-  const clean = { ...config, testSuites: cleanSuites(config?.testSuites) };
+  const clean = { ...config, testSuites: cleanSuites(config?.testSuites), services: cleanServices(config?.services) };
   fs.mkdirSync(dataDir(), { recursive: true });
   fs.writeFileSync(configFile(), JSON.stringify(clean, null, 2) + "\n");
   return clean;
