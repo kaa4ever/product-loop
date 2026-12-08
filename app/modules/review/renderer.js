@@ -7,7 +7,7 @@
 // fails because of the issue.
 // The step lists one line per review ("Reviewing"), per writing and checking of the issues' tests, and the result.
 // The Agent Chat shows only high-level progress: the agents' short messages and the app's notes.
-import { onTaskOpened } from "../testing/renderer.js";
+import { onTaskLoad } from "../testing/renderer.js";
 import { store as uat } from "../uat/renderer.js";
 import { createStore, shell, runChat, isCompleted, savingRun, savedRuns } from "../../ui/shell.js";
 
@@ -135,14 +135,15 @@ export function stopReviewing() {
   if (run.get().state === "working") api.stop();
 }
 
-// A completed task shows this step as done. The runs saved for the task are shown again; a run that was
-// still working (the app was closed or crashed) is shown as failed, and so is the step.
-onTaskOpened(async (task) => {
-  store.set({ ...fresh(), ...(isCompleted(task) && { state: "done" }) });
+// The step's state from the runs saved for the task: { history, state? }. A run that was still working
+// (the app was closed or crashed) is shown as failed, and so is the step.
+async function savedState(task) {
   const runs = await savedRuns(api, task);
-  if (!runs.length || shell.get().active !== task || store.get().ran) return;
   const last = runs.at(-1);
-  const crashed = last.state === "working";
+  const crashed = last?.state === "working";
   if (crashed) runs[runs.length - 1] = { ...last, state: "failed", items: (last.items || []).map((i) => (i.state === "running" ? { ...i, state: "failed" } : i)) };
-  store.set({ history: runs, ...(crashed && !isCompleted(task) && { state: "failed" }) });
-});
+  return { history: runs, ...(crashed && !isCompleted(task) && { state: "failed" }) };
+}
+
+// A completed task shows this step as done. The runs saved for the task are shown again.
+onTaskLoad(store, async (task) => ({ ...(isCompleted(task) && { state: "done" }), ...(await savedState(task)) }));

@@ -1,6 +1,7 @@
 // The play button just right of a ready task's title. It runs the task's steps in order, or
 // continues from the first step that is not done. While the steps run, it is a pause button.
-// While another task's loop runs, it is disabled, with a note next to it.
+// While another task's loop runs, it is disabled, with a note next to it. While the Ready queue runs,
+// it can pause the task the queue runs, but no task can be started.
 import { html, shell, readOnly, runningElsewhere } from "../../../ui/shell.js";
 import { store as testing } from "../../testing/renderer.js";
 import { store as writing } from "../../test-writing/renderer.js";
@@ -17,7 +18,7 @@ export function LoopButton() {
   implementation.use();
   reviewing.use();
   uat.use();
-  const { busy } = shell.use();
+  const { busy, queue } = shell.use();
   const done = !running && allDone();
   const state = pausing ? "pausing" : running ? "running" : done ? "done" : blocked() ? "blocked" : "idle";
   const label = {
@@ -29,7 +30,7 @@ export function LoopButton() {
   }[state];
   // Something else is working (busy), or another task runs, so the loop cannot start.
   const other = runningElsewhere() && !readOnly();
-  const disabled = readOnly() || state === "pausing" || state === "done" || state === "blocked" || (state === "idle" && (busy || other));
+  const disabled = readOnly() || state === "pausing" || state === "done" || state === "blocked" || (state === "idle" && (busy || other || queue !== "idle"));
   return html`
     <button type="button" class="loop-button" data-state=${state} title=${label} aria-label=${label} disabled=${disabled} onClick=${toggleLoop}>
       <svg class="icon-play" viewBox="0 0 12 12" fill="currentColor"><path d="M3.5 1.8v8.4L10 6z"/></svg>

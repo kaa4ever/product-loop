@@ -104,7 +104,7 @@ function earlierFindings(rounds) {
     if (r.from === "review") return `Go-back ${i + 1}, sent back by Code Review:\n${bullets((r.issues || []).map(issueLine))}`;
     return `Go-back ${i + 1}, sent back by UA Testing:\n${bullets((r.bugs || []).map(bugLine))}`;
   });
-  return `\nEarlier reviews sent the task back to the implementer, which has worked on their findings since. Check that each one is really fixed, and look for new issues, also in the fixes:\n\n${parts.join("\n\n")}\n`;
+  return `\nEarlier reviews sent the task back to the implementer, which has worked on their findings since. Check that each one is really fixed, and look for new issues, also in the fixes. When a finding of yours has the same cause as earlier findings (each was another case where one piece of the design goes wrong), say so in it, name that cause and the earlier findings, and ask for the cause to be fixed rather than one more case:\n\n${parts.join("\n\n")}\n`;
 }
 
 // An issue in the report, with the failing tests written for it, if any.
