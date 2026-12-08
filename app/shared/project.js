@@ -126,6 +126,20 @@ function completeTask(task) {
   return target;
 }
 
+// --- Editing a ready task ---------------------------------------------------------
+// Moves a ready task ("ready/name") and its files back to tasks/drafts/, so its spec can be edited and reviewed
+// again. Returns "drafts/name".
+function moveToDrafts(task) {
+  const value = String(task || "");
+  const [status, name] = value.split("/");
+  if (status !== "ready" || !name || !taskExists(value)) throw new Error(`No ready task named ${value}`);
+  const target = `drafts/${name}`;
+  if (fs.existsSync(taskPath(target))) throw new Error(`A draft named ${name} already exists`);
+  fs.mkdirSync(path.join(tasksDir(), "drafts"), { recursive: true });
+  fs.renameSync(taskPath(value), taskPath(target));
+  return target;
+}
+
 function ensureTaskFolders() {
   for (const status of statuses) fs.mkdirSync(path.join(tasksDir(), status), { recursive: true });
 }
@@ -165,6 +179,6 @@ function saveConfig(config) {
 module.exports = {
   statuses, setProject, projectDir, dataDir, tasksDir, taskPath, taskExists, taskFolders, listTasks, ensureTaskFolders,
   readyOrderFile, saveReadyOrder, moveToBottomOfReady,
-  completeTask,
+  completeTask, moveToDrafts,
   readConfig, saveConfig, cleanSuites,
 };

@@ -13,6 +13,9 @@ contextBridge.exposeInMainWorld("work", {
   // Asks for confirmation, then reverts a ready task to before it was started: its branch is deleted and
   // only its spec is kept. Resolves with { reverted: true, branch }, { cancelled: true } or { error }.
   revertTask: (task) => ipcRenderer.invoke("revert-task", task),
+  // Puts a ready task back in drafts. With reset, it first asks for confirmation and reverts the task's progress.
+  // Resolves with { task: "drafts/name" }, { cancelled: true } or { error }.
+  editTask: (task, reset) => ipcRenderer.invoke("edit-task", task, reset),
   writing: {
     openTask: (name) => ipcRenderer.invoke("writing:open-task", name),
     newTask: () => ipcRenderer.invoke("writing:new-task"),

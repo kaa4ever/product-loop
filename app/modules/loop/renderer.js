@@ -29,6 +29,7 @@ import { store as implementation, implement, stopImplementing, reopen as reopenI
 import { store as reviewing, review, stopReviewing, reopen as reopenReview } from "../review/renderer.js";
 import { store as uat, runUat, stopUat, reopen as reopenUat } from "../uat/renderer.js";
 import { step as handover, handOver, forgetHandover } from "../handover/renderer.js";
+import { open as openInEditor } from "../writing/renderer.js";
 import { store as git, commits, verifyClean, checkoutBranch, commitStep, mergeTask, resumeBranch, reopenCommit } from "../git/renderer.js";
 
 const view = (s) => s.get();
@@ -193,11 +194,15 @@ export function pauseLoop() {
 export const hasProgress = () =>
   started() || [testing, writing, implementation, reviewing, uat].some((s) => s.get().history?.length) || commits.get().list.length > 0;
 
+// The open task is a ready task, and no loop runs and Claude is not working: it can be reverted or edited.
+const canChange = (task) =>
+  !store.get().running && !shell.get().running && !shell.get().busy && !readOnly() && String(task).startsWith("ready/");
+
 // Reverts the open ready task to before it was started, after the main process has asked the user to confirm:
 // its branch is deleted and its task folder keeps only the spec. The task is then opened again, with no progress.
 export async function revertTask() {
   const task = shell.get().active;
-  if (store.get().running || shell.get().running || shell.get().busy || readOnly() || !String(task).startsWith("ready/")) return;
+  if (!canChange(task)) return;
   const data = await window.work.revertTask(task);
   if (data.cancelled) return;
   if (data.error) return say("error", "Could not revert the task: " + data.error);
@@ -205,6 +210,19 @@ export async function revertTask() {
   clearStatus(task);
   await openTask(task, { reload: true });
   say("note", `The task was reverted${data.branch ? ` and its branch ${data.branch} deleted` : ""}. Only the task specification is kept.`);
+}
+
+// Puts the open ready task back in drafts and opens it in the editor with its current spec, to be reviewed again
+// like a new draft. A task with progress is reset first, after the main process has asked the user to confirm.
+export async function editTask() {
+  const task = shell.get().active;
+  if (!canChange(task)) return;
+  const data = await window.work.editTask(task, hasProgress());
+  if (data.cancelled) return;
+  if (data.error) return say("error", "Could not edit the task: " + data.error);
+  dropParked(task);
+  clearStatus(task);
+  await openInEditor(data.task);
 }
 
 export function toggleLoop() {

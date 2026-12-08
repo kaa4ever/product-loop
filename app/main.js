@@ -78,22 +78,54 @@ ipcMain.handle("revert-task", async (event, task) => {
   const value = String(task || "");
   const [status, name] = value.split("/");
   if (status !== "ready" || !name || !project.taskExists(value)) return { error: `No ready task named ${value}` };
-  const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
-    type: "warning",
-    buttons: ["Revert", "Cancel"],
-    defaultId: 1,
-    cancelId: 1,
-    message: `Revert "${name.replace(/^\d+-/, "").replace(/-/g, " ")}"?`,
-    detail: `All progress is reset: the test runs, tests, implementation, reviews and logs are deleted, and the branch ${git.branchName(value)} with all its commits and changes is deleted. The task specification is kept. This cannot be undone.`,
-  });
-  if (response !== 0) return { cancelled: true };
+  if (!(await confirmReset(event, value, "Revert", `Revert "${taskTitle(name)}"?`))) return { cancelled: true };
   try {
-    const { branch } = git.revertTask(value, [specFileName, "images", ".session"]);
+    const { branch } = resetTask(value);
     return { reverted: true, branch };
   } catch (e) {
     return { error: e.message };
   }
 });
+
+// Puts a ready task ("ready/name") back in drafts, so its spec can be edited and reviewed again. A task with
+// progress (reset: true) is first reverted like revert-task, after a warning dialog.
+// Resolves with { task: "drafts/name" }, { cancelled: true } or { error }.
+ipcMain.handle("edit-task", async (event, task, reset) => {
+  const value = String(task || "");
+  const [status, name] = value.split("/");
+  if (status !== "ready" || !name || !project.taskExists(value)) return { error: `No ready task named ${value}` };
+  if (reset && !(await confirmReset(event, value, "Edit", `Edit "${taskTitle(name)}"?`))) return { cancelled: true };
+  try {
+    if (reset) resetTask(value);
+    return { task: project.moveToDrafts(value) };
+  } catch (e) {
+    return { error: e.message };
+  }
+});
+
+// A task folder name ("<N>-short-name") as the user reads it.
+function taskTitle(name) {
+  return name.replace(/^\d+-/, "").replace(/-/g, " ");
+}
+
+// Warns that all of a ready task's progress is reset. True when the user confirms with `button`.
+async function confirmReset(event, task, button, message) {
+  const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
+    type: "warning",
+    buttons: [button, "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+    message,
+    detail: `All progress is reset: the test runs, tests, implementation, reviews and logs are deleted, and the branch ${git.branchName(task)} with all its commits and changes is deleted. The task specification is kept. This cannot be undone.`,
+  });
+  return response === 0;
+}
+
+// Resets a ready task to before it was started: its branch is deleted, and its folder keeps only the spec,
+// its images and the writer's session. Returns { branch }.
+function resetTask(task) {
+  return git.revertTask(task, [specFileName, "images", ".session"]);
+}
 
 writing.register();
 testing.register();

@@ -77,15 +77,18 @@
 .step-body h1 { font-size: 26px; } .step-body h2 { font-size: 21px; } .step-body h3 { font-size: 18px; }
 .step-body > :first-child { margin-top: 0; }
 
-/* The finished spec, with its Copy button in the top right corner (components/CopyButton.js). */
+/* The finished spec, with its Edit and Copy buttons in the top right corner (loop/components/EditButton.js,
+   components/CopyButton.js). */
 .spec-body { position: relative; }
-.spec-body .step-body { padding-right: 64px; }
-.copy-button {
-  position: absolute; top: 12px; right: 16px; display: inline-flex; align-items: center; justify-content: center;
+.spec-body .step-body { padding-right: 96px; }
+.spec-actions { position: absolute; top: 12px; right: 16px; display: flex; gap: 4px; }
+.copy-button, .edit-button {
+  display: inline-flex; align-items: center; justify-content: center;
   width: 30px; height: 30px; padding: 0; border-radius: 6px; background: transparent; color: var(--muted);
 }
-.copy-button:hover { color: var(--text); background: var(--hover); }
-.copy-button svg { width: 16px; height: 16px; }
+.copy-button:hover, .edit-button:not(:disabled):hover { color: var(--text); background: var(--hover); }
+.edit-button:disabled { opacity: 0.4; cursor: default; }
+.copy-button svg, .edit-button svg { width: 16px; height: 16px; }
 
 /* "+ Log details" at the bottom of a completed step (ui/components/LogDetails.js), and the agent log it shows. */
 .log-details { padding: 0 24px 16px 84px; cursor: auto; }
