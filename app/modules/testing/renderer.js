@@ -36,6 +36,11 @@ export const openLog = (agent) => api.openLog?.(shell.get().active, agent);
 const openedListeners = new Set();
 export const onTaskOpened = (fn) => openedListeners.add(fn);
 
+// The other run stores' state for a task that was just opened, read when a task is readied in the background
+// (see openInBackground): stateOf(task) resolves with the patch on top of the store's first state.
+const backgroundStates = new Map(); // store -> stateOf
+export const onReadiedInBackground = (runStore, stateOf) => backgroundStates.set(runStore, stateOf);
+
 // Enter or Space on a focused card acts like a click.
 export const onKey = (fn) => (e) => {
   if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
@@ -156,24 +161,32 @@ export async function open(value, { reload = false } = {}) {
   loadRuns(value);
 }
 
-// Shows the runs saved for the task. A run that was still running (the app was closed or crashed)
-// is shown as failed, and so is the step.
+// Shows the runs saved for the task.
 async function loadRuns(task) {
+  const saved = await savedState(task);
+  if (shell.get().active !== task || store.get().ran) return;
+  store.set(saved);
+}
+
+// The step's state from the runs saved for the task: { history, testState? }. A run that was still running
+// (the app was closed or crashed) is shown as failed, and so is the step.
+async function savedState(task) {
   const runs = await savedRuns(api, task);
-  if (!runs.length || shell.get().active !== task || store.get().ran) return;
   const last = runs.at(-1);
-  const crashed = last.testState === "running";
+  const crashed = last?.testState === "running";
   if (crashed) runs[runs.length - 1] = { ...last, testState: "failed", suites: (last.suites || []).map((s) => (s.state === "running" ? { ...s, state: "pending" } : s)) };
-  store.set({ history: runs, ...(crashed && !isCompleted(task) && { testState: "failed" }) });
+  return { history: runs, ...(crashed && !isCompleted(task) && { testState: "failed" }) };
 }
 
 // Readies a ready task that is not open ("ready/name") to run in the background (the Ready queue, modules/loop/):
-// it is parked as if it was just opened, so the user can open it while it runs. Resolves with false when
-// the task could not be read.
+// it is parked as opening it would leave it, with its saved runs, so the user can open it while it runs.
+// Resolves with false when the task could not be read.
 export async function openInBackground(task) {
   const data = await api.openTask(task);
   if (data.error) return false;
-  parkFresh(task, new Map([[store, { title: prettyName(task.split("/")[1]), spec: data.result }]]));
+  const opened = { title: prettyName(task.split("/")[1]), spec: data.result, ...(await savedState(task)) };
+  const others = await Promise.all([...backgroundStates].map(async ([runStore, stateOf]) => [runStore, await stateOf(task)]));
+  parkFresh(task, new Map([[store, opened], ...others]));
   return true;
 }
 

@@ -2,7 +2,7 @@
 // It runs as part of the loop (modules/loop/) after the "Run test suite" step passed.
 // A test-writer agent writes tests for the task's spec, then a tester agent checks that they fail.
 // Their progress is shown in the Agent Chat, and the tests in the step.
-import { store as testing, onTaskOpened } from "../testing/renderer.js";
+import { store as testing, onTaskOpened, onReadiedInBackground } from "../testing/renderer.js";
 import { createStore, shell, runChat, isCompleted, savingRun, savedRuns } from "../../ui/shell.js";
 
 const api = window.work.testWriting;
@@ -108,14 +108,21 @@ export function stopWriting() {
   if (state === "writing" || state === "verifying") api.stop();
 }
 
-// A completed task shows this step as done. The runs saved for the task are shown again; a run that was
-// still working (the app was closed or crashed) is shown as failed, and so is the step.
+// The step's state from the runs saved for the task: { history, state? }. A run that was still working
+// (the app was closed or crashed) is shown as failed, and so is the step.
+async function savedState(task) {
+  const runs = await savedRuns(api, task);
+  const last = runs.at(-1);
+  const crashed = last?.state === "writing" || last?.state === "verifying";
+  if (crashed) runs[runs.length - 1] = { ...last, state: "failed", tests: (last.tests || []).map((t) => (t.state === "running" ? { ...t, state: "written" } : t)) };
+  return { history: runs, ...(crashed && !isCompleted(task) && { state: "failed" }) };
+}
+
+// A completed task shows this step as done. The runs saved for the task are shown again.
 onTaskOpened(async (task) => {
   store.set({ ...fresh(), ...(isCompleted(task) && { state: "done" }) });
-  const runs = await savedRuns(api, task);
-  if (!runs.length || shell.get().active !== task || store.get().phase) return;
-  const last = runs.at(-1);
-  const crashed = last.state === "writing" || last.state === "verifying";
-  if (crashed) runs[runs.length - 1] = { ...last, state: "failed", tests: (last.tests || []).map((t) => (t.state === "running" ? { ...t, state: "written" } : t)) };
-  store.set({ history: runs, ...(crashed && !isCompleted(task) && { state: "failed" }) });
+  const saved = await savedState(task);
+  if (shell.get().active !== task || store.get().phase) return;
+  store.set(saved);
 });
+onReadiedInBackground(store, savedState);
