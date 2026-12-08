@@ -17,7 +17,8 @@ body {
 }
 
 /* Three columns: tasks | content | chat. The chat is only shown in the editor; elsewhere the content takes its place. */
-.main { flex: 1; display: grid; grid-template-columns: 250px minmax(0, 1fr) 320px; min-height: 0; }
+/* The chat's width can be dragged (ui/components/Chat.js sets --chat-width). */
+.main { flex: 1; display: grid; grid-template-columns: 250px minmax(0, 1fr) var(--chat-width, 320px); min-height: 0; }
 .main.no-chat { grid-template-columns: 250px minmax(0, 1fr); }
 .col { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .col-head {
@@ -77,7 +78,11 @@ body {
 .content-head h1 { margin: 0; font: 400 34px/1.25 Georgia, "Times New Roman", serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Right: chat (editor only) */
-.chat { border-left: 1px solid var(--border); }
+.chat { border-left: 1px solid var(--border); position: relative; }
+/* The handle on the chat's left border; a few pixels wider than the border so it is easy to grab. */
+.chat-resize { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; z-index: 5; }
+.chat-resize:hover, body.resizing .chat-resize { background: var(--border); }
+body.resizing { cursor: col-resize; user-select: none; }
 .chat .col-head { border-bottom: 1px solid var(--border); padding-bottom: 10px; }
 #messages { flex: 1; overflow-y: auto; padding: 16px; font-size: 14px; }
 .msg { margin: 0 0 16px; }

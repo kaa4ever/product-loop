@@ -12,7 +12,7 @@ export function EditorView() {
   useEffect(() => {
     const el = editor.current;
     el.innerHTML = renderMarkdown(doc.markdown);
-    el.scrollTop = 0;
+    if (!doc.keepScroll) el.scrollTop = 0;
     if (doc.focus) el.focus();
   }, [doc.version]);
 

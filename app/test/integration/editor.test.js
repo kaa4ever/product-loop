@@ -385,3 +385,41 @@ test("a failed verification can be tried again", async () => {
   assert.equal(callsOf("verifySpec").length, 2);
   assert.equal(buttonText(), "Save and close");
 });
+
+// --- Changing the spec from the chat -----------------------------------------------
+
+async function sendInChat(message) {
+  const input = chatInput();
+  input.value = message;
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  await settle();
+  $(".chat .chat-foot").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+  await settle();
+}
+
+test("a change asked for in the chat replaces the editor's spec, and the button goes back to Submit", async () => {
+  await newTaskAccepted();
+  assert.equal(buttonText(), "Save and close");
+  const real = knownWriting.ask;
+  knownWriting.ask = async () => ({ result: { message: "Replaced section 3.", specification: clarifiedSpec } });
+  await sendInChat("Here is the merged section 3. Replace all of section 3 with it.");
+  knownWriting.ask = real;
+
+  assert.ok(callsOf("ask")[0].args[1].includes("Fill this out."), "Claude got the spec as it is in the editor");
+  assert.ok($("#editor").textContent.includes("first name"), "Claude's updated spec is in the editor");
+  assert.ok(chatTexts().some((t) => t.includes("Replaced section 3.")), "Claude says what it changed");
+  assert.ok(chatTexts().some((t) => t.includes("Click Submit when it is ready")));
+  assert.equal(buttonText(), "Submit", "the changed spec must be submitted again");
+});
+
+test("a question in the chat leaves the editor's spec as it is", async () => {
+  await newTaskAccepted();
+  const real = knownWriting.ask;
+  knownWriting.ask = async () => ({ result: { message: "It greets the user.", specification: "" } });
+  await sendInChat("What does it do?");
+  knownWriting.ask = real;
+
+  assert.ok($("#editor").textContent.includes("Fill this out."), "the spec is unchanged");
+  assert.ok(chatTexts().some((t) => t.includes("It greets the user.")));
+  assert.equal(buttonText(), "Save and close");
+});

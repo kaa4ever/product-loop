@@ -1,4 +1,5 @@
-// The prompt for a question the user types in the chat, shared by all modules.
+// The prompt for a question the user types in the chat, shared by the modules without a chat prompt of their own
+// (the spec editor has prompts/1-1-specification-chat.md).
 const fs = require("node:fs");
 const path = require("node:path");
 

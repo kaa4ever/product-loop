@@ -14,7 +14,6 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { agent, webTools } = require("../../shared/agents");
-const { chatPrompt } = require("../../shared/chat");
 const { statuses, dataDir, tasksDir, taskPath, taskExists, moveToBottomOfReady } = require("../../shared/project");
 const { specFileName, readSpec } = require("../../shared/spec");
 const { findSentryLinks, fetchSentryIssue } = require("../../shared/sentry");
@@ -24,6 +23,7 @@ const { sentrySpecPrompt } = require("./sentry-spec-prompt");
 const rootDir = path.join(__dirname, "..", "..", "..");
 // "Something new" opens this template in the editor (based on the Confluence page "Deliverable Template").
 const newTaskTemplate = path.join(rootDir, "templates", "task-template.md");
+const chatPromptFile = path.join(rootDir, "prompts", "1-1-specification-chat.md");
 const reviewPromptFile = path.join(rootDir, "prompts", "1-2-specification-review.md");
 const mergePromptFile = path.join(rootDir, "prompts", "1-3-specification-merge.md");
 const verifyPromptFile = path.join(rootDir, "prompts", "1-4-specification-verification.md");
@@ -69,6 +69,14 @@ const mergeSchema = {
     message: { type: "string" },
   },
   required: ["specification", "message"],
+};
+
+// Shape of the writer's answer to a chat message: specification is the complete updated spec when the user
+// asked for a change, "" otherwise.
+const chatSchema = {
+  type: "object",
+  properties: { message: { type: "string" }, specification: { type: "string" } },
+  required: ["message", "specification"],
 };
 
 // Shape of the writer's answer when it writes a bug-fix spec from a Sentry issue.
@@ -225,14 +233,23 @@ function register() {
     return { result: fs.readFileSync(newTaskTemplate, "utf8") };
   });
 
-  // A question typed in the chat, with the spec as it is in the editor now. It continues
-  // the task's Claude conversation, so Claude also knows its earlier review.
+  // A message typed in the chat, with the spec as it is in the editor now. It continues
+  // the task's Claude conversation, so Claude also knows its earlier review. When the user asks for a
+  // change, the writer returns the whole updated spec, which the window puts in the editor (not saved:
+  // the user submits it like their own edits). Resolves with { result: { message, specification } }.
   ipcMain.handle("writing:ask", async (_event, message, markdown) => {
     const question = String(message || "").trim();
     if (!question) return { error: "Empty message." };
-    const spec = String(markdown || "").trim();
-    const context = spec ? `The task specification, as it is in the editor now:\n\n${spec}` : "";
-    const answer = await run(chatPrompt(question, context), undefined, "writer", ["Read", "Glob", "Grep", ...webTools]);
+    const prompt = fs.readFileSync(chatPromptFile, "utf8")
+      .replace("{{specification}}", () => String(markdown || "").trim() || "(empty)")
+      .replace("{{question}}", () => question);
+    const answer = await run(prompt, chatSchema, "writer", ["Read", "Glob", "Grep", ...webTools]);
+    if (!answer.error) {
+      answer.result = {
+        message: String(answer.result?.message || "").trim(),
+        specification: String(answer.result?.specification || "").trim(),
+      };
+    }
     if (!answer.error && task && sessionId) {
       try {
         fs.writeFileSync(path.join(taskDir(), ".session"), sessionId + "\n");

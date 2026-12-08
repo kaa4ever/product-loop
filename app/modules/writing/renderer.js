@@ -16,7 +16,8 @@ export const store = createStore({
   title: "",
   qa: null, // { questions, answers, by } while the user answers Claude's questions; by: "writer" or "verifier"
   accepted: false, // Claude accepted the spec as it is in the editor; the button is Save and close
-  // What to load into the editor. Bumping `version` replaces the editor's content.
+  // What to load into the editor. Bumping `version` replaces the editor's content; keepScroll keeps the
+  // editor where it is scrolled to instead of going back to the top.
   doc: { markdown: "", version: 0, focus: false },
 });
 
@@ -391,5 +392,18 @@ async function writeSentrySpec(issue, context) {
 
 chatHandlers.editor = handleSentryLinks;
 
-// A question in the chat goes to the task's Claude conversation, with the editor's spec.
-askers.editor = (question) => api.ask(question, editorMarkdown());
+// A message in the chat goes to the task's Claude conversation, with the editor's spec. When Claude changed
+// the spec, it replaces the editor's text like an edit of the user's: the button goes back to Submit.
+askers.editor = async (question) => {
+  const data = await api.ask(question, editorMarkdown());
+  if (data.error || typeof data.result === "string") return data;
+  const { message, specification } = data.result || {};
+  if (specification && store.get().current !== null) {
+    store.set((s) => ({ accepted: false, doc: { markdown: specification, version: s.doc.version + 1, focus: false, keepScroll: true } }));
+    return {
+      result: message || "The specification is updated.",
+      note: "Claude updated the specification in the editor. Click Submit when it is ready.",
+    };
+  }
+  return { result: message };
+};

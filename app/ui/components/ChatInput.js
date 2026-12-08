@@ -1,4 +1,5 @@
-// Sends a question to Claude about what is open, unless a module took over the input.
+// Sends a question to Claude about what is open, unless a module took over the input. An asker answers
+// { result } or { error }, and may add a note to show after the answer.
 // Disabled while Claude is working, or while the open task's loop runs.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { html, shell, askers, chatHandlers, say, setBusy, startThinking, focusChat } from "../shell.js";
@@ -39,7 +40,10 @@ export function ChatInput() {
       const data = await ask(message);
       thinking.stop();
       if (data.error) say("error", "Error: " + data.error);
-      else say("assistant", data.result || "(No answer.)");
+      else {
+        say("assistant", data.result || "(No answer.)");
+        if (data.note) say("note", data.note);
+      }
     } catch (e) {
       thinking.stop();
       say("error", "Error: " + e.message);
