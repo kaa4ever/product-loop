@@ -28,7 +28,7 @@ import { store as writing, writeTests, stopWriting } from "../test-writing/rende
 import { store as implementation, implement, stopImplementing, reopen as reopenImplement } from "../implementation/renderer.js";
 import { store as reviewing, review, stopReviewing, reopen as reopenReview } from "../review/renderer.js";
 import { store as uat, runUat, stopUat, reopen as reopenUat } from "../uat/renderer.js";
-import { store as handover, handOver } from "../handover/renderer.js";
+import { step as handover, handOver, forgetHandover } from "../handover/renderer.js";
 import { store as git, commits, verifyClean, checkoutBranch, commitStep, mergeTask, resumeBranch, reopenCommit } from "../git/renderer.js";
 
 const view = (s) => s.get();
@@ -145,6 +145,7 @@ export async function startLoop() {
 export async function runLoop(task) {
   if (blocked(ofRun)) return "failed";
   clearStatus(task);
+  forgetHandover();
   shell.set({ running: task });
   store.run.set({ running: true, pausing: false });
   let outcome = "paused";

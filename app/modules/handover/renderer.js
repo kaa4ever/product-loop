@@ -15,10 +15,23 @@ export const store = createStore({
   open: true, // whether the notes are shown under the step: expanded by default
 }, { run: true });
 
-let handingOver = null; // the completed task ("completed/name") whose handover runs, if any
+// The running loop's handover: the ready task ("ready/name") it ran for, and its state (idle, working or done).
+// The loop reads it, not the store: once the merge has moved the task to Completed, the store's run view
+// reaches whichever task is open.
+let ran = { task: null, state: "idle" };
 
 // "ready/name" -> "completed/name": where the merge moved the task.
 const completedName = (task) => `completed/${String(task).split("/")[1]}`;
+
+// The completed task ("completed/name") whose handover runs, if any.
+const handingOver = () => (ran.state === "working" ? completedName(ran.task) : null);
+
+// The Handover step's state, read like a store by the loop's steps: get() is the open task's state, and
+// run.get() the state of the running loop's handover.
+export const step = {
+  get: () => store.get(),
+  run: { get: () => ({ state: ran.task === shell.get().running ? ran.state : "idle" }) },
+};
 
 // Shows the handover's progress, but only on its own task: the user may have opened another one meanwhile.
 function showOn(task, patch) {
@@ -36,14 +49,19 @@ async function askForNotes(task) {
   }
 }
 
+// A new loop starts: its handover has not run yet. One loop runs at a time, and it waits for its handover.
+export function forgetHandover() {
+  ran = { task: null, state: "idle" };
+}
+
 // Runs the handover for the running ready task ("ready/name"), which the merge has just completed.
 // Resolves with the step's state afterwards: always done, as a failed handover leaves no notes.
 export async function handOver(task) {
   const completed = completedName(task);
-  handingOver = completed;
+  ran = { task, state: "working" };
   showOn(completed, { state: "working", notes: [] });
   const notes = await askForNotes(completed);
-  handingOver = null;
+  ran = { task, state: "done" };
   showOn(completed, { state: "done", notes });
   return "done";
 }
@@ -52,7 +70,7 @@ export async function handOver(task) {
 // runs, it shows the step working.
 async function openedState(task) {
   if (!isCompleted(task)) return {};
-  if (task === handingOver) return { state: "working" };
+  if (task === handingOver()) return { state: "working" };
   const saved = await savedHandover(task);
   if (!saved) return { shown: false, state: "done" };
   return { state: "done", notes: saved.notes };
