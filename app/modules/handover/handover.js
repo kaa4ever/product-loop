@@ -11,7 +11,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { agent } = require("../../shared/agents");
-const { taskExists, taskPath, projectDir } = require("../../shared/project");
+const { taskExists, taskPath, dataDir } = require("../../shared/project");
 const { readSpec, handoverFileName } = require("../../shared/spec");
 const gitRepo = require("../../shared/git");
 const { fill, bullets } = require("../implementation/implement");
@@ -51,13 +51,13 @@ const cleanNotes = (notes) => (Array.isArray(notes) ? notes.map((note) => String
 async function askForNotes(task) {
   const base = gitRepo.readBase(task);
   if (!base) throw new Error("The task's base commit is not recorded, so its code diff cannot be read.");
-  const files = bullets(gitRepo.changedSinceBase(task).map((file) => `\`${file}\``)) || "- (none)";
+  const files = bullets(gitRepo.changedOnBranch(task).map((file) => `\`${file}\``)) || "- (none)";
   const prompt = fill(handoverPromptFile, {
     spec: readSpec(task).trim() || "(none)",
     base,
     branch: gitRepo.branchName(task),
     files,
-    folder: path.relative(projectDir(), taskPath(task)),
+    folder: path.relative(dataDir(), taskPath(task)),
   });
   try {
     const answer = await handoverAgent.start(prompt, { schema: handoverSchema, log: { task, step: "handover" } }).done;
