@@ -13,7 +13,7 @@ const clarifiedSpec = "# Greet by name\n\nThe greeting says the user's first nam
 const clear = { has_issues: false, questions: [], message: "The specification is clear and consistent." };
 const withIssues = {
   has_issues: true,
-  questions: [{ section: "3. In-depth Description", question: "\"The name\" can be the first or full name. Which one?" }],
+  questions: [{ section: "2. In-depth Description", question: "\"The name\" can be the first or full name. Which one?" }],
   message: "One thing is unclear.",
 };
 

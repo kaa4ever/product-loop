@@ -23,7 +23,7 @@ const bugSpec = [
   "",
   "Signing in greets the user without crashing.",
   "",
-  "## 3. In-depth Description",
+  "## 2. In-depth Description",
   "",
   "Cause: `src/greet.js` line 12 reads `user.name` while `user` is still undefined right after login.",
   "",

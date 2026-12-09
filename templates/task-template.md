@@ -5,15 +5,15 @@ A plain-language description of the intended solution. Not implementation detail
 > *"The user can click an 'Export' button on the report page and receive a PDF version of the current view."*
 
 
-## 2. Design Reference
-
-Mock-ups, designs and screenshots of the look and feel of the solution.
-
-## 3. In-depth Description
+## 2. In-depth Description
 
 The details behind the high-level description. Describe how the solution should work: the screens and elements involved, the rules and logic it follows, the data it shows or changes, and who can use it. Write down anything a developer would otherwise have to guess.
 
 > *"The 'Export' button sits in the report toolbar, next to 'Share'. The PDF has the same filters, date range and charts as the current view, with the report name and export date in the header. Only users with the 'Viewer' role or higher see the button."*
+
+## 3. Design Reference
+
+Mock-ups, designs and screenshots of the look and feel of the solution.
 
 ## 4. User Flow / Happy Path
 

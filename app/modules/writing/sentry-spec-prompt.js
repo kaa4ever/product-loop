@@ -11,10 +11,10 @@ Rules for the analysis:
 - If no stack frames point into the project's code, or the code is minified, do not guess: leave the cause open in the specification, and in "message" say that you couldn't find the cause and ask the user the questions you need answered.
 
 Rules for the specification:
-- Use the template's sections, in this order, as "## " headings: 1. High-Level Description, 2. Design Reference, 3. In-depth Description, 4. User Flow / Happy Path, 5. Edge Cases, 6. What is being replaced (if anything). Leave out the template's guidance text and examples.
+- Use the template's sections, in this order, as "## " headings: 1. High-Level Description, 2. In-depth Description, 3. Design Reference, 4. User Flow / Happy Path, 5. Edge Cases, 6. What is being replaced (if anything). Leave out the template's guidance text and examples.
 - 1. High-Level Description: the correct behaviour, as it should be once the bug is fixed.
-- 2. Design Reference: the link to the Sentry issue.
-- 3. In-depth Description: the cause, with the files and lines from the stack trace, and the fix.
+- 2. In-depth Description: the cause, with the files and lines from the stack trace, and the fix.
+- 3. Design Reference: the link to the Sentry issue.
 - 4. User Flow / Happy Path: the steps that cause the error, then what you'd check to see it's fixed.
 - 5. Edge Cases: related cases that could fail in the same way.
 - 6. What is being replaced (if anything): the current broken behaviour, with the error, its level, how many events and users it affects, and when it was first and last seen.
