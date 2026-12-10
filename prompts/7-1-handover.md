@@ -1,4 +1,4 @@
-A task was just built, reviewed and merged into main. Write the handover notes for the user: what they must know about the new feature before rolling it out.
+A task was just built, reviewed and merged into main. Write the handover notes for the user: the things they must do to release the new feature.
 
 1. Read the task specification:
 
@@ -12,4 +12,4 @@ A task was just built, reviewed and merged into main. Write the handover notes f
 3. Only when you are in doubt about something, read the output and logs of the other agents in the task folder, `{{folder}}` inside the project's `.product-loop` folder: the reports (`3-implementation.md`, `4-uat.md`, `5-review.md`) and the agent logs in `logs/`.
 
 Your answer:
-- "notes": the handover notes, one short sentence each, e.g. an environment variable to set before rolling out. Leave out anything the user does not need to know. Empty when there is nothing to hand over.
+- "notes": the handover notes, one short instruction each, e.g. "Set the GREETING_LOCALE environment variable before deploying." Only steps the user must take; no summary of the change and no warnings that need no action. Empty when there is nothing to do.
