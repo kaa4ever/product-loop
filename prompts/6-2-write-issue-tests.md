@@ -30,7 +30,7 @@ The project's configured test suites (name: command). Put your tests in these su
 Steps:
 1. Read each issue, what the specification says about it, and the code it points to. Read the existing tests in the suites above, to learn how tests are written here.
 2. For each issue, decide whether it needs a test:
-   - A purely visual issue (styling, colours, spacing, layout, fonts, icons, animations) needs no test. Write none, and list it under "untested" with the reason.
+   - A purely visual issue needs no test: styling (colours, spacing, layout, fonts, icons, animations), or a display-only fault (an element shown, hidden, moved or worded wrongly, with no logic, data, flow or state behind it beyond the display condition) in UI that none of the suites renders. Write none, and list it under "untested" with the reason.
    - An issue that cannot be tested automatically with the suites above needs no test either. List it under "untested" and say why.
    - Any other issue gets a test: usually one, at most a few, with the input the issue names, checking what the specification requires. For a mutation or coverage gap, the test is the one that would have caught it: it fails on the code as it is now.
 3. Before you write any code, list in one short message the test you will write for each issue, or why it needs none.

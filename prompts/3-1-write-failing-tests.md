@@ -24,7 +24,10 @@ Steps:
 7. Update and delete the existing tests, then write the new ones.
 8. Run the suites you changed, to check that your tests load and run, and that each updated and new test fails because the behaviour is missing. If a test fails for another reason (a syntax error, a wrong import, a typo in the test), fix the test. If a test passes, the behaviour already exists: change or drop that test (for an updated test, put it back as it was), and say so.
 
-Purely visual tasks: if the task only changes how things look, not how they behave (styling, colours, spacing, layout, fonts, icons, animations), it needs no new tests. Write no new tests, set "visualOnly" to true, and say so in "summary". That is a fine result. Still do step 3: an existing test that checks something the task changes must be updated or deleted, or the implementer is blocked. A task that changes any logic, data, text a user reads, flow or state is not purely visual, even when it also changes how things look.
+Purely visual tasks: if the task only changes what the user sees, not how the app behaves, it needs no new tests. That covers:
+- styling: colours, spacing, layout, fonts, icons, animations;
+- display-only changes to the UI: showing, hiding, moving or rewording elements on a screen, when nothing else changes (no logic beyond the display condition, no data, API, flow or state), and none of the suites above renders that UI (for example, the only suite for that code is a linter or a type check).
+Write no new tests, set "visualOnly" to true, and say so in "summary". That is a fine result. Still do step 3: an existing test that checks something the task changes must be updated or deleted, or the implementer is blocked. A display-only change that a suite above can check (a component, UI or end-to-end test that renders that screen) is not purely visual: test it. A task that changes any logic, data, flow or state is not purely visual, even when it also changes how things look.
 
 If the task is not purely visual but asks for nothing else that can be tested automatically with the suites above, write no tests, set "visualOnly" to false and explain why in "summary".
 

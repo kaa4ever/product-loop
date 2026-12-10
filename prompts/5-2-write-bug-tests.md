@@ -24,9 +24,9 @@ The project's configured test suites (name: command). Put your tests in these su
 Steps:
 1. Read each bug specification, the sentence of the task specification it quotes, and the code it points to. Read the existing tests in the suites above, to learn how tests are written here.
 2. For each bug, decide whether it needs a test:
-   - A purely visual bug (styling, colours, spacing, layout, fonts, icons, animations) needs no test. Write none, and list it under "untested" with the reason.
+   - A purely visual bug needs no test: styling (colours, spacing, layout, fonts, icons, animations), or a display-only fault (an element shown, hidden, moved or worded wrongly, with no logic, data, flow or state behind it beyond the display condition) in UI that none of the suites renders. Write none, and list it under "untested" with the reason.
    - A bug that cannot be tested automatically with the suites above needs no test either. List it under "untested" and say why.
-   - Any other bug gets a test: usually one, at most a few, that reproduces it as its bug specification describes, and checks what its acceptance criteria require. A bug that changes any logic, data, text a user reads, flow or state is not purely visual.
+   - Any other bug gets a test: usually one, at most a few, that reproduces it as its bug specification describes, and checks what its acceptance criteria require. A bug in any logic, data, flow or state is not purely visual, and neither is a display-only fault that a suite can check.
 3. Before you write any code, list in one short message the test you will write for each bug, or why it needs none.
 4. Write the tests. Add them to the test files that fit best, next to the tests for the same behaviour. Change an existing test only if it checks the buggy behaviour, so it would fail once the bug is fixed: then update it to check what the task specification requires. Never delete, skip or weaken a test.
 5. Run the suites you changed, to check that your tests load and run, that each one fails because of the bug, and that every other test still passes. If a test fails for another reason (a syntax error, a wrong import, a typo in the test), fix the test. If a test passes, it does not catch the bug: change it so it does, or drop it and list the bug under "untested", saying why.

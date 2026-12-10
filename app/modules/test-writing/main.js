@@ -7,8 +7,8 @@
 //   2. A separate "tester" agent runs the suites and checks that each new and updated test fails, and fails
 //      because the behaviour is missing, and that no other test fails (prompts/3-2-verify-failing-tests.md).
 // The step succeeds when both hold. The tests are then listed in <task folder>/2-failing-tests.md,
-// for the next step of the loop. A purely visual task (styling, layout, icons) needs no new tests: when the
-// writer writes none and says the task is visual only, the step succeeds without step 2, with an empty list.
+// for the next step of the loop. A purely visual task (styling, layout, icons, or showing/hiding UI that no suite renders) needs no new
+// tests: when the writer writes none and says the task is visual only, the step succeeds without step 2, with an empty list.
 // Progress is sent to the window as "test-writing:progress" events: the agents' own events
 // (text, tool, output), plus { kind: "phase", phase: "writing" | "verifying" } and
 // { kind: "tests", tests } once the tests are written.
