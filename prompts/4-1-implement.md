@@ -1,4 +1,4 @@
-Build this task. Its failing tests are already written: they fail now and must pass once the task is built. All other tests passed before the failing tests were written. A purely visual task may have no failing tests: then build it from the specification, and keep every test passing.
+Build this task. Its failing tests are already written: they fail now and must pass once the task is built. All other tests passed before the failing tests were written. A purely visual task, or one the test suites cannot test, may have no failing tests: then build it from the specification, and keep every test passing. Behaviour listed under "Not tested" has no test: build it from the specification with extra care.
 
 The task specification:
 

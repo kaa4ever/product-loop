@@ -12,7 +12,7 @@ import { ProgressItem } from "../../testing/components/ProgressItem.js";
 import { store, canStart, readLog, openLog } from "../renderer.js";
 
 const results = { done: ["Failing tests written", "passed"], failed: ["Failing tests not ready", "failed"] };
-// A run that succeeded without tests: the task is purely visual.
+// A run that succeeded without tests: the task is purely visual, or the suites cannot test it.
 const resultOf = (state, tests) => (state === "done" && !tests.length ? ["Failing tests not needed", "passed"] : results[state]);
 // The state of a progress item: running while its phase works, and pending when the run was stopped there.
 const phaseStates = { writing: "running", verifying: "running", done: "passed", failed: "failed", idle: "pending" };

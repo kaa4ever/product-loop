@@ -29,10 +29,14 @@ Purely visual tasks: if the task only changes what the user sees, not how the ap
 - display-only changes to the UI: showing, hiding, moving or rewording elements on a screen, when nothing else changes (no logic beyond the display condition, no data, API, flow or state), and none of the suites above renders that UI (for example, the only suite for that code is a linter or a type check).
 Write no new tests, set "visualOnly" to true, and say so in "summary". That is a fine result. Still do step 3: an existing test that checks something the task changes must be updated or deleted, or the implementer is blocked. A display-only change that a suite above can check (a component, UI or end-to-end test that renders that screen) is not purely visual: test it. A task that changes any logic, data, flow or state is not purely visual, even when it also changes how things look.
 
-If the task is not purely visual but asks for nothing else that can be tested automatically with the suites above, write no tests, set "visualOnly" to false and explain why in "summary".
+Behaviour the suites cannot test: if the task asks for behaviour (logic, data, flow or state) that none of the suites above can check, for example because the code it touches has only a linter or a type check, list each such behaviour under "untested" with the reason. Do not add a new suite or a test runner to get around it. Test everything else the task asks for that a suite can check. If nothing in the task can be tested with the suites above, write no tests: that is a fine result too, as long as "untested" says what and why. Do not list behaviour under "untested" because it is hard to test: only when no suite above can run it.
 
 Your answer:
 - "visualOnly": true only when the task is purely visual and you wrote no new tests for that reason (see above).
+- "untested": each behaviour the specification asks for that no suite above can test (see above), with:
+  - "behaviour": one short sentence on what is not tested.
+  - "reason": why no suite above can test it.
+  Do not list purely visual changes here. Empty when everything that is not purely visual has a test.
 - "summary": a short Markdown report for the user: the existing tests you updated or deleted, the new scenarios you covered, the files you added or changed, and anything in the specification that you could not test, and why.
 - "tests": each test you updated or wrote, with:
   - "suite": the name of its suite, exactly as in the list above.

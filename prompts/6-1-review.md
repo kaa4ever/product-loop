@@ -24,6 +24,8 @@ Review the changed code as a code reviewer:
 {{tests}}
 </failing-tests>
 
+Behaviour listed there under "Not tested" has no automated test, because the suites cannot test it: check its code closely against the specification. Do not report the missing tests as an issue.
+
 Read each of them in full, with the helpers, fixtures and mocks they use. Check that each still exists, still runs (no skip or only markers, no changed configuration) and checks what its scenario says.
 
 The project's configured test suites (name: command):

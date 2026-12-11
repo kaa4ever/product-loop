@@ -312,6 +312,43 @@ test("Write failing tests succeeds without tests when the task is purely visual"
   assert.equal(labels.at(-1), "Failing tests not needed", `the result is the last item, got: ${JSON.stringify(labels)}`);
 });
 
+test("Write failing tests succeeds without tests when the suites cannot test the task", async () => {
+  testing.store.set({ testState: "passed" });
+  await settle();
+
+  const run = testWriting.writeTests(task);
+  await settle();
+  const untested = [{ behaviour: "The filter stays selected after going back.", reason: "The app's only suite is a linter." }];
+  testWritingApi.pending({
+    result: { ok: true, visualOnly: false, untested, summary: "Nothing can be tested.", tests: [], removed: [], otherFailures: [] },
+  });
+  assert.equal(await run, "done");
+  await settle();
+
+  assert.equal(step("write-tests-step").getAttribute("data-state"), "done");
+  click(step("write-tests-step"));
+  await settle();
+  assert.ok(step("write-tests-step").textContent.includes("No tests possible: the test suites cannot test this task."));
+  const labels = labelsOf("write-tests-step");
+  assert.equal(labels.at(-1), "Failing tests not needed", `the result is the last item, got: ${JSON.stringify(labels)}`);
+});
+
+test("Write failing tests fails when no tests were written and the writer says neither visual nor untestable", async () => {
+  testing.store.set({ testState: "passed" });
+  await settle();
+
+  const run = testWriting.writeTests(task);
+  await settle();
+  testWritingApi.pending({
+    result: { ok: false, visualOnly: false, untested: [], summary: "No tests.", tests: [], removed: [], otherFailures: [] },
+  });
+  assert.equal(await run, "failed");
+  await settle();
+
+  assert.equal(step("write-tests-step").getAttribute("data-state"), "failed");
+  assert.ok(step("write-tests-step").textContent.includes("No tests were written."));
+});
+
 // --- Implement --------------------------------------------------------------------
 
 test("Implement keeps its title, keeps one item per round, and adds Implementation failed as the last item", async () => {

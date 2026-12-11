@@ -9,6 +9,9 @@
 // The step succeeds when both hold. The tests are then listed in <task folder>/2-failing-tests.md,
 // for the next step of the loop. A purely visual task (styling, layout, icons, or showing/hiding UI that no suite renders) needs no new
 // tests: when the writer writes none and says the task is visual only, the step succeeds without step 2, with an empty list.
+// The same holds when the writer writes none and lists the behaviour the configured suites cannot test, with the reason
+// (for example, a mobile app whose only suite is a linter). Untested behaviour is listed in 2-failing-tests.md under
+// "Not tested", so the Implement, UA Testing and Code Review steps know that no test covers it.
 // Progress is sent to the window as "test-writing:progress" events: the agents' own events
 // (text, tool, output), plus { kind: "phase", phase: "writing" | "verifying" } and
 // { kind: "tests", tests } once the tests are written.
@@ -42,8 +45,16 @@ const writeSchema = {
     },
     removed: { type: "array", items: { type: "string" } },
     visualOnly: { type: "boolean" },
+    untested: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { behaviour: { type: "string" }, reason: { type: "string" } },
+        required: ["behaviour", "reason"],
+      },
+    },
   },
-  required: ["summary", "tests", "removed", "visualOnly"],
+  required: ["summary", "tests", "removed", "visualOnly", "untested"],
 };
 
 let current = null; // the running agent, if any
@@ -62,7 +73,17 @@ async function runAgent(who, prompt, opts) {
   }
 }
 
-function saveTests(task, tests, removed, summary) {
+// One line per untested behaviour. A "|" would make the line look like a test line to implement.js, which
+// reads the test files from 2-failing-tests.md, so it is replaced.
+const untestedLine = (u) => `- ${u.behaviour.trim().replace(/[.\s]+$/, "")}: ${u.reason.trim()}`.replace(/\s+/g, " ").replaceAll("|", "/");
+
+// Why the task has no failing tests: purely visual, or nothing in it can be tested with the configured suites.
+const noTestsLine = (visualOnly) =>
+  visualOnly
+    ? "None. The task is purely visual, so no new tests were written. Every existing test must still pass once the task is done."
+    : "None. The configured test suites cannot test what the task asks for (see Not tested), so no new tests were written. Every existing test must still pass once the task is done.";
+
+function saveTests(task, { tests, removed, untested = [], visualOnly = false, summary }) {
   const lines = [
     "# Failing tests",
     "",
@@ -72,8 +93,9 @@ function saveTests(task, tests, removed, summary) {
           "",
           ...tests.map(testLine),
         ]
-      : ["None. The task is purely visual, so no new tests were written. Every existing test must still pass once the task is done."]),
+      : [noTestsLine(visualOnly)]),
     "",
+    ...(untested.length ? ["## Not tested", "", "Behaviour the specification asks for that the configured test suites cannot test. No test checks it: build and check it from the specification.", "", ...untested.map(untestedLine), ""] : []),
     ...(removed.length ? ["## Removed tests", "", "Existing tests deleted because the task removes the behaviour they checked.", "", ...removed.map((r) => `- ${r}`), ""] : []),
     "## Summary",
     "",
@@ -85,7 +107,7 @@ function saveTests(task, tests, removed, summary) {
 
 function register() {
   // Writes failing tests for a ready task ("ready/name") and checks that they fail.
-  // Resolves with { result: { ok, summary, tests: [{ suite, file, name, scenario, change, state, reason }], removed, otherFailures, visualOnly } },
+  // Resolves with { result: { ok, summary, tests: [{ suite, file, name, scenario, change, state, reason }], removed, otherFailures, visualOnly, untested } },
   // { stopped: true } or { error }.
   ipcMain.handle("test-writing:run", async (event, task) => {
     if (current) return { error: "Failing tests are already being written." };
@@ -104,11 +126,14 @@ function register() {
       const written = await runAgent(writer, writePrompt, { schema: writeSchema, onEvent: send, log });
       const tests = written.tests || [];
       const removed = written.removed || [];
+      const untested = (written.untested || []).filter((u) => u.behaviour?.trim() && u.reason?.trim());
       if (!tests.length) {
-        // A purely visual task needs no failing tests; any other task without tests is not ready.
+        // A purely visual task needs no failing tests, and neither does one whose behaviour the suites cannot
+        // test, when the writer says what and why. Any other task without tests is not ready.
         const visualOnly = written.visualOnly === true;
-        if (visualOnly) saveTests(task, [], removed, written.summary);
-        return { result: { ok: visualOnly, visualOnly, summary: written.summary, tests: [], removed, otherFailures: [] } };
+        const ok = visualOnly || untested.length > 0;
+        if (ok) saveTests(task, { tests: [], removed, untested, visualOnly, summary: written.summary });
+        return { result: { ok, visualOnly, untested, summary: written.summary, tests: [], removed, otherFailures: [] } };
       }
       send({ kind: "tests", tests });
 
@@ -122,8 +147,8 @@ function register() {
       // (e.g. a guard that realistic values stay valid) is allowed: the Implement step must keep it passing.
       const ok = result.some((t) => t.state === "red") && !result.some((t) => t.state === "broken") && !otherFailures.length;
       const summary = `${written.summary.trim()}\n\n${verified.summary.trim()}`;
-      if (ok) saveTests(task, tests, removed, summary);
-      return { result: { ok, summary, tests: result, removed, otherFailures } };
+      if (ok) saveTests(task, { tests, removed, untested, summary });
+      return { result: { ok, summary, tests: result, removed, otherFailures, untested } };
     } catch (e) {
       return e?.stopped ? { stopped: true } : { error: e.message };
     }

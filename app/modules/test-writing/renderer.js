@@ -78,15 +78,21 @@ async function write(task) {
       runChat.say("error", "Error: " + data.error);
       return run.set({ state: "failed", note: null });
     }
-    const { ok, summary, tests, otherFailures, visualOnly } = data.result;
+    const { ok, summary, tests, otherFailures, visualOnly, untested = [] } = data.result;
+    const noTestsNote = visualOnly
+      ? "No tests needed: the task is purely visual."
+      : untested.length
+        ? "No tests possible: the test suites cannot test this task."
+        : "No tests were written.";
     run.set({
       state: ok ? "done" : "failed",
       ...(ok && { open: false }), // a step that succeeded closes; a failed one stays open
       tests: tests.map((t) => ({ ...t, key: keyOf(t) })),
-      note: tests.length ? null : visualOnly ? "No tests needed: the task is purely visual." : "No tests were written.",
+      note: tests.length ? null : noTestsNote,
     });
     runChat.say("assistant", summary);
-    if (ok && !tests.length) return runChat.say("note", "The task is purely visual, so no failing tests are needed. Ready for the next step.");
+    if (ok && !tests.length && visualOnly) return runChat.say("note", "The task is purely visual, so no failing tests are needed. Ready for the next step.");
+    if (ok && !tests.length) return runChat.say("note", `The test suites cannot test this task, so no failing tests were written. Not tested: ${untested.map((u) => u.behaviour).join("; ")}. The implementer, UA Testing and Code Review build and check it from the specification. Ready for the next step.`);
     if (ok) return runChat.say("note", "Every new and updated test fails because the task is not built yet. Ready for the next step.");
     const problems = [];
     const passed = tests.filter((t) => t.state === "passed").length;

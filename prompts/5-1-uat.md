@@ -23,6 +23,8 @@ The task's work is committed on its own branch. It started from commit {{base}}:
 {{tests}}
 </failing-tests>
 
+Behaviour listed there under "Not tested" has no automated test, because the suites cannot test it, so your check is the only one. If you have not tried it closely in step 3, do it now.
+
 The project's configured test suites (name: command):
 {{suites}}
 {{earlier}}
