@@ -210,7 +210,7 @@ test("the files changed since the base commit leave out the .product-loop folder
 
 // --- Merging and the commit list ------------------------------------------------------
 
-test("completing a task commits the move to completed, merges into main with a merge commit, keeps the branch and leaves main clean", () => {
+test("completing a task commits the move to completed, squashes the branch into one commit on main, keeps the branch and leaves main clean", () => {
   git.checkoutTaskBranch(task);
   write("test/a.test.js", "t\n");
   git.commit("Write failing tests");
@@ -224,8 +224,11 @@ test("completing a task commits the move to completed, merges into main with a m
   assert.equal(git.currentBranch(), "main");
   assert.equal(status(), "", "main is clean, so the next task passes the clean check");
   assert.equal(git.checkClean(), null);
-  assert.equal(sh("log", "-1", "--format=%s %P").split(" ").length, 4, "a merge commit, with two parents");
+  const before = sh("rev-parse", "task/git-task-branches~3").trim();
+  assert.equal(sh("rev-parse", "main~1").trim(), before, "one commit on main for the whole task");
+  assert.equal(sh("log", "-1", "--format=%P").trim().split(" ").length, 1, "a squash commit, with one parent");
   assert.equal(sh("log", "-1", "--format=%s").trim(), "Merge task/git-task-branches");
+  assert.match(sh("log", "-1", "--format=%b"), /- Write failing tests\n- Implement\n- Complete task/, "the body lists the task's commits");
   assert.equal(read("src/a.js"), "built\n");
   assert.ok(exists(taskFile("logs/reviewer.log", "completed/11-git-task-branches")));
   assert.ok(exists(taskFile(".completed", "completed/11-git-task-branches")));
@@ -259,7 +262,8 @@ test("a merge with conflicts stops with an error and leaves main mid-merge and t
   assert.equal(answer.task, "completed/11-git-task-branches");
   assert.match(answer.error, /conflicts[\s\S]*src\/a.js/);
   assert.equal(git.currentBranch(), "main");
-  assert.ok(exists(".git/MERGE_HEAD"), "main is left mid-merge");
+  assert.ok(exists(".git/SQUASH_MSG"), "main is left mid-merge");
+  assert.match(read(".git/SQUASH_MSG"), /^Merge task\/git-task-branches\n[\s\S]*Task-Branch-Tip: /, "the commit message is ready for the user's commit");
   assert.match(read("src/a.js"), /<<<<<<<.*\n/);
 });
 

@@ -1,6 +1,6 @@
 // Git in the task cycle. Each ready task runs on its own branch, task/<short-name>, made from main.
-// The runner commits after the steps that change code (agents never commit), and merges the branch into
-// main with a merge commit when the task is done. The commit on main the branch started from (the base)
+// The runner commits after the steps that change code (agents never commit), and squashes the branch into
+// one commit on main when the task is done. The commit on main the branch started from (the base)
 // is kept in the task folder (baseFileName), so the reviewers can diff the task's whole change set.
 // Rollbacks never touch the task folder: its logs, reports and pending rework are kept.
 // Everything is synchronous, so it also works while the app quits. No Electron here.
@@ -345,8 +345,13 @@ function changedOnBranch(task) {
 }
 
 // --- Git: Merging to main ---------------------------------------------------------------
-// Checks out main and merges the task branch with a merge commit. main stays checked out and the task
-// branch is kept. On conflicts everything is left as it is (main mid-merge), for the user to resolve.
+// The trailer of the squash commit on main, naming the tip of the task branch it was made from, so the
+// commit list can find it (a squash commit has no link to the branch).
+const tipTrailer = "Task-Branch-Tip";
+
+// Checks out main and squashes the task branch into one commit on main ("Merge task/<short-name>", with the
+// branch's commits in its body). main stays checked out and the task branch is kept. On conflicts everything
+// is left as it is (main mid-merge, with the commit message ready), for the user to resolve and commit.
 function mergeTaskBranch(task) {
   const branch = branchName(task);
   try {
@@ -354,14 +359,24 @@ function mergeTaskBranch(task) {
   } catch (e) {
     throw new Error(`Could not check out ${mainBranch}: ${gitError(e)}`);
   }
+  const tip = git(["rev-parse", branch]).trim();
+  const subjects = git(["log", "--reverse", "--format=- %s", `${mainBranch}..${branch}`]).trim();
+  const message = [`Merge ${branch}`, subjects, `${tipTrailer}: ${tip}`].filter(Boolean).join("\n\n") + "\n";
   try {
-    git(["merge", "-q", "--no-ff", "--no-edit", "-m", `Merge ${branch}`, branch]);
+    git(["merge", "-q", "--squash", branch]);
   } catch (e) {
     const conflicts = git(["diff", "--name-only", "--diff-filter=U"]).trim().split("\n").filter(Boolean);
     if (conflicts.length) {
-      throw new Error(`The merge of ${branch} into ${mainBranch} has conflicts, because ${mainBranch} changed while the task ran. ${mainBranch} is left mid-merge for you to resolve: ${conflicts.join(", ")}`);
+      // The user's own `git commit` after resolving takes this message, trailer included.
+      fs.writeFileSync(path.resolve(projectDir(), git(["rev-parse", "--git-path", "SQUASH_MSG"]).trim()), message);
+      throw new Error(`The merge of ${branch} into ${mainBranch} has conflicts, because ${mainBranch} changed while the task ran. ${mainBranch} is left mid-merge for you to resolve and commit: ${conflicts.join(", ")}`);
     }
     throw new Error(`Could not merge ${branch} into ${mainBranch}: ${gitError(e)}`);
+  }
+  try {
+    git(["commit", "-q", "--no-verify", "-F", "-"], { input: message });
+  } catch (e) {
+    throw new Error(`Could not commit the merge of ${branch} into ${mainBranch}: ${gitError(e)}`);
   }
   const sha = head();
   for (const fn of commitListeners) fn(sha);
@@ -443,8 +458,8 @@ function revertTask(task, keep) {
 }
 
 // --- The task's commits -------------------------------------------------------------------
-// The task's commits, oldest first: the commits on its branch since it left main, then the merge commit
-// once it exists. [{ sha, subject }]. [] before the branch exists (or outside a git repository).
+// The task's commits, oldest first: the commits on its branch since it left main, then its commit on main
+// once it exists (the squash commit, or the merge commit of a task merged before squashing). [{ sha, subject }]. [] before the branch exists (or outside a git repository).
 function taskCommits(task) {
   const base = readBase(task);
   const branch = branchName(task);
@@ -456,16 +471,16 @@ function taskCommits(task) {
   const commits = parse(git(["log", "--reverse", "-z", "--format=%H%x01%s", `${base}..${branch}`]));
   const tip = git(["rev-parse", branch]).trim();
   try {
-    for (const line of git(["log", "-z", "--merges", "--first-parent", "-n", "200", "--format=%H %P%x01%s", mainBranch]).split("\0")) {
-      const [ids, subject] = line.replace(/^\n/, "").split("\x01");
+    for (const line of git(["log", "-z", "--first-parent", "-n", "200", `--format=%H %P%x01%s%x01%(trailers:key=${tipTrailer},valueonly)`, mainBranch]).split("\0")) {
+      const [ids, subject, trailer] = line.replace(/^\n/, "").split("\x01");
       const [sha, ...parents] = (ids || "").trim().split(" ");
-      if (parents.slice(1).includes(tip)) {
+      if ((trailer || "").trim() === tip || parents.slice(1).includes(tip)) {
         commits.push({ sha, subject });
         break;
       }
     }
   } catch {
-    // No main branch: no merge commit.
+    // No main branch: no commit on main.
   }
   return commits;
 }
