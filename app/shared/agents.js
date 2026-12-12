@@ -49,7 +49,7 @@ const definitions = {
   // by failing tests from the test writer. Writes instructions for
   // the implementer. Bash lets it read diffs, run the suites and try mutations, which the app undoes.
   reviewer: { tools: ["Bash", ...readOnly], projectInstructions: true },
-  // Handover of a completed task, once it is merged into main: reads the task's code diff and leaves the user
+  // Handover of a completed task, once its pull request into main is open: reads the task's code diff and leaves the user
   // a short list of notes (e.g. env vars to set before rolling out). Bash lets it read the diff; the app undoes its changes.
   handover: { tools: ["Bash", ...readOnly], projectInstructions: true },
 };

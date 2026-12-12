@@ -1,4 +1,4 @@
-// Code Review: the step after "UA Testing" for a ready task, and the last before the merge. All tests pass and
+// Code Review: the step after "UA Testing" for a ready task, and the last before the pull request. All tests pass and
 // no bugs were found; the review is a code review: bugs, convoluted code, best practices, and tests that could
 // pass while the behaviour is wrong. It needs the task implemented (<task folder>/3-implementation.md, written
 // by the Implement step). The review is read-only; only the failing tests written to prove its logic issues are kept:
@@ -10,7 +10,7 @@
 //      files and run the suites to try mutations.
 //   3. When it is done, every file outside the task folder is put back to HEAD. If that fails, the step
 //      fails, listing the files: it never sends the task back on top of a dirty tree.
-//   4. If it approves, the step is done, and the loop merges the task (Git: Merging to main).
+//   4. If it approves, the step is done, and the loop opens a pull request for the task (Git: Opening pull request).
 //   5. If it finds issues after maxGoBacks go-backs (both reviewers together), the step fails.
 //   6. Otherwise each logic issue (every kind but code-quality and test-tampering) is proven by a failing
 //      test (modules/test-writing/finding-tests.js), with the same guidelines as the "Write failing tests"

@@ -28,10 +28,10 @@ function register() {
   // The task's commits for the sidebar: { result: [{ sha, subject }] }.
   ipcMain.handle("git:commits", (_event, task) => answer(() => ({ result: project.taskExists(task) ? git.taskCommits(task) : [] })));
 
-  // Every window refreshes its commit list after a commit or the merge.
+  // Every window refreshes its commit list after a commit.
   git.onCommit(() => {
     for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send("git:changed");
   });
 }
 
-module.exports = { register, completeAndMerge: git.completeAndMerge };
+module.exports = { register, completeAndOpenPullRequest: git.completeAndOpenPullRequest };

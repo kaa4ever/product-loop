@@ -5,8 +5,8 @@ contextBridge.exposeInMainWorld("work", {
   listTasks: () => ipcRenderer.invoke("list-tasks"),
   // Saves the order of the ready tasks: their folder names, top to bottom.
   saveReadyOrder: (names) => ipcRenderer.invoke("save-ready-order", names),
-  // Moves a ready task whose steps all passed to the completed folder, commits it on the task branch and merges
-  // the branch into main. Resolves with { task: "completed/name" } or { error } (with task once moved).
+  // Moves a ready task whose steps all passed to the completed folder, commits it on the task branch and opens a
+  // pull request into main. Resolves with { task: "completed/name", pullRequest } or { error } (with task once moved).
   completeTask: (task) => ipcRenderer.invoke("complete-task", task),
   // Asks for confirmation, then deletes a draft or ready task ("status/name").
   deleteTask: (task) => ipcRenderer.invoke("delete-task", task),
@@ -115,10 +115,10 @@ contextBridge.exposeInMainWorld("work", {
     saveItems: (task, data) => ipcRenderer.invoke("uat:save-items", task, data),
   },
   handover: {
-    // Leaves handover notes for a task that was just completed ("completed/name"), once: { result: { notes } }
-    // or { error }. The notes are saved in the task folder either way (none when it failed).
+    // Leaves handover notes for a task that was just completed ("completed/name"), once: { result: { notes, pullRequest } }
+    // or { error, pullRequest }. The notes are saved in the task folder either way (none when it failed).
     run: (task) => ipcRenderer.invoke("handover:run", task),
-    // The handover saved for a task: { result: { notes } }, or { result: null } for a task completed before it existed.
+    // The handover saved for a task: { result: { notes, pullRequest } }, or { result: null } for a task completed before it existed.
     items: (task) => ipcRenderer.invoke("handover:items", task),
   },
   git: {
@@ -131,7 +131,7 @@ contextBridge.exposeInMainWorld("work", {
     commit: (message) => ipcRenderer.invoke("git:commit", message),
     // The task's commits, oldest first: { result: [{ sha, subject }] }.
     commits: (task) => ipcRenderer.invoke("git:commits", task),
-    // Calls fn after each commit or merge the app makes.
+    // Calls fn after each commit the app makes.
     onChanged: (fn) => ipcRenderer.on("git:changed", () => fn()),
   },
   services: {

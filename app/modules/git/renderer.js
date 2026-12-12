@@ -5,10 +5,10 @@
 //   checkout     "Git: Checking out task branch"   after a green Run test suite
 //   commitTests  "Git: Committing"                 after Write failing tests: "Write failing tests"
 //   commitImpl   "Git: Committing"                 after Implement: "<prefix>Implement", what is left
-//   merge        "Git: Merging to main"            before Handover: "Complete task", then the squash commit on main
+//   merge        "Git: Opening pull request"       before Handover: "Complete task", push, the pull request, the task folder on main
 // Each step's state: idle, working, done or failed. A failed git step does not block the loop: the play
 // button runs it again (e.g. after the user cleaned up the project).
-// These steps never write to the task folder (no logs or saved items), so the merge leaves main clean.
+// These steps never write to the task folder (no logs or saved items), so main is clean once the pull request is open.
 import { onTaskOpened, onTaskLoad } from "../testing/renderer.js";
 import { createStore, shell, runChat, isCompleted } from "../../ui/shell.js";
 
@@ -84,9 +84,9 @@ export const commitStep = (key, message) =>
     return { note: data.sha ? message : "Nothing to commit" };
   });
 
-// Git: Merging to main. Moves the task to the completed folder, commits that ("Complete task") and merges
-// the task branch into main (see completeAndMerge in modules/git/main.js). Resolves with
-// { state, task } (task: "completed/name" once the folder was moved).
+// Git: Opening pull request. Moves the task to the completed folder, commits that ("Complete task"), pushes the task branch
+// and opens a pull request into main (see completeAndOpenPullRequest in shared/git.js). Resolves with
+// { state, task, pullRequest } (task: "completed/name" once the folder was moved; pullRequest: its URL).
 export async function mergeTask(task) {
   set("merge", "working");
   let data;
@@ -96,13 +96,13 @@ export async function mergeTask(task) {
     data = { error: e.message };
   }
   if (data.error) {
-    runChat.say("error", "Could not merge the task into main: " + data.error);
+    runChat.say("error", "Could not open the pull request: " + data.error);
     set("merge", "failed", { error: data.error });
   } else {
     set("merge", "done");
   }
   refreshCommits();
-  return { state: store.run.get().merge, task: data.task || null };
+  return { state: store.run.get().merge, task: data.task || null, pullRequest: data.pullRequest || null };
 }
 
 // A halted task continues on its own branch: checks it out if another branch is checked out. When the task

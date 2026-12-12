@@ -5,7 +5,7 @@
 // This file starts the app and wires up the modules. Each step of the product loop
 // is a module in modules/<name>/: main.js (main process), renderer.js (window state and
 // actions) and components/ (window components, one per file).
-const { app, BrowserWindow, ipcMain, dialog } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const project = require("./shared/project");
@@ -45,10 +45,11 @@ ipcMain.handle("save-ready-order", (_event, names) => {
   }
 });
 
-// Git: Merging to main. Moves a ready task ("ready/name") whose steps all passed to the completed folder,
-// without asking, commits that on the task branch and merges the branch into main (modules/git/main.js).
-// Resolves with { task: "completed/name" } or { error } (with task when the folder was moved).
-ipcMain.handle("complete-task", (_event, task) => gitSteps.completeAndMerge(task));
+// Git: Opening pull request. Moves a ready task ("ready/name") whose steps all passed to the completed folder,
+// without asking, commits that on the task branch, pushes it and opens a pull request into main, then commits
+// the completed task folder on main (modules/git/main.js). Resolves with { task: "completed/name", pullRequest }
+// or { error } (with task when the folder was moved).
+ipcMain.handle("complete-task", (_event, task) => gitSteps.completeAndOpenPullRequest(task));
 
 // Deletes a draft or ready task ("status/name") and its folder, after a warning dialog.
 // Resolves with { deleted: true }, { cancelled: true } or { error }.
@@ -184,6 +185,11 @@ app.whenReady().then(async () => {
     backgroundColor: "#1f1f1f",
     titleBarStyle: "hiddenInset",
     webPreferences: { preload: path.join(__dirname, "preload.js") },
+  });
+  // Links opened from the window (e.g. the task's pull request in Handover) open in the browser, never in the app.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    return { action: "deny" };
   });
   win.loadFile(path.join(__dirname, "index.html"));
   if (process.argv.includes("--dev")) watchForChanges(win);

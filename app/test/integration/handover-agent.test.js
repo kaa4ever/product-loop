@@ -1,5 +1,5 @@
 // Integration tests for the handover agent (modules/handover/handover.js) against a fake `claude` CLI, in a
-// temporary git project where the task was just merged into main, with main checked out.
+// temporary git project whose task was just opened as a pull request (against a fake `gh`), with main checked out.
 const { test, beforeEach, afterEach, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
@@ -7,8 +7,10 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { installFakeClaude, flag } = require("./fake-claude");
+const { installFakeGh } = require("./fake-gh");
 
 const fake = installFakeClaude();
+const gh = installFakeGh();
 const project = require("../../shared/project");
 const gitRepo = require("../../shared/git");
 const { runHandover } = require("../../modules/handover/handover");
@@ -36,13 +38,20 @@ beforeEach(() => {
   write(`.product-loop/tasks/${task}/1-specification.md`, spec);
   git("add", ".");
   git("commit", "-q", "-m", "first");
+  execFileSync("git", ["init", "-q", "--bare", dir + "-origin.git"]);
+  git("remote", "add", "origin", dir + "-origin.git");
 });
 
 afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(dir + "-origin.git", { recursive: true, force: true });
+  gh.reset();
 });
 
-after(() => fake.cleanup());
+after(() => {
+  fake.cleanup();
+  gh.cleanup();
+});
 
 const streamed = (structured) =>
   JSON.stringify({ type: "result", is_error: false, structured_output: structured, session_id: "" }) + "\n";
@@ -58,14 +67,20 @@ test("the handover prompt lists only the files the task branch changed, not late
   git("add", "-A");
   git("commit", "-q", "-m", "Another task");
   git("checkout", "-q", "task/greet");
-  // The task is merged into main, which stays checked out.
-  assert.deepEqual(gitRepo.completeAndMerge(task), { task: completed });
+  // The task's pull request is opened, and main is checked out.
+  assert.deepEqual(gitRepo.completeAndOpenPullRequest(task), { task: completed, pullRequest: "https://github.com/acme/app/pull/1" });
   assert.equal(gitRepo.currentBranch(), "main");
   write("scratch.txt", "an untracked file\n");
 
   fake.queue([{ stdout: streamed({ notes: ["Set GREETING before rolling out."] }) }]);
   const answer = await runHandover(completed);
-  assert.deepEqual(answer, { result: { notes: ["Set GREETING before rolling out."] } });
+  assert.deepEqual(answer, { result: { notes: ["Set GREETING before rolling out."], pullRequest: "https://github.com/acme/app/pull/1" } });
+  assert.deepEqual(
+    JSON.parse(fs.readFileSync(file(`.product-loop/tasks/${completed}/6-handover.json`), "utf8")),
+    { notes: ["Set GREETING before rolling out."], pullRequest: "https://github.com/acme/app/pull/1" },
+    "the notes are saved with the pull request",
+  );
+  assert.equal(git("status", "--porcelain").trim(), "", "the handover is committed on main");
 
   const [call] = fake.calls();
   const prompt = flag(call.args, "-p");

@@ -1,5 +1,5 @@
 // Code Review: state and actions for the "Code Review" step (components/ReviewStep.js).
-// It runs as part of the loop (modules/loop/) after the "UA Testing" step is done; "Git: Merging to main" follows.
+// It runs as part of the loop (modules/loop/) after the "UA Testing" step is done; "Git: Opening pull request" follows.
 // A fresh reviewer agent does a code review: bugs, code that needs a refactoring, best practices, and tests that could pass while the behaviour is wrong. It changes nothing:
 // when it finds issues, the step ends "sent back" and the loop goes back to Implement, which builds them; then
 // UA Testing and this step run again (reopen). After maxGoBacks go-backs, issues fail the step.
@@ -68,7 +68,7 @@ api.onProgress((p) => {
 });
 
 // Called with the task ("ready/name") right after it was reviewed and approved, open or in the background.
-// The loop's last step, Git: Merging to main, follows it.
+// The loop's last git step, Git: Opening pull request, follows it.
 const doneListeners = new Set();
 export const onReviewed = (fn) => doneListeners.add(fn);
 

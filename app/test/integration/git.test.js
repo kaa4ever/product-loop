@@ -1,12 +1,15 @@
 // Integration tests for git in the task cycle (shared/git.js), in a temporary git repository:
 // the clean check, the task branch, the runner's commits, the rollbacks that keep the task folder,
-// the commit list for the sidebar, and the merge into main.
-const { test, beforeEach, afterEach } = require("node:test");
+// the commit list for the sidebar, and the pull request into main (against a fake `gh`).
+const { test, beforeEach, afterEach, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { installFakeGh } = require("./fake-gh");
+
+const gh = installFakeGh();
 const project = require("../../shared/project");
 const git = require("../../shared/git");
 
@@ -43,7 +46,11 @@ afterEach(() => {
     fs.chmodSync(file("src/locked"), 0o755);
   } catch {}
   fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(dir + "-origin.git", { recursive: true, force: true });
+  gh.reset();
 });
+
+after(() => gh.cleanup());
 
 // --- Git: Verifying clean branch ----------------------------------------------------
 
@@ -208,9 +215,23 @@ test("the files changed since the base commit leave out the .product-loop folder
   assert.deepEqual(git.changedSinceBase(task), ["src/b.js", "src/c.js"]);
 });
 
-// --- Merging and the commit list ------------------------------------------------------
+// --- Opening the pull request and the commit list ----------------------------------------
 
-test("completing a task commits the move to completed, squashes the branch into one commit on main, keeps the branch and leaves main clean", () => {
+// A bare repository as the project's origin, so the task branch can be pushed.
+function addOrigin() {
+  const origin = path.join(dir, "..", path.basename(dir) + "-origin.git");
+  execFileSync("git", ["init", "-q", "--bare", origin]);
+  sh("remote", "add", "origin", origin);
+  return origin;
+}
+const onOrigin = (branch) => execFileSync("git", ["--git-dir", path.join(dir, "..", path.basename(dir) + "-origin.git"), "rev-parse", branch]).toString().trim();
+const ghCalls = (command) => gh.calls().filter((args) => args[0] === "pr" && args[1] === command);
+const completed = "completed/11-git-task-branches";
+
+// Runs the task up to the last git step: a test and the code on its branch, a log and a report uncommitted.
+function buildTask() {
+  write(taskFile("1-specification.md"), "# Git task branches\n\nBranches.\n");
+  sh("commit", "-q", "-am", "spec");
   git.checkoutTaskBranch(task);
   write("test/a.test.js", "t\n");
   git.commit("Write failing tests");
@@ -218,25 +239,89 @@ test("completing a task commits the move to completed, squashes the branch into 
   git.commit("Implement");
   write(taskFile("logs/reviewer.log"), "review\n");
   write(taskFile("5-review.md"), "# Review\n");
+}
 
-  const answer = git.completeAndMerge(task);
-  assert.deepEqual(answer, { task: "completed/11-git-task-branches" });
+test("completing a task pushes its branch, opens a pull request into main and moves only the task folder to completed on main", () => {
+  addOrigin();
+  buildTask();
+  const mainBefore = sh("rev-parse", "main").trim();
+
+  const answer = git.completeAndOpenPullRequest(task);
+  assert.deepEqual(answer, { task: completed, pullRequest: "https://github.com/acme/app/pull/1" });
+
+  // The branch: "Complete task" with the moved folder, pushed.
+  assert.equal(sh("log", "-1", "--format=%s", "task/git-task-branches").trim(), "Complete task");
+  assert.equal(onOrigin("task/git-task-branches"), sh("rev-parse", "task/git-task-branches").trim(), "the branch is pushed");
+  const [create] = ghCalls("create");
+  const flag = (name) => create[create.indexOf(name) + 1];
+  assert.equal(flag("--base"), "main");
+  assert.equal(flag("--head"), "task/git-task-branches");
+  assert.equal(flag("--title"), "Git task branches", "titled after the spec's heading");
+  assert.match(flag("--body"), /- Write failing tests\n- Implement\n- Complete task/, "the body lists the task's commits");
+
+  // main: checked out and clean, with the task folder moved, but not the task's code.
   assert.equal(git.currentBranch(), "main");
   assert.equal(status(), "", "main is clean, so the next task passes the clean check");
   assert.equal(git.checkClean(), null);
-  const before = sh("rev-parse", "task/git-task-branches~3").trim();
-  assert.equal(sh("rev-parse", "main~1").trim(), before, "one commit on main for the whole task");
-  assert.equal(sh("log", "-1", "--format=%P").trim().split(" ").length, 1, "a squash commit, with one parent");
-  assert.equal(sh("log", "-1", "--format=%s").trim(), "Merge task/git-task-branches");
-  assert.match(sh("log", "-1", "--format=%b"), /- Write failing tests\n- Implement\n- Complete task/, "the body lists the task's commits");
-  assert.equal(read("src/a.js"), "built\n");
-  assert.ok(exists(taskFile("logs/reviewer.log", "completed/11-git-task-branches")));
-  assert.ok(exists(taskFile(".completed", "completed/11-git-task-branches")));
+  assert.equal(sh("rev-parse", "main~1").trim(), mainBefore, "one commit on main");
+  assert.equal(sh("log", "-1", "--format=%s").trim(), "Complete task/git-task-branches");
+  assert.match(sh("log", "-1", "--format=%b"), /Pull request: https:\/\/github.com\/acme\/app\/pull\/1/);
+  assert.deepEqual(sh("diff", "--name-only", "main~1", "main", "--", ".", ":(exclude).product-loop").trim(), "", "no code changes on main");
+  assert.equal(read("src/a.js"), "a\n");
+  assert.equal(exists("test/a.test.js"), false);
   assert.equal(exists(taskFile("1-specification.md")), false, "the ready folder is gone");
+  assert.ok(exists(taskFile("logs/reviewer.log", completed)));
+  assert.ok(exists(taskFile(".completed", completed)));
+  assert.equal(git.readPullRequest(completed), "https://github.com/acme/app/pull/1");
   sh("rev-parse", "--verify", "task/git-task-branches"); // the branch is kept
 
-  const list = git.taskCommits("completed/11-git-task-branches").map((c) => c.subject);
-  assert.deepEqual(list, ["Write failing tests", "Implement", "Complete task", "Merge task/git-task-branches"]);
+  // Merging the pull request later (a squash merge, as on GitHub) has no conflicts, also after the handover's commit.
+  write(taskFile("6-handover.json", completed), "{}\n");
+  git.commit("Handover");
+  sh("merge", "-q", "--squash", "task/git-task-branches");
+  sh("commit", "-q", "-m", "Squashed pull request");
+  assert.equal(read("src/a.js"), "built\n");
+  assert.equal(read(taskFile("6-handover.json", completed)), "{}\n");
+  assert.equal(status(), "");
+
+  assert.deepEqual(git.taskCommits(completed).map((c) => c.subject), ["Write failing tests", "Implement", "Complete task"]);
+});
+
+test("when the pull request cannot be opened, the step fails on the task branch, and running it again reuses what was done", () => {
+  addOrigin();
+  buildTask();
+  gh.fail("HTTP 401: Bad credentials");
+
+  const failed = git.completeAndOpenPullRequest(task);
+  assert.equal(failed.task, completed);
+  assert.match(failed.error, /gh pr list failed: HTTP 401: Bad credentials/);
+  assert.equal(git.currentBranch(), "task/git-task-branches", "the task branch stays checked out");
+  assert.equal(sh("log", "-1", "--format=%s").trim(), "Complete task");
+
+  gh.reset();
+  const again = git.completeAndOpenPullRequest(task);
+  assert.deepEqual(again, { task: completed, pullRequest: "https://github.com/acme/app/pull/1" });
+  assert.deepEqual(subjects("main~1..task/git-task-branches").filter((s) => s === "Complete task"), ["Complete task"], "the move is committed once");
+  assert.equal(git.currentBranch(), "main");
+  assert.equal(status(), "");
+});
+
+test("running the step again while a pull request is already open for the branch reuses it", () => {
+  addOrigin();
+  buildTask();
+  fs.writeFileSync(path.join(gh.dir, "prs.json"), JSON.stringify({ "task/git-task-branches": "https://github.com/acme/app/pull/7" }));
+
+  assert.deepEqual(git.completeAndOpenPullRequest(task), { task: completed, pullRequest: "https://github.com/acme/app/pull/7" });
+  assert.equal(ghCalls("create").length, 0, "no second pull request");
+});
+
+test("without a remote named origin, the step fails before a pull request is opened", () => {
+  buildTask();
+  const answer = git.completeAndOpenPullRequest(task);
+  assert.equal(answer.task, completed);
+  assert.match(answer.error, /Could not push task\/git-task-branches to origin/);
+  assert.equal(gh.calls().length, 0);
+  assert.equal(git.currentBranch(), "task/git-task-branches");
 });
 
 test("the commit list is empty before the branch exists, and lists only the task's commits", () => {
@@ -247,24 +332,6 @@ test("the commit list is empty before the branch exists, and lists only the task
   write("src/a.js", "x\n");
   git.commit("Implement");
   assert.deepEqual(git.taskCommits(task).map((c) => c.subject), ["Write failing tests", "Implement"]);
-});
-
-test("a merge with conflicts stops with an error and leaves main mid-merge and the branch in place", () => {
-  git.checkoutTaskBranch(task);
-  write("src/a.js", "from the task\n");
-  git.commit("Implement");
-  sh("checkout", "-q", "main");
-  write("src/a.js", "changed on main\n");
-  sh("commit", "-q", "-am", "meanwhile");
-  sh("checkout", "-q", "task/git-task-branches");
-
-  const answer = git.completeAndMerge(task);
-  assert.equal(answer.task, "completed/11-git-task-branches");
-  assert.match(answer.error, /conflicts[\s\S]*src\/a.js/);
-  assert.equal(git.currentBranch(), "main");
-  assert.ok(exists(".git/SQUASH_MSG"), "main is left mid-merge");
-  assert.match(read(".git/SQUASH_MSG"), /^Merge task\/git-task-branches\n[\s\S]*Task-Branch-Tip: /, "the commit message is ready for the user's commit");
-  assert.match(read("src/a.js"), /<<<<<<<.*\n/);
 });
 
 // --- Reverting a task ----------------------------------------------------------------

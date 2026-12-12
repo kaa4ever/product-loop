@@ -9,3 +9,4 @@
 #handover-step:not([data-state="done"]) .step-icon { background: rgba(255, 255, 255, 0.05); color: var(--muted); }
 .handover-notes { margin: 0; padding-left: 104px; display: flex; flex-direction: column; gap: 6px; }
 .handover-empty { margin: 0; color: var(--muted); font-style: italic; }
+.handover-pull-request a { color: inherit; text-decoration: underline; word-break: break-all; }

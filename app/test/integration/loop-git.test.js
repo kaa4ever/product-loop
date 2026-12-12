@@ -189,7 +189,7 @@ test("the git mini steps are shown between the steps, in the order of the loop",
   assert.equal($("#git-verify-step h2").textContent, "Git: Verifying clean branch");
   assert.equal($("#git-checkout-step h2").textContent, "Git: Checking out task branch");
   assert.equal($("#git-commit-tests-step h2").textContent, "Git: Committing");
-  assert.equal($("#git-merge-step h2").textContent, "Git: Merging to main");
+  assert.equal($("#git-merge-step h2").textContent, "Git: Opening pull request");
   assert.equal($("#services-step h2").textContent, "Starting services");
 });
 

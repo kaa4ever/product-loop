@@ -1,11 +1,12 @@
-// Handover: the last step of the loop, right after "Git: Merging to main". It runs once, on its own, for the
+// Handover: the last step of the loop, right after "Git: Opening pull request". It runs once, on its own, for the
 // task that was just completed ("completed/name"), and cannot be run again:
 //   1. A fresh "handover" agent reads the task's code diff (its base commit to its branch, shared/git.js) and,
 //      when in doubt, the other agents' reports and logs in the task folder (prompts/7-1-handover.md).
 //   2. It answers with a short list of notes for the user, e.g. env vars to set before rolling out.
 //   3. Every file outside the task folder is put back to HEAD: the agent changes nothing.
-//   4. The notes are saved in <task folder>/6-handover.json ({ notes }), also when the agent fails (no notes),
-//      and committed on main ("Handover"), so main stays clean for the next task.
+//   4. The notes are saved in <task folder>/6-handover.json ({ notes, pullRequest }), also when the agent fails
+//      (no notes), with the URL of the task's pull request (shared/git.js), and committed on main ("Handover"),
+//      so main stays clean for the next task.
 // A task completed before this step existed has no saved handover (readHandover gives null).
 // No Electron here, so it can be tested on its own; main.js connects it to the window.
 const fs = require("node:fs");
@@ -29,19 +30,20 @@ const handoverSchema = {
 
 const handoverFile = (task) => path.join(taskPath(task), handoverFileName);
 
-// The handover saved for a task ("completed/name"): { notes }, or null when it has none.
+// The handover saved for a task ("completed/name"): { notes, pullRequest } (pullRequest: its URL, or null for a
+// task merged into main by an earlier version of the app), or null when it has none.
 function readHandover(task) {
   if (!taskExists(task)) return null;
   try {
     const data = JSON.parse(fs.readFileSync(handoverFile(task), "utf8"));
-    return Array.isArray(data?.notes) ? { notes: data.notes } : null;
+    return Array.isArray(data?.notes) ? { notes: data.notes, pullRequest: typeof data.pullRequest === "string" ? data.pullRequest : null } : null;
   } catch {
     return null;
   }
 }
 
-function saveHandover(task, notes) {
-  fs.writeFileSync(handoverFile(task), JSON.stringify({ notes }, null, 2) + "\n");
+function saveHandover(task, notes, pullRequest) {
+  fs.writeFileSync(handoverFile(task), JSON.stringify({ notes, pullRequest }, null, 2) + "\n");
 }
 
 // The notes as the agent gave them, trimmed, without empty ones.
@@ -77,17 +79,18 @@ function commitHandover() {
   }
 }
 
-// Runs the handover for a completed task ("completed/name"). Resolves with { result: { notes } } or { error };
-// the notes are saved either way (none when the agent failed).
+// Runs the handover for a completed task ("completed/name"). Resolves with { result: { notes, pullRequest } } or
+// { error, pullRequest }; the notes are saved either way (none when the agent failed), with the pull request.
 async function runHandover(task) {
   if (!String(task).startsWith("completed/") || !taskExists(task)) return { error: `No completed task named ${task}` };
+  const pullRequest = gitRepo.readPullRequest(task);
   let outcome;
   try {
-    outcome = { result: { notes: await askForNotes(task) } };
+    outcome = { result: { notes: await askForNotes(task), pullRequest } };
   } catch (e) {
-    outcome = { error: e.message };
+    outcome = { error: e.message, pullRequest };
   }
-  saveHandover(task, outcome.result?.notes || []);
+  saveHandover(task, outcome.result?.notes || [], pullRequest);
   commitHandover();
   return outcome;
 }

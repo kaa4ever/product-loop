@@ -1,6 +1,7 @@
-// Integration tests for the Handover step (modules/loop/): once "Git: Merging to main" finishes, the task runner
+// Integration tests for the Handover step (modules/loop/): once "Git: Opening pull request" finishes, the task runner
 // runs a handover agent on its own. It reads the task's code diff and leaves the user a short list of notes about
-// the new feature (e.g. env vars to set before rolling out). The step is the last one, below the merge, looks like
+// the new feature (e.g. env vars to set before rolling out), under a link to the task's pull request. The step is
+// the last one, below the pull request, looks like
 // the task specification step, is expanded by default, and clicking it collapses it. With no notes, or when the
 // agent fails, it says "Nothing to hand over". It cannot be run again. Tasks completed before the feature existed
 // have no Handover step.
@@ -8,9 +9,9 @@
 // window makes to an agent or to git is recorded in `calls`, in order; agent runs are answered by hand.
 // The fake handover API, as the main process has it:
 //   handover.run(task)    runs the handover agent for the completed task ("completed/name"). Resolves with
-//                         { result: { notes: [string] } } or { error }. The main process saves the notes in the
-//                         task folder ({ notes: [] } when the agent failed).
-//   handover.items(task)  the handover saved for a task: { result: { notes } }, or { result: null } when the task
+//                         { result: { notes: [string], pullRequest } } or { error, pullRequest }. The main process
+//                         saves the notes in the task folder ({ notes: [] } when the agent failed).
+//   handover.items(task)  the handover saved for a task: { result: { notes, pullRequest } }, or { result: null } when the task
 //                         has none (it was completed before this feature existed).
 const { test, before, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
@@ -72,7 +73,7 @@ const handoverApi = {
     calls.push(`handover:${t}`);
     return new Promise((resolve) => {
       handoverApi.pending = (data) => {
-        saved[t] = { notes: data?.result?.notes || [] };
+        saved[t] = { notes: data?.result?.notes || [], pullRequest: data?.result?.pullRequest || data?.pullRequest || null };
         resolve(data);
       };
     });
@@ -233,7 +234,7 @@ test("once the merge to main finishes, the handover agent runs for the completed
   assert.equal(calls.filter((c) => c.startsWith("handover")).length, 1, "the handover agent runs once");
   assert.equal(shell.get().active, completedTask);
   const ids = $$(".steps > .step").map((el) => el.id).filter(Boolean);
-  assert.equal(ids.at(-1), "handover-step", "Handover is the last step, below Git: Merging to main");
+  assert.equal(ids.at(-1), "handover-step", "Handover is the last step, below Git: Opening pull request");
   assert.equal(textOf(handoverStep().querySelector(".step-head h2")), "Handover");
   assert.equal(isExpanded(), true, "the step is expanded by default");
   assert.deepEqual(itemsOf(handoverStep()), notes, "the notes are shown as a list");
@@ -255,6 +256,41 @@ test("while the handover agent runs, the Handover step shows nothing and the loo
   await answer(handoverApi, { result: { notes } });
   await run;
   assert.equal(ended, true);
+});
+
+test("the Handover step links to the task's pull request above the notes, also after the task is opened again", async () => {
+  const pullRequest = "https://github.com/acme/app/pull/12";
+  const { run } = await runToHandover();
+  await answer(handoverApi, { result: { notes, pullRequest } });
+  await run;
+  await settle();
+
+  const items = itemsOf(handoverStep());
+  assert.equal(items[0], `Review and merge the pull request: ${pullRequest}`, "the pull request comes first");
+  assert.deepEqual(items.slice(1), notes);
+  const link = handoverStep().querySelector("li a");
+  assert.equal(link.getAttribute("href"), pullRequest);
+  assert.equal(link.getAttribute("target"), "_blank", "it opens in the browser");
+  click(link);
+  await settle();
+  assert.equal(isExpanded(), true, "clicking the link does not collapse the step");
+
+  await testing.open("ready/4-dark-mode");
+  await settle();
+  await testing.open(completedTask);
+  await settle();
+  assert.equal(itemsOf(handoverStep())[0], `Review and merge the pull request: ${pullRequest}`, "the saved pull request is shown");
+});
+
+test("with a pull request and no notes, the Handover step shows only the link", async () => {
+  const pullRequest = "https://github.com/acme/app/pull/3";
+  const { run } = await runToHandover();
+  await answer(handoverApi, { error: "The handover agent crashed.", pullRequest });
+  await run;
+  await settle();
+
+  assert.deepEqual(itemsOf(handoverStep()), [`Review and merge the pull request: ${pullRequest}`]);
+  assert.ok(!textOf(handoverStep()).includes("Nothing to hand over"));
 });
 
 test("clicking the Handover step collapses it, and clicking it again expands it", async () => {

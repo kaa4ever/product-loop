@@ -1,6 +1,7 @@
 // Handover: state and actions for the "Handover" step (components/HandoverStep.js), the last step of the loop.
-// It runs on its own right after "Git: Merging to main", once, for the task that was just completed: the handover
-// agent leaves the user a short list of notes (see handover.js). It cannot be run again.
+// It runs on its own right after "Git: Opening pull request", once, for the task that was just completed: the handover
+// agent leaves the user a short list of notes (see handover.js), under a link to the task's pull request.
+// It cannot be run again.
 // The notes belong to the completed task: they are shown only while it is open, and saved in its folder, so
 // opening it later shows them. A task completed before this step existed has no Handover step.
 import { onTaskLoad } from "../testing/renderer.js";
@@ -12,15 +13,16 @@ export const store = createStore({
   shown: true, // false for a task completed before this step existed
   state: "idle", // idle, working or done
   notes: [], // the handover notes, once done
+  pullRequest: null, // the URL of the task's pull request, once done (null for a task merged by an earlier version)
   open: true, // whether the notes are shown under the step: expanded by default
 }, { run: true });
 
 // The running loop's handover: the ready task ("ready/name") it ran for, and its state (idle, working or done).
-// The loop reads it, not the store: once the merge has moved the task to Completed, the store's run view
+// The loop reads it, not the store: once the last git step has moved the task to Completed, the store's run view
 // reaches whichever task is open.
 let ran = { task: null, state: "idle" };
 
-// "ready/name" -> "completed/name": where the merge moved the task.
+// "ready/name" -> "completed/name": where the last git step moved the task.
 const completedName = (task) => `completed/${String(task).split("/")[1]}`;
 
 // The completed task ("completed/name") whose handover runs, if any.
@@ -42,10 +44,10 @@ async function askForNotes(task) {
   try {
     const data = await api.run?.(task);
     if (data?.error) runChat.say("error", "The handover failed: " + data.error);
-    return data?.result?.notes || [];
+    return { notes: data?.result?.notes || [], pullRequest: data?.result?.pullRequest || data?.pullRequest || null };
   } catch (e) {
     runChat.say("error", "The handover failed: " + e.message);
-    return [];
+    return { notes: [], pullRequest: null };
   }
 }
 
@@ -54,15 +56,15 @@ export function forgetHandover() {
   ran = { task: null, state: "idle" };
 }
 
-// Runs the handover for the running ready task ("ready/name"), which the merge has just completed.
+// Runs the handover for the running ready task ("ready/name"), which the last git step has just completed.
 // Resolves with the step's state afterwards: always done, as a failed handover leaves no notes.
 export async function handOver(task) {
   const completed = completedName(task);
   ran = { task, state: "working" };
-  showOn(completed, { state: "working", notes: [] });
-  const notes = await askForNotes(completed);
+  showOn(completed, { state: "working", notes: [], pullRequest: null });
+  const { notes, pullRequest } = await askForNotes(completed);
   ran = { task, state: "done" };
-  showOn(completed, { state: "done", notes });
+  showOn(completed, { state: "done", notes, pullRequest });
   return "done";
 }
 
@@ -73,7 +75,7 @@ async function openedState(task) {
   if (task === handingOver()) return { state: "working" };
   const saved = await savedHandover(task);
   if (!saved) return { shown: false, state: "done" };
-  return { state: "done", notes: saved.notes };
+  return { state: "done", notes: saved.notes, pullRequest: saved.pullRequest || null };
 }
 
 async function savedHandover(task) {

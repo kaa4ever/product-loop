@@ -3,8 +3,8 @@
 // starts at the beginning the first time, and later picks up at the first step that is not done:
 // one that failed, or one that was paused.
 // Git is part of the loop (modules/git/): the task is checked for a clean main, runs on its own branch
-// task/<short-name>, is committed after the steps that change code, and is merged into main as the last
-// step. A halted task continues on its branch: the clean check and the branch checkout do not run again.
+// task/<short-name>, is committed after the steps that change code, and is opened as a pull request into main
+// as the last git step. A halted task continues on its branch: the clean check and the branch checkout do not run again.
 // Pausing stops the step that is running (its agent and the commands it started). Implement undoes its
 // commits and changes; UA Testing and Code Review put all files back. The step runs again from its
 // start when the loop continues.
@@ -15,7 +15,7 @@
 // To add a step: add it to `steps`, with run(task) resolving with the step's state afterwards.
 // Starting services (modules/services/) runs every time the loop starts, before Run test suite, and checks the
 // services again before each later step that runs the tests (needsServices): one that stopped is started again.
-// When Git: Merging to main passes, the task has moved to the completed folder, and stays open there, read-only
+// When Git: Opening pull request passes, the task has moved to the completed folder, and stays open there, read-only
 // (nothing runs from a completed task). The last step, Handover (modules/handover/), then leaves the user notes
 // about the completed task, once.
 // One loop runs at a time. While it runs, the user can open other tasks: the loop keeps going in the
@@ -110,7 +110,7 @@ export const steps = [
     run: (task) => review(task),
     stop: stopReviewing,
   },
-  gitStep("merge", "Git: Merging to main", (task) => completeTask(task)),
+  gitStep("merge", "Git: Opening pull request", (task) => completeTask(task)),
   {
     name: "Handover",
     done: (at = view) => at(handover).state === "done",
@@ -121,8 +121,8 @@ export const steps = [
   },
 ];
 
-// The steps that must be done before the task is merged into main.
-const stepsBeforeMerge = steps.slice(0, steps.findIndex((s) => s.name === "Git: Merging to main"));
+// The steps that must be done before the pull request is opened.
+const stepsBeforeMerge = steps.slice(0, steps.findIndex((s) => s.name === "Git: Opening pull request"));
 
 export const store = createStore({
   running: false, // the loop is working through the steps
@@ -193,7 +193,7 @@ async function runSteps(task) {
     }
     current = step;
     const state = await step.run(task);
-    // The merge lets go of a task's parked state as it moves to Completed, so its answer counts too.
+    // Opening the pull request lets go of a task's parked state as it moves to Completed, so its answer counts too.
     if (state === "done" || step.done(ofRun)) continue;
     if (state === "sent-back") {
       goBackToImplement(step === steps.find((s) => s.name === "Code Review") ? "review" : "uat");
@@ -252,15 +252,15 @@ export function toggleLoop() {
   else startLoop();
 }
 
-// Git: Merging to main, the step before Handover. Moves the running ready task ("ready/name") to the completed folder,
-// commits that on the task branch and merges the branch into main (see mergeTask in modules/git/), then shows
+// Git: Opening pull request, the step before Handover. Moves the running ready task ("ready/name") to the completed folder,
+// commits that on the task branch and opens a pull request into main (see mergeTask in modules/git/), then shows
 // a completed icon on it in the task list. If it is open, it stays open, with its steps as they are, under
 // its new name. Resolves with the step's state.
 export async function completeTask(task) {
   if (!String(task).startsWith("ready/") || !stepsBeforeMerge.every((s) => s.done(ofRun))) return git.run.get().merge;
-  const { state, task: completed } = await mergeTask(task);
+  const { state, task: completed, pullRequest } = await mergeTask(task);
   if (completed) {
-    if (state === "done") runChat.say("note", "All steps passed. The task was moved to Completed and merged into main.");
+    if (state === "done") runChat.say("note", `All steps passed. The task was moved to Completed and a pull request was opened: ${pullRequest}`);
     if (shell.get().active === task) shell.set({ active: completed });
     dropParked(task); // a completed task opens read-only, with all its steps passed
     if (state === "done") setStatus(completed, "completed");

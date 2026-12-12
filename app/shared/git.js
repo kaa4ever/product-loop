@@ -1,13 +1,13 @@
 // Git in the task cycle. Each ready task runs on its own branch, task/<short-name>, made from main.
-// The runner commits after the steps that change code (agents never commit), and squashes the branch into
-// one commit on main when the task is done. The commit on main the branch started from (the base)
+// The runner commits after the steps that change code (agents never commit), and opens a pull request for
+// the branch into main when the task is done (the user merges it). The commit on main the branch started from (the base)
 // is kept in the task folder (baseFileName), so the reviewers can diff the task's whole change set.
 // Rollbacks never touch the task folder: its logs, reports and pending rework are kept.
 // Everything is synchronous, so it also works while the app quits. No Electron here.
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
-const { projectDir, dataDir, taskPath, completeTask, readyOrderFile } = require("./project");
+const { projectDir, dataDir, taskPath, taskExists, completeTask, readyOrderFile } = require("./project");
 
 const mainBranch = "main";
 const baseFileName = ".git-base";
@@ -174,7 +174,7 @@ function commit(message, body = "") {
   return sha;
 }
 
-// Calls fn(sha) after each commit or merge the runner makes (e.g. to refresh the commit list in the window).
+// Calls fn(sha) after each commit the runner makes (e.g. to refresh the commit list in the window).
 const onCommit = (fn) => commitListeners.add(fn);
 
 // --- Rolling back ------------------------------------------------------------------------
@@ -331,7 +331,7 @@ function changedSinceBase(task) {
 }
 
 // The source files the task branch changed since its base commit (committed only, whatever is checked out),
-// relative to the project folder, outside the .product-loop folder. Used after the merge, with main checked out.
+// relative to the project folder, outside the .product-loop folder. Used once the pull request is open, with main checked out.
 function changedOnBranch(task) {
   const base = readBase(task);
   if (!base) return [];
@@ -344,60 +344,111 @@ function changedOnBranch(task) {
     .sort();
 }
 
-// --- Git: Merging to main ---------------------------------------------------------------
-// The trailer of the squash commit on main, naming the tip of the task branch it was made from, so the
-// commit list can find it (a squash commit has no link to the branch).
+// --- Git: Opening pull request ----------------------------------------------------------
+// The task's code reaches main through a pull request on GitHub, which the user reviews and merges: the app
+// never merges into main. While the pull request is open, main already holds the task folder in completed/
+// (the same files as on the branch), so the task list and the Ready queue see the task as done, and merging
+// the pull request later changes those files the same way on both sides (no conflicts).
+
+// The trailer of the squash commit on main of a task merged by an earlier version of the app, naming the tip
+// of the task branch it was made from, so the commit list can find it (a squash commit has no link to the branch).
 const tipTrailer = "Task-Branch-Tip";
 
-// Checks out main and squashes the task branch into one commit on main ("Merge task/<short-name>", with the
-// branch's commits in its body). main stays checked out and the task branch is kept. On conflicts everything
-// is left as it is (main mid-merge, with the commit message ready), for the user to resolve and commit.
-function mergeTaskBranch(task) {
+// The file in a completed task's folder with the URL of its pull request.
+const pullRequestFileName = ".pull-request";
+
+// The URL of the pull request opened for a completed task, or null.
+function readPullRequest(task) {
+  try {
+    return fs.readFileSync(path.join(taskPath(task), pullRequestFileName), "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+// Runs the GitHub CLI in the project folder.
+function gh(args) {
+  try {
+    return execFileSync("gh", args, { cwd: projectDir(), maxBuffer: 64 * 1024 * 1024, stdio: ["pipe", "pipe", "pipe"] }).toString();
+  } catch (e) {
+    if (e.code === "ENOENT") throw new Error("The GitHub CLI (gh) is needed to open the pull request: install it and run `gh auth login`.");
+    throw new Error(`gh ${args[0]} ${args[1]} failed: ${gitError(e)}`);
+  }
+}
+
+// The pull request's title: the first heading of the task's spec, or the branch name.
+function pullRequestTitle(task) {
+  try {
+    const heading = fs.readFileSync(path.join(taskPath(task), "1-specification.md"), "utf8").match(/^#\s+(.+)$/m);
+    if (heading) return heading[1].trim();
+  } catch {}
+  return branchName(task);
+}
+
+// Pushes the task branch to origin and opens a pull request into main, or finds the one already open for it
+// (when the step runs again). Returns its URL.
+function openPullRequest(task) {
   const branch = branchName(task);
+  try {
+    git(["push", "-q", "-u", "origin", `${branch}:${branch}`]);
+  } catch (e) {
+    throw new Error(`Could not push ${branch} to origin: ${gitError(e)}`);
+  }
+  const open = gh(["pr", "list", "--head", branch, "--base", mainBranch, "--state", "open", "--json", "url", "--jq", ".[0].url"]).trim();
+  if (open) return open;
+  const base = readBase(task);
+  const subjects = base ? git(["log", "--reverse", "--format=- %s", `${base}..${branch}`]).trim() : "";
+  const body = [`The Product Loop task \`${path.basename(taskPath(task))}\`.`, subjects && `Commits:\n\n${subjects}`].filter(Boolean).join("\n\n") + "\n";
+  const out = gh(["pr", "create", "--base", mainBranch, "--head", branch, "--title", pullRequestTitle(task), "--body", body]);
+  const url = out.trim().split("\n").reverse().find((line) => /^https?:\/\//.test(line.trim()));
+  if (!url) throw new Error(`gh pr create gave no pull request URL: ${out.trim().split("\n")[0]}`);
+  return url.trim();
+}
+
+// With the task branch checked out: checks out main and gives it the completed task folder as it is on the
+// branch, with the ready folder removed.
+function moveTaskFolderToMain(task) {
+  const branch = branchName(task);
+  const name = path.basename(taskPath(task));
   try {
     git(["checkout", "-q", mainBranch]);
   } catch (e) {
     throw new Error(`Could not check out ${mainBranch}: ${gitError(e)}`);
   }
-  const tip = git(["rev-parse", branch]).trim();
-  const subjects = git(["log", "--reverse", "--format=- %s", `${mainBranch}..${branch}`]).trim();
-  const message = [`Merge ${branch}`, subjects, `${tipTrailer}: ${tip}`].filter(Boolean).join("\n\n") + "\n";
-  try {
-    git(["merge", "-q", "--squash", branch]);
-  } catch (e) {
-    const conflicts = git(["diff", "--name-only", "--diff-filter=U"]).trim().split("\n").filter(Boolean);
-    if (conflicts.length) {
-      // The user's own `git commit` after resolving takes this message, trailer included.
-      fs.writeFileSync(path.resolve(projectDir(), git(["rev-parse", "--git-path", "SQUASH_MSG"]).trim()), message);
-      throw new Error(`The merge of ${branch} into ${mainBranch} has conflicts, because ${mainBranch} changed while the task ran. ${mainBranch} is left mid-merge for you to resolve and commit: ${conflicts.join(", ")}`);
-    }
-    throw new Error(`Could not merge ${branch} into ${mainBranch}: ${gitError(e)}`);
-  }
-  try {
-    git(["commit", "-q", "--no-verify", "-F", "-"], { input: message });
-  } catch (e) {
-    throw new Error(`Could not commit the merge of ${branch} into ${mainBranch}: ${gitError(e)}`);
-  }
-  const sha = head();
-  for (const fn of commitListeners) fn(sha);
-  return sha;
+  const top = root();
+  git(["rm", "-r", "-q", "--ignore-unmatch", "--", taskFolder(`ready/${name}`)], { cwd: top });
+  removeEmptyFolders(taskPath(`ready/${name}`), path.dirname(taskPath(`ready/${name}`)));
+  git(["checkout", "-q", branch, "--", taskFolder(task)], { cwd: top });
 }
 
-// The ready task ("ready/name") whose steps all passed: moves its folder to completed/ and commits that
-// ("Complete task"), with every log and runtime file still uncommitted, then merges the task branch into main.
-// After the "Complete task" commit nothing may write to the task folder, so main is clean after the merge.
-// Returns { task: "completed/name" }, or { error } (with task when the folder was already moved).
-function completeAndMerge(task) {
+// The ready task ("ready/name") whose steps all passed: moves its folder to completed/ and commits that on the
+// task branch ("Complete task"), with every log and runtime file still uncommitted. Then pushes the branch,
+// opens a pull request into main, checks out main and commits the completed task folder there, with the pull
+// request's URL in it ("Complete task/<short-name>"). main is then checked out and clean, and the branch is kept.
+// It can run again after a failure: what was done already is skipped, and an open pull request is reused.
+// Returns { task: "completed/name", pullRequest: url }, or { error } (with task when the folder was already moved).
+function completeAndOpenPullRequest(task) {
+  const name = String(task).split("/").pop();
+  const ready = `ready/${name}`;
+  const completed = `completed/${name}`;
+  const branch = branchName(task);
   let target;
   try {
-    target = completeTask(task);
+    // A retry after main was checked out (with the task folder moved there) goes on from main.
+    if (currentBranch() !== branch && !taskExists(completed)) resumeTaskBranch(ready);
+    target = taskExists(ready) ? completeTask(ready) : completed;
+    if (!taskExists(target)) throw new Error(`No ready task named ${ready}`);
   } catch (e) {
     return { error: e.message };
   }
   try {
-    commit("Complete task");
-    mergeTaskBranch(target);
-    return { task: target };
+    const onBranch = currentBranch() === branch;
+    if (onBranch) commit("Complete task");
+    const url = openPullRequest(target);
+    if (onBranch) moveTaskFolderToMain(target);
+    fs.writeFileSync(path.join(taskPath(target), pullRequestFileName), url + "\n");
+    commit(`Complete ${branch}`, `Pull request: ${url}`);
+    return { task: target, pullRequest: url };
   } catch (e) {
     return { task: target, error: e.message };
   }
@@ -458,8 +509,8 @@ function revertTask(task, keep) {
 }
 
 // --- The task's commits -------------------------------------------------------------------
-// The task's commits, oldest first: the commits on its branch since it left main, then its commit on main
-// once it exists (the squash commit, or the merge commit of a task merged before squashing). [{ sha, subject }]. [] before the branch exists (or outside a git repository).
+// The task's commits, oldest first: the commits on its branch since it left main, then the commit on main
+// of a task merged by an earlier version of the app (its squash commit, or its merge commit). [{ sha, subject }]. [] before the branch exists (or outside a git repository).
 function taskCommits(task) {
   const base = readBase(task);
   const branch = branchName(task);
@@ -505,5 +556,5 @@ module.exports = {
   checkClean, checkoutTaskBranch, readBase, resumeTaskBranch,
   commit, onCommit, isRuntimeFile,
   resetTo, restoreToHead, changedOutside, changedSinceBase, changedOnBranch,
-  mergeTaskBranch, completeAndMerge, taskCommits, revertTask,
+  completeAndOpenPullRequest, readPullRequest, pullRequestFileName, taskCommits, revertTask,
 };
