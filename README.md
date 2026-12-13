@@ -110,22 +110,22 @@ A project's tests may need something running first, such as the Docker daemon an
 
 Every call to Claude goes through an agent from `app/shared/agents.js`. An agent is a system prompt (`prompts/agents/<name>.md`) and the built-in tools it may use:
 
-| Agent | Role | Tools | Project instructions |
-|---|---|---|---|
-| `writer` | Reviews task specifications and merges the user's answers into them | Read, Glob, Grep | No |
-| `spec-verifier` | Re-reads a spec the writer finished for contradictions and ambiguities, and merges the user's clarifications into it | Read, Glob, Grep | No |
-| `tester` | Finds the project's test suites (setup) and runs the configured ones | Bash, Read, Glob, Grep | Yes |
-| `test-builder` | Suggests test suites for a project without tests and creates the accepted ones in the project code | Bash, Edit, Write, Read, Glob, Grep | Yes |
-| `test-writer` | Writes failing tests for a ready task before it is built, and updates existing tests that check behaviour the task changes; in UA Testing and Code Review, writes a failing test for each bug or logic issue found. Changes test files only | Bash, Edit, Write, Read, Glob, Grep | Yes |
-| `implementer` | Builds a ready task once its failing tests are written, until all tests pass. When a reviewer sends the task back, it addresses the reviewer's findings or fixes the UAT agent's bug specifications, as the Implement step. Changes source code only | Bash, Edit, Write, Read, Glob, Grep | Yes |
-| `uat` | UA tests a built task against its spec only (no requirements beyond it), and writes a bug specification for each bug, quoting the spec sentence it breaks; the `test-writer` turns them into failing tests, and they send the task back to Implement. Its own changes (reproductions) are thrown away | Bash, Read, Glob, Grep | Yes |
-| `reviewer` | Code reviews a built task: bugs, code that needs a refactoring, best practices, and tests that could pass while the behaviour is wrong. Writes instructions for the implementer, which send the task back to Implement; the `test-writer` proves its logic issues with failing tests first. Its own changes (mutation experiments) are thrown away | Bash, Read, Glob, Grep | Yes |
+| Agent | Role | Tools |
+|---|---|---|
+| `writer` | Reviews task specifications and merges the user's answers into them | Read, Glob, Grep |
+| `spec-verifier` | Re-reads a spec the writer finished for contradictions and ambiguities, and merges the user's clarifications into it | Read, Glob, Grep |
+| `tester` | Finds the project's test suites (setup) and runs the configured ones | Bash, Read, Glob, Grep |
+| `test-builder` | Suggests test suites for a project without tests and creates the accepted ones in the project code | Bash, Edit, Write, Read, Glob, Grep |
+| `test-writer` | Writes failing tests for a ready task before it is built, and updates existing tests that check behaviour the task changes; in UA Testing and Code Review, writes a failing test for each bug or logic issue found. Changes test files only | Bash, Edit, Write, Read, Glob, Grep |
+| `implementer` | Builds a ready task once its failing tests are written, until all tests pass. When a reviewer sends the task back, it addresses the reviewer's findings or fixes the UAT agent's bug specifications, as the Implement step. Changes source code only | Bash, Edit, Write, Read, Glob, Grep |
+| `uat` | UA tests a built task against its spec only (no requirements beyond it), and writes a bug specification for each bug, quoting the spec sentence it breaks; the `test-writer` turns them into failing tests, and they send the task back to Implement. Its own changes (reproductions) are thrown away | Bash, Read, Glob, Grep |
+| `reviewer` | Code reviews a built task: bugs, code that needs a refactoring, best practices, and tests that could pass while the behaviour is wrong. Writes instructions for the implementer, which send the task back to Implement; the `test-writer` proves its logic issues with failing tests first. Its own changes (mutation experiments) are thrown away | Bash, Read, Glob, Grep |
 
 Each call runs its own `claude` process. It does not load CLAUDE.md files, auto memory, settings, skills, plugins, hooks or MCP servers. So an agent knows only its system prompt, the prompt the module sends, the files it reads, and its earlier conversation when the module passes back a `sessionId`. A session belongs to the agent that started it: another agent cannot continue it. A call can narrow an agent's tools (`tools: [...]`) but not add to them.
 
-An agent with `projectInstructions: true` also gets the project's own `CLAUDE.md` and `.claude/CLAUDE.md`, which the app reads and adds to its system prompt. Your personal `~/.claude/CLAUDE.md` is never added, and `@file` imports in those files are not followed.
+Every agent also gets the project's own `AGENTS.md`, `CLAUDE.md` and `.claude/CLAUDE.md`, which the app reads and adds to its system prompt, so it can follow the project's instructions that apply to its job. Your personal `~/.claude/CLAUDE.md` is never added, and `@file` imports in those files are not followed.
 
-To add an agent, write `prompts/agents/<name>.md` and add `<name>: { tools: [...], projectInstructions: false }` to `definitions` in `agents.js`. Then use it from a module:
+To add an agent, write `prompts/agents/<name>.md` and add `<name>: { tools: [...] }` to `definitions` in `agents.js`. Then use it from a module:
 
 ```js
 const { agent } = require("../../shared/agents");

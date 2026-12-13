@@ -315,6 +315,27 @@ test("running the step again while a pull request is already open for the branch
   assert.equal(ghCalls("create").length, 0, "no second pull request");
 });
 
+test("in a project that ignores the .product-loop folder, the pull request is opened and the completed task folder stays on main", () => {
+  write(".gitignore", "build/\n.product-loop\n");
+  sh("rm", "-r", "-q", "--cached", ".product-loop");
+  sh("commit", "-q", "-am", "ignore .product-loop");
+  addOrigin();
+  git.checkoutTaskBranch(task);
+  write("src/a.js", "built\n");
+  git.commit("Implement");
+  write(taskFile("5-review.md"), "# Review\n");
+  write(taskFile("logs/reviewer.log"), "review\n");
+
+  const answer = git.completeAndOpenPullRequest(task);
+  assert.deepEqual(answer, { task: completed, pullRequest: "https://github.com/acme/app/pull/1" });
+  assert.equal(git.currentBranch(), "main");
+  assert.equal(status(), "");
+  assert.equal(read("src/a.js"), "a\n", "no code changes on main");
+  assert.equal(exists(taskFile("1-specification.md")), false, "the ready folder is gone");
+  assert.ok(exists(taskFile("logs/reviewer.log", completed)));
+  assert.equal(git.readPullRequest(completed), "https://github.com/acme/app/pull/1");
+});
+
 test("without a remote named origin, the step fails before a pull request is opened", () => {
   buildTask();
   const answer = git.completeAndOpenPullRequest(task);

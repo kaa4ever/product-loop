@@ -418,7 +418,15 @@ function moveTaskFolderToMain(task) {
   const top = root();
   git(["rm", "-r", "-q", "--ignore-unmatch", "--", taskFolder(`ready/${name}`)], { cwd: top });
   removeEmptyFolders(taskPath(`ready/${name}`), path.dirname(taskPath(`ready/${name}`)));
-  git(["checkout", "-q", branch, "--", taskFolder(task)], { cwd: top });
+  // When the project ignores the .product-loop folder, the branch has no task folder: the folder (ignored)
+  // stayed as it was when main was checked out, and there is nothing to take from the branch.
+  const folder = taskFolder(task);
+  try {
+    git(["cat-file", "-e", `${branch}:${folder}`], { cwd: top });
+  } catch {
+    return;
+  }
+  git(["checkout", "-q", branch, "--", folder], { cwd: top });
 }
 
 // The ready task ("ready/name") whose steps all passed: moves its folder to completed/ and commits that on the

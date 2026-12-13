@@ -21,6 +21,7 @@ after(() => {
 
 beforeEach(() => {
   fs.rmSync(path.join(projectDir, "CLAUDE.md"), { force: true });
+  fs.rmSync(path.join(projectDir, "AGENTS.md"), { force: true });
   fs.rmSync(path.join(projectDir, ".claude"), { recursive: true, force: true });
 });
 
@@ -119,38 +120,26 @@ test("sessions from start() are owned too, and unknown sessions are trusted", as
   assert.equal(flag(fake.lastCall().args, "--resume"), "saved-earlier");
 });
 
-test("agents with project instructions get the project's CLAUDE.md files", async () => {
+test("every agent gets the project's AGENTS.md and CLAUDE.md files", async () => {
+  fs.writeFileSync(path.join(projectDir, "AGENTS.md"), "Write specs in Danish.");
   fs.writeFileSync(path.join(projectDir, "CLAUDE.md"), "  Use tabs.\n");
   fs.mkdirSync(path.join(projectDir, ".claude"));
   fs.writeFileSync(path.join(projectDir, ".claude", "CLAUDE.md"), "Run npm ci first.");
 
-  fake.respondJson({ result: "" });
-  await agent("tester").ask("x");
-  const prompt = flag(fake.lastCall().args, "--system-prompt");
-  assert.ok(prompt.startsWith(readPrompt("tester")));
-  assert.ok(prompt.includes(`<project-instructions file="CLAUDE.md">\nUse tabs.\n</project-instructions>`));
-  assert.ok(prompt.includes(`<project-instructions file="${path.join(".claude", "CLAUDE.md")}">\nRun npm ci first.\n</project-instructions>`));
-  assert.ok(prompt.indexOf("Use tabs.") < prompt.indexOf("Run npm ci first."));
-
-  fake.respondJson({ result: "" });
-  await agent("test-builder").ask("x");
-  assert.ok(flag(fake.lastCall().args, "--system-prompt").includes("Use tabs."));
-
-  fake.respondJson({ result: "" });
-  await agent("test-writer").ask("x");
-  assert.ok(flag(fake.lastCall().args, "--system-prompt").includes("Use tabs."));
-});
-
-test("agents without project instructions do not get them", async () => {
-  fs.writeFileSync(path.join(projectDir, "CLAUDE.md"), "Use tabs.");
-  for (const name of ["writer", "spec-verifier"]) {
+  for (const name of agentNames) {
     fake.respondJson({ result: "" });
     await agent(name).ask("x");
-    assert.ok(!flag(fake.lastCall().args, "--system-prompt").includes("Use tabs."), name);
+    const prompt = flag(fake.lastCall().args, "--system-prompt");
+    assert.ok(prompt.startsWith(readPrompt(name)), name);
+    assert.ok(prompt.includes(`<project-instructions file="AGENTS.md">\nWrite specs in Danish.\n</project-instructions>`), name);
+    assert.ok(prompt.includes(`<project-instructions file="CLAUDE.md">\nUse tabs.\n</project-instructions>`), name);
+    assert.ok(prompt.includes(`<project-instructions file="${path.join(".claude", "CLAUDE.md")}">\nRun npm ci first.\n</project-instructions>`), name);
+    assert.ok(prompt.indexOf("Write specs in Danish.") < prompt.indexOf("Use tabs."), name);
+    assert.ok(prompt.indexOf("Use tabs.") < prompt.indexOf("Run npm ci first."), name);
   }
 });
 
-test("empty or missing CLAUDE.md files add nothing", async () => {
+test("empty or missing instruction files add nothing", async () => {
   fs.writeFileSync(path.join(projectDir, "CLAUDE.md"), "   \n");
   fake.respondJson({ result: "" });
   await agent("tester").ask("x");
