@@ -1,6 +1,6 @@
 // The commit history sidebar at the right of a ready or completed task, like the Agent Chat sidebar:
-// the task's commits, oldest first (the commits on its branch since it left main, then its squash commit
-// once it exists). Each entry shows the commit's short message, which names the step that made it.
+// the task's commits, oldest first (the commits on its branch since it left product-loop, then its squash commit
+// on product-loop once it exists). Each entry shows the commit's short message, which names the step that made it.
 // Before the first commit the list is empty.
 import { useEffect, useRef } from "preact/hooks";
 import { html, shell } from "../../../ui/shell.js";

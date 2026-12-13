@@ -1,5 +1,6 @@
 // Integration tests for the handover agent (modules/handover/handover.js) against a fake `claude` CLI, in a
-// temporary git project whose task was just opened as a pull request (against a fake `gh`), with main checked out.
+// temporary git project whose task was just squashed into product-loop and opened as a pull request (against a fake `gh`),
+// with product-loop checked out.
 const { test, beforeEach, afterEach, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
@@ -56,20 +57,20 @@ after(() => {
 const streamed = (structured) =>
   JSON.stringify({ type: "result", is_error: false, structured_output: structured, session_id: "" }) + "\n";
 
-test("the handover prompt lists only the files the task branch changed, not later changes on main", async () => {
+test("the handover prompt lists only the files the task branch changed, not later changes on product-loop", async () => {
   // The task branch, from base B, changes src/greet.js.
   const { base } = gitRepo.checkoutTaskBranch(task);
   write("src/greet.js", "module.exports = (n) => `hi ${n}`;\n");
   gitRepo.commit("Implement");
-  // Meanwhile main gets another commit, changing src/other.js.
-  git("checkout", "-q", "main");
+  // Meanwhile product-loop gets another task, changing src/other.js.
+  git("checkout", "-q", "product-loop");
   write("src/other.js", "module.exports = 2;\n");
   git("add", "-A");
   git("commit", "-q", "-m", "Another task");
   git("checkout", "-q", "task/greet");
-  // The task's pull request is opened, and main is checked out.
+  // The task is squashed into product-loop, its pull request is opened, and product-loop is checked out.
   assert.deepEqual(gitRepo.completeAndOpenPullRequest(task), { task: completed, pullRequest: "https://github.com/acme/app/pull/1" });
-  assert.equal(gitRepo.currentBranch(), "main");
+  assert.equal(gitRepo.currentBranch(), "product-loop");
   write("scratch.txt", "an untracked file\n");
 
   fake.queue([{ stdout: streamed({ notes: ["Set GREETING before rolling out."] }) }]);
@@ -80,13 +81,13 @@ test("the handover prompt lists only the files the task branch changed, not late
     { notes: ["Set GREETING before rolling out."], pullRequest: "https://github.com/acme/app/pull/1" },
     "the notes are saved with the pull request",
   );
-  assert.equal(git("status", "--porcelain").trim(), "", "the handover is committed on main");
+  assert.equal(git("status", "--porcelain").trim(), "", "the handover is committed on product-loop");
 
   const [call] = fake.calls();
   const prompt = flag(call.args, "-p");
   assert.ok(prompt.includes(`git diff ${base}..task/greet`), "the agent diffs the task's base against its branch");
   assert.ok(prompt.includes("- `src/greet.js`"), "the file the task changed is listed");
-  assert.ok(!prompt.includes("src/other.js"), "a file changed on main after the task started is not listed");
+  assert.ok(!prompt.includes("src/other.js"), "a file changed on product-loop after the task started is not listed");
   assert.ok(!prompt.includes("scratch.txt"), "an untracked file in the working tree is not listed");
   assert.ok(!prompt.includes(".product-loop/"), "the .product-loop folder is left out");
 });

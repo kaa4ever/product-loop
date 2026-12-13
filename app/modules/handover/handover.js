@@ -69,7 +69,8 @@ async function askForNotes(task) {
   }
 }
 
-// Commits the saved handover (and the agent's log) on main, so main stays clean. A failed commit is not an
+// Commits the saved handover (and the agent's log) on product-loop, so it stays clean. The commit is pushed with the
+// next task's pull request step. A failed commit is not an
 // error: the notes are saved either way.
 function commitHandover() {
   try {

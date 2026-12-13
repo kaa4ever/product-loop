@@ -1,6 +1,6 @@
 // Integration tests for git in the task cycle (shared/git.js), in a temporary git repository:
-// the clean check, the task branch, the runner's commits, the rollbacks that keep the task folder,
-// the commit list for the sidebar, and the pull request into main (against a fake `gh`).
+// the clean check, the product-loop branch and the task branch, the runner's commits, the rollbacks that keep
+// the task folder, the commit list for the sidebar, and the pull request for product-loop into main (against a fake `gh`).
 const { test, beforeEach, afterEach, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
@@ -54,15 +54,18 @@ after(() => gh.cleanup());
 
 // --- Git: Verifying clean branch ----------------------------------------------------
 
-test("the clean check passes on a clean main and names each problem otherwise", () => {
+test("the clean check passes on a clean main or product-loop and names each problem otherwise", () => {
   assert.equal(git.checkClean(), null);
+  sh("checkout", "-q", "-b", "product-loop");
+  assert.equal(git.checkClean(), null);
+  sh("checkout", "-q", "main");
 
   write(taskFile("logs/tester.log"), "x\n");
   assert.match(git.checkClean(), /uncommitted changes[\s\S]*logs\/tester.log/, "the .product-loop folder is not ignored");
   fs.rmSync(file(taskFile("logs")), { recursive: true });
 
   sh("checkout", "-q", "-b", "other");
-  assert.match(git.checkClean(), /not on the main branch \(it is on other\)/);
+  assert.match(git.checkClean(), /not on the main or product-loop branch \(it is on other\)/);
   sh("checkout", "-q", "main");
 
   fs.rmSync(file(".git"), { recursive: true, force: true });
@@ -85,16 +88,105 @@ test("ignored files do not make the project unclean", () => {
   assert.equal(git.checkClean(), null);
 });
 
+// A bare repository as the project's origin, so branches can be pushed and pulled.
+const originDir = () => path.join(dir, "..", path.basename(dir) + "-origin.git");
+function addOrigin() {
+  const origin = originDir();
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+  sh("remote", "add", "origin", origin);
+  sh("push", "-q", "origin", "main");
+  return origin;
+}
+const onOrigin = (branch) => execFileSync("git", ["--git-dir", originDir(), "rev-parse", branch]).toString().trim();
+
+// Another clone of origin, to push commits the project does not have yet.
+function pushFromElsewhere(branch, name, text) {
+  const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "product-loop-git-other-")));
+  const o = (...args) => execFileSync("git", args, { cwd: other, stdio: "pipe" }).toString();
+  o("clone", "-q", originDir(), ".");
+  o("config", "user.email", "other@example.com");
+  o("config", "user.name", "Other");
+  o("checkout", "-q", branch);
+  fs.mkdirSync(path.dirname(path.join(other, name)), { recursive: true });
+  fs.writeFileSync(path.join(other, name), text);
+  o("add", "-A");
+  o("commit", "-q", "-m", `${name} elsewhere`);
+  o("push", "-q", "origin", branch);
+  fs.rmSync(other, { recursive: true, force: true });
+}
+
 // --- Git: Checking out task branch ----------------------------------------------------
 
-test("the task branch is named after the task's short name and its base commit is recorded in the task folder", () => {
+test("the task branch is named after the task's short name, made from a new product-loop branch, and its base commit is recorded in the task folder", () => {
   assert.equal(git.branchName(task), "task/git-task-branches");
   const main = sh("rev-parse", "main").trim();
   write(taskFile("logs/tester.log"), "run\n"); // the Run test suite log, still uncommitted
   assert.deepEqual(git.checkoutTaskBranch(task), { branch: "task/git-task-branches", base: main });
+  assert.equal(sh("rev-parse", "product-loop").trim(), main, "product-loop is made from main");
   assert.equal(git.currentBranch(), "task/git-task-branches");
   assert.equal(git.readBase(task), main);
   assert.equal(read(taskFile("logs/tester.log")), "run\n", "uncommitted logs come along");
+});
+
+test("an existing product-loop is brought up to date with main, and the task branch is made from it", () => {
+  sh("checkout", "-q", "-b", "product-loop");
+  write("src/earlier.js", "earlier task\n");
+  sh("add", "-A");
+  sh("commit", "-q", "-m", "Complete task/earlier");
+  sh("checkout", "-q", "main");
+  write("src/main.js", "on main\n");
+  sh("add", "-A");
+  sh("commit", "-q", "-m", "main moved on");
+
+  const { base } = git.checkoutTaskBranch(task);
+  assert.equal(base, sh("rev-parse", "product-loop").trim());
+  assert.equal(sh("merge-base", "--is-ancestor", "main", "product-loop"), "", "product-loop has main's commits");
+  assert.equal(read("src/earlier.js"), "earlier task\n", "and keeps the earlier task");
+  assert.equal(read("src/main.js"), "on main\n");
+  assert.equal(git.currentBranch(), "task/git-task-branches");
+});
+
+test("with origin, main is pulled before product-loop is made from it", () => {
+  addOrigin();
+  pushFromElsewhere("main", "src/pulled.js", "pulled\n");
+  git.checkoutTaskBranch(task);
+  assert.equal(sh("rev-parse", "main").trim(), onOrigin("main"), "main is pulled");
+  assert.equal(sh("rev-parse", "product-loop").trim(), onOrigin("main"));
+  assert.equal(read("src/pulled.js"), "pulled\n");
+});
+
+test("with origin, product-loop takes the commits pushed to origin/product-loop and the latest main", () => {
+  addOrigin();
+  sh("push", "-q", "origin", "main:product-loop");
+  pushFromElsewhere("product-loop", "src/pushed.js", "pushed\n");
+  pushFromElsewhere("main", "src/pulled.js", "pulled\n");
+
+  git.checkoutTaskBranch(task); // no local product-loop yet: it tracks origin's
+  assert.equal(read("src/pushed.js"), "pushed\n");
+  assert.equal(read("src/pulled.js"), "pulled\n");
+
+  // A later task, once origin's product-loop moved on again.
+  sh("checkout", "-q", "product-loop");
+  sh("branch", "-q", "-D", "task/git-task-branches");
+  pushFromElsewhere("product-loop", "src/pushed-later.js", "later\n");
+  git.checkoutTaskBranch(task);
+  assert.equal(read("src/pushed-later.js"), "later\n");
+});
+
+test("when main cannot be merged into product-loop, the checkout stops and product-loop is left as it was", () => {
+  sh("checkout", "-q", "-b", "product-loop");
+  write("src/a.js", "product-loop\n");
+  sh("commit", "-q", "-am", "on product-loop");
+  const before = git.head();
+  sh("checkout", "-q", "main");
+  write("src/a.js", "main\n");
+  sh("commit", "-q", "-am", "on main");
+
+  assert.throws(() => git.checkoutTaskBranch(task), /Could not bring product-loop up to date with main/);
+  assert.equal(git.currentBranch(), "product-loop");
+  assert.equal(git.head(), before);
+  assert.equal(status(), "");
+  assert.equal(sh("branch", "--list", "task/git-task-branches").trim(), "");
 });
 
 test("a branch of the same name that Product Loop did not make is not resumed, and stops the checkout", () => {
@@ -109,9 +201,9 @@ test("resuming checks out the task's branch, keeps uncommitted changes, and does
   assert.equal(git.resumeTaskBranch(task), null);
   git.checkoutTaskBranch(task);
   git.commit("Write failing tests");
-  sh("checkout", "-q", "main");
-  assert.equal(git.readBase(task), null, "main has no base file");
-  assert.deepEqual(git.resumeTaskBranch(task), { branch: "task/git-task-branches" }, "the task's branch is found from main too");
+  sh("checkout", "-q", "product-loop");
+  assert.equal(git.readBase(task), null, "product-loop has no base file");
+  assert.deepEqual(git.resumeTaskBranch(task), { branch: "task/git-task-branches" }, "the task's branch is found from product-loop too");
   assert.equal(git.currentBranch(), "task/git-task-branches");
   write("src/a.js", "work in progress\n");
   assert.deepEqual(git.resumeTaskBranch(task), { branch: "task/git-task-branches" });
@@ -217,14 +309,6 @@ test("the files changed since the base commit leave out the .product-loop folder
 
 // --- Opening the pull request and the commit list ----------------------------------------
 
-// A bare repository as the project's origin, so the task branch can be pushed.
-function addOrigin() {
-  const origin = path.join(dir, "..", path.basename(dir) + "-origin.git");
-  execFileSync("git", ["init", "-q", "--bare", origin]);
-  sh("remote", "add", "origin", origin);
-  return origin;
-}
-const onOrigin = (branch) => execFileSync("git", ["--git-dir", path.join(dir, "..", path.basename(dir) + "-origin.git"), "rev-parse", branch]).toString().trim();
 const ghCalls = (command) => gh.calls().filter((args) => args[0] === "pr" && args[1] === command);
 const completed = "completed/11-git-task-branches";
 
@@ -241,53 +325,68 @@ function buildTask() {
   write(taskFile("5-review.md"), "# Review\n");
 }
 
-test("completing a task pushes its branch, opens a pull request into main and moves only the task folder to completed on main", () => {
+test("completing a task squashes its branch into product-loop, pushes product-loop and opens a pull request for it into main", () => {
   addOrigin();
   buildTask();
-  const mainBefore = sh("rev-parse", "main").trim();
+  const before = sh("rev-parse", "product-loop").trim();
 
   const answer = git.completeAndOpenPullRequest(task);
   assert.deepEqual(answer, { task: completed, pullRequest: "https://github.com/acme/app/pull/1" });
 
-  // The branch: "Complete task" with the moved folder, pushed.
+  // The task branch: "Complete task" with the moved folder, kept.
   assert.equal(sh("log", "-1", "--format=%s", "task/git-task-branches").trim(), "Complete task");
-  assert.equal(onOrigin("task/git-task-branches"), sh("rev-parse", "task/git-task-branches").trim(), "the branch is pushed");
-  const [create] = ghCalls("create");
-  const flag = (name) => create[create.indexOf(name) + 1];
-  assert.equal(flag("--base"), "main");
-  assert.equal(flag("--head"), "task/git-task-branches");
-  assert.equal(flag("--title"), "Git task branches", "titled after the spec's heading");
-  assert.match(flag("--body"), /- Write failing tests\n- Implement\n- Complete task/, "the body lists the task's commits");
+  const tip = sh("rev-parse", "task/git-task-branches").trim();
 
-  // main: checked out and clean, with the task folder moved, but not the task's code.
-  assert.equal(git.currentBranch(), "main");
-  assert.equal(status(), "", "main is clean, so the next task passes the clean check");
+  // product-loop: checked out and clean, one squash commit for the task and one with the pull request, pushed.
+  assert.equal(git.currentBranch(), "product-loop");
+  assert.equal(status(), "", "product-loop is clean, so the next task passes the clean check");
   assert.equal(git.checkClean(), null);
-  assert.equal(sh("rev-parse", "main~1").trim(), mainBefore, "one commit on main");
-  assert.equal(sh("log", "-1", "--format=%s").trim(), "Complete task/git-task-branches");
-  assert.match(sh("log", "-1", "--format=%b"), /Pull request: https:\/\/github.com\/acme\/app\/pull\/1/);
-  assert.deepEqual(sh("diff", "--name-only", "main~1", "main", "--", ".", ":(exclude).product-loop").trim(), "", "no code changes on main");
-  assert.equal(read("src/a.js"), "a\n");
-  assert.equal(exists("test/a.test.js"), false);
+  assert.deepEqual(subjects(`${before}..product-loop`), ["Complete task/git-task-branches", "Pull request for task/git-task-branches"]);
+  const squash = sh("log", "-1", "--format=%B", "product-loop~1");
+  assert.match(squash, /Git task branches/, "the squash commit names the task");
+  assert.match(squash, /- Write failing tests\n- Implement\n- Complete task/, "and lists its commits");
+  assert.match(squash, new RegExp(`Task-Branch-Tip: ${tip}`));
+  assert.equal(onOrigin("product-loop"), sh("rev-parse", "product-loop").trim(), "product-loop is pushed");
+  assert.equal(read("src/a.js"), "built\n");
+  assert.equal(read("test/a.test.js"), "t\n");
   assert.equal(exists(taskFile("1-specification.md")), false, "the ready folder is gone");
   assert.ok(exists(taskFile("logs/reviewer.log", completed)));
   assert.ok(exists(taskFile(".completed", completed)));
   assert.equal(git.readPullRequest(completed), "https://github.com/acme/app/pull/1");
-  sh("rev-parse", "--verify", "task/git-task-branches"); // the branch is kept
+  assert.equal(sh("rev-parse", "main").trim(), before, "main is not touched");
 
-  // Merging the pull request later (a squash merge, as on GitHub) has no conflicts, also after the handover's commit.
-  write(taskFile("6-handover.json", completed), "{}\n");
-  git.commit("Handover");
-  sh("merge", "-q", "--squash", "task/git-task-branches");
-  sh("commit", "-q", "-m", "Squashed pull request");
-  assert.equal(read("src/a.js"), "built\n");
-  assert.equal(read(taskFile("6-handover.json", completed)), "{}\n");
-  assert.equal(status(), "");
+  const [create] = ghCalls("create");
+  const flag = (name) => create[create.indexOf(name) + 1];
+  assert.equal(flag("--base"), "main");
+  assert.equal(flag("--head"), "product-loop");
+  assert.match(flag("--body"), /- Git task branches \(`task\/git-task-branches`\)/, "the body lists the tasks");
 
-  assert.deepEqual(git.taskCommits(completed).map((c) => c.subject), ["Write failing tests", "Implement", "Complete task"]);
+  assert.deepEqual(git.taskCommits(completed).map((c) => c.subject), ["Write failing tests", "Implement", "Complete task", "Complete task/git-task-branches"]);
 });
 
-test("when the pull request cannot be opened, the step fails on the task branch, and running it again reuses what was done", () => {
+test("a second task is added to product-loop, which is pushed again, and the pull request already open is reused", () => {
+  addOrigin();
+  buildTask();
+  git.completeAndOpenPullRequest(task);
+
+  const next = "ready/12-second-task";
+  write(taskFile("1-specification.md", next), "# Second task\n");
+  sh("add", "-A");
+  sh("commit", "-q", "-m", "second spec");
+  git.checkoutTaskBranch(next);
+  write("src/b.js", "b\n");
+  git.commit("Implement");
+
+  assert.deepEqual(git.completeAndOpenPullRequest(next), { task: "completed/12-second-task", pullRequest: "https://github.com/acme/app/pull/1" });
+  assert.equal(ghCalls("create").length, 1, "no second pull request");
+  assert.equal(onOrigin("product-loop"), sh("rev-parse", "product-loop").trim(), "the branch on origin is updated");
+  assert.equal(read("src/a.js"), "built\n", "product-loop has both tasks");
+  assert.equal(read("src/b.js"), "b\n");
+  assert.equal(git.currentBranch(), "product-loop");
+  assert.equal(status(), "");
+});
+
+test("when the pull request cannot be opened, the step fails on product-loop, and running it again reuses what was done", () => {
   addOrigin();
   buildTask();
   gh.fail("HTTP 401: Bad credentials");
@@ -295,27 +394,44 @@ test("when the pull request cannot be opened, the step fails on the task branch,
   const failed = git.completeAndOpenPullRequest(task);
   assert.equal(failed.task, completed);
   assert.match(failed.error, /gh pr list failed: HTTP 401: Bad credentials/);
-  assert.equal(git.currentBranch(), "task/git-task-branches", "the task branch stays checked out");
-  assert.equal(sh("log", "-1", "--format=%s").trim(), "Complete task");
+  assert.equal(git.currentBranch(), "product-loop");
+  assert.equal(sh("log", "-1", "--format=%s").trim(), "Complete task/git-task-branches");
 
   gh.reset();
   const again = git.completeAndOpenPullRequest(task);
   assert.deepEqual(again, { task: completed, pullRequest: "https://github.com/acme/app/pull/1" });
-  assert.deepEqual(subjects("main~1..task/git-task-branches").filter((s) => s === "Complete task"), ["Complete task"], "the move is committed once");
-  assert.equal(git.currentBranch(), "main");
+  assert.deepEqual(subjects("main..product-loop"), ["Complete task/git-task-branches", "Pull request for task/git-task-branches"], "the task is squashed once");
+  assert.equal(git.currentBranch(), "product-loop");
   assert.equal(status(), "");
 });
 
-test("running the step again while a pull request is already open for the branch reuses it", () => {
+test("a pull request already open for product-loop is reused", () => {
   addOrigin();
   buildTask();
-  fs.writeFileSync(path.join(gh.dir, "prs.json"), JSON.stringify({ "task/git-task-branches": "https://github.com/acme/app/pull/7" }));
+  fs.writeFileSync(path.join(gh.dir, "prs.json"), JSON.stringify({ "product-loop": "https://github.com/acme/app/pull/7" }));
 
   assert.deepEqual(git.completeAndOpenPullRequest(task), { task: completed, pullRequest: "https://github.com/acme/app/pull/7" });
   assert.equal(ghCalls("create").length, 0, "no second pull request");
 });
 
-test("in a project that ignores the .product-loop folder, the pull request is opened and the completed task folder stays on main", () => {
+test("when the task branch cannot be merged into product-loop, the step fails, and product-loop and the task branch are left as they were", () => {
+  addOrigin();
+  buildTask();
+  sh("checkout", "-q", "product-loop");
+  write("src/a.js", "another task\n");
+  sh("commit", "-q", "-am", "Complete task/another");
+  const before = git.head();
+  sh("checkout", "-q", "task/git-task-branches");
+
+  const failed = git.completeAndOpenPullRequest(task);
+  assert.match(failed.error, /Could not merge task\/git-task-branches into product-loop/);
+  assert.equal(git.currentBranch(), "task/git-task-branches");
+  assert.equal(sh("rev-parse", "product-loop").trim(), before);
+  assert.equal(status(), "");
+  assert.equal(gh.calls().length, 0);
+});
+
+test("in a project that ignores the .product-loop folder, the pull request is opened and the completed task folder stays", () => {
   write(".gitignore", "build/\n.product-loop\n");
   sh("rm", "-r", "-q", "--cached", ".product-loop");
   sh("commit", "-q", "-am", "ignore .product-loop");
@@ -328,21 +444,25 @@ test("in a project that ignores the .product-loop folder, the pull request is op
 
   const answer = git.completeAndOpenPullRequest(task);
   assert.deepEqual(answer, { task: completed, pullRequest: "https://github.com/acme/app/pull/1" });
-  assert.equal(git.currentBranch(), "main");
+  assert.equal(git.currentBranch(), "product-loop");
   assert.equal(status(), "");
-  assert.equal(read("src/a.js"), "a\n", "no code changes on main");
+  assert.equal(read("src/a.js"), "built\n");
   assert.equal(exists(taskFile("1-specification.md")), false, "the ready folder is gone");
   assert.ok(exists(taskFile("logs/reviewer.log", completed)));
   assert.equal(git.readPullRequest(completed), "https://github.com/acme/app/pull/1");
 });
 
-test("without a remote named origin, the step fails before a pull request is opened", () => {
+test("without a remote named origin, the step fails before a pull request is opened, and can run again once there is one", () => {
   buildTask();
   const answer = git.completeAndOpenPullRequest(task);
   assert.equal(answer.task, completed);
-  assert.match(answer.error, /Could not push task\/git-task-branches to origin/);
+  assert.match(answer.error, /Could not push product-loop to origin/);
   assert.equal(gh.calls().length, 0);
-  assert.equal(git.currentBranch(), "task/git-task-branches");
+  assert.equal(git.currentBranch(), "product-loop");
+
+  addOrigin();
+  assert.deepEqual(git.completeAndOpenPullRequest(task), { task: completed, pullRequest: "https://github.com/acme/app/pull/1" });
+  assert.deepEqual(subjects("main..product-loop"), ["Complete task/git-task-branches", "Pull request for task/git-task-branches"]);
 });
 
 test("the commit list is empty before the branch exists, and lists only the task's commits", () => {
@@ -357,7 +477,7 @@ test("the commit list is empty before the branch exists, and lists only the task
 
 // --- Reverting a task ----------------------------------------------------------------
 
-test("reverting a task on its branch checks out main, deletes the branch and keeps only the spec", () => {
+test("reverting a task on its branch checks out product-loop, deletes the branch and keeps only the spec", () => {
   write(taskFile("images/a.png"), "png");
   write(taskFile(".session"), "abc\n");
   sh("add", ".");
@@ -372,14 +492,14 @@ test("reverting a task on its branch checks out main, deletes the branch and kee
 
   const { branch } = git.revertTask(task, ["1-specification.md", "images", ".session"]);
   assert.equal(branch, "task/git-task-branches");
-  assert.equal(git.currentBranch(), "main");
+  assert.equal(git.currentBranch(), "product-loop");
   assert.equal(sh("branch", "--list", branch).trim(), "", "the branch is deleted");
   assert.equal(read("src/a.js"), "a\n");
   assert.equal(exists("src/new.js"), false);
   assert.equal(exists("build/out.js"), true, "ignored files are kept");
   assert.deepEqual(fs.readdirSync(file(`.product-loop/tasks/${task}`)).sort(), [".session", "1-specification.md", "images"]);
   assert.equal(read(taskFile("images/a.png")), "png");
-  assert.equal(status(), "", "main is clean");
+  assert.equal(status(), "", "product-loop is clean");
 });
 
 test("reverting a task that is not on its branch deletes the branch and leaves the checked out branch alone", () => {
@@ -402,7 +522,7 @@ test("reverting keeps other tasks written while the task ran, also ones committe
   git.commit("Write failing tests");
   write(".product-loop/tasks/drafts/13-later/1-specification.md", "# Later\n");
   git.revertTask(task, ["1-specification.md"]);
-  assert.equal(git.currentBranch(), "main");
+  assert.equal(git.currentBranch(), "product-loop");
   assert.equal(read(".product-loop/tasks/drafts/12-next/1-specification.md"), "# Next\n");
   assert.equal(read(".product-loop/tasks/drafts/13-later/1-specification.md"), "# Later\n");
 });

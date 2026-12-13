@@ -1,7 +1,9 @@
-// Git in the task cycle. Each ready task runs on its own branch, task/<short-name>, made from main.
-// The runner commits after the steps that change code (agents never commit), and opens a pull request for
-// the branch into main when the task is done (the user merges it). The commit on main the branch started from (the base)
-// is kept in the task folder (baseFileName), so the reviewers can diff the task's whole change set.
+// Git in the task cycle. Tasks are collected on one branch, product-loop (integrationBranch), kept up to date
+// with the latest main. Each ready task runs on its own branch, task/<short-name>, made from product-loop.
+// The runner commits after the steps that change code (agents never commit). When the task is done, its branch
+// is squashed into product-loop, which is pushed, and one pull request for product-loop into main collects
+// the tasks (the user merges it). The commit on product-loop the task branch started from (the base) is kept
+// in the task folder (baseFileName), so the reviewers can diff the task's whole change set.
 // Rollbacks never touch the task folder: its logs, reports and pending rework are kept.
 // Everything is synchronous, so it also works while the app quits. No Electron here.
 const { execFileSync } = require("node:child_process");
@@ -10,6 +12,7 @@ const path = require("node:path");
 const { projectDir, dataDir, taskPath, taskExists, completeTask, readyOrderFile } = require("./project");
 
 const mainBranch = "main";
+const integrationBranch = "product-loop";
 const baseFileName = ".git-base";
 const commitListeners = new Set();
 
@@ -63,9 +66,30 @@ const currentBranch = () => {
 
 const head = () => git(["rev-parse", "HEAD"]).trim();
 
-const branchExists = (name) => {
+const refExists = (ref) => {
   try {
-    git(["rev-parse", "--verify", "--quiet", `refs/heads/${name}`]);
+    git(["rev-parse", "--verify", "--quiet", ref]);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const branchExists = (name) => refExists(`refs/heads/${name}`);
+const remoteBranchExists = (name) => refExists(`refs/remotes/origin/${name}`);
+
+const hasOrigin = () => {
+  try {
+    git(["remote", "get-url", "origin"]);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const isAncestor = (a, b) => {
+  try {
+    git(["merge-base", "--is-ancestor", a, b]);
     return true;
   } catch {
     return false;
@@ -87,8 +111,8 @@ function dirtyPaths() {
 }
 
 // --- Git: Verifying clean branch --------------------------------------------------------
-// Resolves with null when the project is a git repository on main without uncommitted changes, or with
-// the reason it is not. The .product-loop folder is not ignored: main must really be clean.
+// Resolves with null when the project is a git repository on main or product-loop without uncommitted changes,
+// or with the reason it is not. The .product-loop folder is not ignored: the branch must really be clean.
 function checkClean() {
   if (!isRepo()) {
     const outer = repoRoot();
@@ -97,20 +121,70 @@ function checkClean() {
       : "The project is not a git repository. Product Loop needs git: run `git init` and commit your work first.";
   }
   const branch = currentBranch();
-  if (branch !== mainBranch) return `The project is not on the ${mainBranch} branch${branch ? ` (it is on ${branch})` : ""}. Check out ${mainBranch} first.`;
+  if (branch !== mainBranch && branch !== integrationBranch) return `The project is not on the ${mainBranch} or ${integrationBranch} branch${branch ? ` (it is on ${branch})` : ""}. Check out ${mainBranch} first.`;
   const dirty = dirtyPaths();
   if (dirty.length) return `The project has uncommitted changes. Commit or stash them first: ${dirty.slice(0, 5).map((d) => d.path).join(", ")}${dirty.length > 5 ? ` and ${dirty.length - 5} more` : ""}.`;
   return null;
 }
 
 // --- Git: Checking out task branch --------------------------------------------------------
-// Creates task/<short-name> from main, checks it out and records the base commit in the task folder.
+// Merges `ref` into the checked-out branch. On a conflict the merge is aborted and the error names it.
+function mergeOrAbort(ref, into) {
+  try {
+    git(["merge", "-q", "--no-edit", "--no-verify", ref]);
+  } catch (e) {
+    try {
+      git(["merge", "--abort"]);
+    } catch {}
+    throw new Error(`Could not bring ${into} up to date with ${ref}: ${gitError(e)}. Merge it by hand, then start the task again.`);
+  }
+}
+
+// Checks out product-loop, up to date with the latest main. With a remote named origin, main is pulled first
+// (fast-forward only), and product-loop takes the commits pushed to origin/product-loop. A product-loop that does
+// not exist yet (here or on origin) is made from main. Throws when a pull or a merge fails.
+function checkoutIntegrationBranch() {
+  const remote = hasOrigin();
+  if (remote) {
+    try {
+      git(["fetch", "-q", "--prune", "origin"]);
+    } catch (e) {
+      throw new Error(`Could not fetch from origin: ${gitError(e)}`);
+    }
+  }
+  try {
+    git(["checkout", "-q", mainBranch]);
+  } catch (e) {
+    throw new Error(`Could not check out ${mainBranch}: ${gitError(e)}`);
+  }
+  if (remote && remoteBranchExists(mainBranch)) {
+    try {
+      git(["merge", "-q", "--ff-only", `origin/${mainBranch}`]);
+    } catch (e) {
+      throw new Error(`Could not pull ${mainBranch}: it has commits origin/${mainBranch} does not have (${gitError(e)}). Push or reset ${mainBranch} first.`);
+    }
+  }
+  const onOrigin = remote && remoteBranchExists(integrationBranch);
+  try {
+    if (branchExists(integrationBranch)) git(["checkout", "-q", integrationBranch]);
+    else if (onOrigin) git(["checkout", "-q", "-b", integrationBranch, "--track", `origin/${integrationBranch}`]);
+    else git(["checkout", "-q", "-b", integrationBranch, mainBranch]);
+  } catch (e) {
+    throw new Error(`Could not check out ${integrationBranch}: ${gitError(e)}`);
+  }
+  if (onOrigin && !isAncestor(`origin/${integrationBranch}`, "HEAD")) mergeOrAbort(`origin/${integrationBranch}`, integrationBranch);
+  if (!isAncestor(mainBranch, "HEAD")) mergeOrAbort(mainBranch, integrationBranch);
+}
+
+// Checks out product-loop up to date with main (see above), then creates task/<short-name> from it, checks it
+// out and records the base commit in the task folder.
 function checkoutTaskBranch(task) {
   const branch = branchName(task);
   if (branchExists(branch)) throw new Error(`The branch ${branch} already exists. Rename or delete it, then start the task again.`);
-  const base = git(["rev-parse", mainBranch]).trim();
+  checkoutIntegrationBranch();
+  const base = head();
   try {
-    git(["checkout", "-q", "-b", branch, mainBranch]);
+    git(["checkout", "-q", "-b", branch, integrationBranch]);
   } catch (e) {
     throw new Error(`Could not check out ${branch}: ${gitError(e)}`);
   }
@@ -345,13 +419,14 @@ function changedOnBranch(task) {
 }
 
 // --- Git: Opening pull request ----------------------------------------------------------
-// The task's code reaches main through a pull request on GitHub, which the user reviews and merges: the app
-// never merges into main. While the pull request is open, main already holds the task folder in completed/
-// (the same files as on the branch), so the task list and the Ready queue see the task as done, and merging
-// the pull request later changes those files the same way on both sides (no conflicts).
+// The task's code reaches main through the pull request for product-loop on GitHub, which the user reviews and
+// merges: the app never merges into main. The task branch is squashed into product-loop (one commit per task),
+// product-loop is pushed to origin, and one pull request for product-loop into main collects every task on it.
+// product-loop then holds the task folder in completed/, so the task list and the Ready queue see the task as done.
 
-// The trailer of the squash commit on main of a task merged by an earlier version of the app, naming the tip
-// of the task branch it was made from, so the commit list can find it (a squash commit has no link to the branch).
+// The trailer of a task's squash commit (on product-loop, or on main for a task merged by an earlier version of
+// the app), naming the tip of the task branch it was made from, so the commit list can find it (a squash commit
+// has no link to the branch).
 const tipTrailer = "Task-Branch-Tip";
 
 // The file in a completed task's folder with the URL of its pull request.
@@ -376,7 +451,7 @@ function gh(args) {
   }
 }
 
-// The pull request's title: the first heading of the task's spec, or the branch name.
+// The task's title: the first heading of the task's spec, or the branch name.
 function pullRequestTitle(task) {
   try {
     const heading = fs.readFileSync(path.join(taskPath(task), "1-specification.md"), "utf8").match(/^#\s+(.+)$/m);
@@ -385,54 +460,79 @@ function pullRequestTitle(task) {
   return branchName(task);
 }
 
-// Pushes the task branch to origin and opens a pull request into main, or finds the one already open for it
-// (when the step runs again). Returns its URL.
-function openPullRequest(task) {
+// With the task branch checked out and clean: checks out product-loop and squashes the task branch into it
+// ("Complete task/<short-name>", with the task's title and commits in the body and the tip trailer). On a
+// conflict, product-loop is put back as it was and the task branch is checked out again.
+function squashIntoIntegration(task) {
   const branch = branchName(task);
-  try {
-    git(["push", "-q", "-u", "origin", `${branch}:${branch}`]);
-  } catch (e) {
-    throw new Error(`Could not push ${branch} to origin: ${gitError(e)}`);
-  }
-  const open = gh(["pr", "list", "--head", branch, "--base", mainBranch, "--state", "open", "--json", "url", "--jq", ".[0].url"]).trim();
-  if (open) return open;
   const base = readBase(task);
+  const tip = head();
   const subjects = base ? git(["log", "--reverse", "--format=- %s", `${base}..${branch}`]).trim() : "";
-  const body = [`The Product Loop task \`${path.basename(taskPath(task))}\`.`, subjects && `Commits:\n\n${subjects}`].filter(Boolean).join("\n\n") + "\n";
-  const out = gh(["pr", "create", "--base", mainBranch, "--head", branch, "--title", pullRequestTitle(task), "--body", body]);
+  try {
+    git(["checkout", "-q", integrationBranch]);
+  } catch (e) {
+    throw new Error(`Could not check out ${integrationBranch}: ${gitError(e)}`);
+  }
+  try {
+    git(["merge", "-q", "--squash", branch]);
+  } catch (e) {
+    try {
+      git(["reset", "-q", "--hard"], { cwd: root() });
+      git(["checkout", "-q", branch]);
+    } catch {}
+    throw new Error(`Could not merge ${branch} into ${integrationBranch}: ${gitError(e)}. Merge it by hand, then run the step again.`);
+  }
+  const body = [pullRequestTitle(task), subjects && `Commits:\n\n${subjects}`].filter(Boolean).join("\n\n");
+  try {
+    git(["commit", "-q", "--no-verify", "--allow-empty", "-m", `Complete ${branch}`, "-m", body, "-m", `${tipTrailer}: ${tip}`], { cwd: root() });
+  } catch (e) {
+    throw new Error(`Could not commit "Complete ${branch}": ${gitError(e)}`);
+  }
+  const sha = head();
+  for (const fn of commitListeners) fn(sha);
+}
+
+// Pushes product-loop to origin (the branch there is updated when it exists).
+function pushIntegration() {
+  try {
+    git(["push", "-q", "-u", "origin", `${integrationBranch}:${integrationBranch}`]);
+  } catch (e) {
+    throw new Error(`Could not push ${integrationBranch} to origin: ${gitError(e)}`);
+  }
+}
+
+// The tasks squashed into product-loop since it left main, as a Markdown list of their titles and branches.
+function integrationTasks() {
+  return git(["log", "--reverse", "--first-parent", "-z", `--format=%s%x01%(trailers:key=${tipTrailer},valueonly)%x01%b`, `${mainBranch}..${integrationBranch}`])
+    .split("\0")
+    .map((entry) => entry.replace(/^\n/, "").split("\x01"))
+    .filter(([, trailer]) => (trailer || "").trim())
+    .map(([subject, , body]) => {
+      const branch = subject.replace(/^Complete /, "");
+      const title = (body || "").trim().split("\n")[0];
+      return title && title !== branch ? `- ${title} (\`${branch}\`)` : `- \`${branch}\``;
+    })
+    .join("\n");
+}
+
+// Makes sure a pull request for product-loop into main is open: the one already open, or a new one (its body
+// listing the tasks on product-loop). Returns its URL.
+function ensurePullRequest() {
+  const open = gh(["pr", "list", "--head", integrationBranch, "--base", mainBranch, "--state", "open", "--json", "url", "--jq", ".[0].url"]).trim();
+  if (open) return open;
+  const tasks = integrationTasks();
+  const body = ["The tasks built by Product Loop.", tasks && `Tasks:\n\n${tasks}`].filter(Boolean).join("\n\n") + "\n";
+  const out = gh(["pr", "create", "--base", mainBranch, "--head", integrationBranch, "--title", "Product Loop", "--body", body]);
   const url = out.trim().split("\n").reverse().find((line) => /^https?:\/\//.test(line.trim()));
   if (!url) throw new Error(`gh pr create gave no pull request URL: ${out.trim().split("\n")[0]}`);
   return url.trim();
 }
 
-// With the task branch checked out: checks out main and gives it the completed task folder as it is on the
-// branch, with the ready folder removed.
-function moveTaskFolderToMain(task) {
-  const branch = branchName(task);
-  const name = path.basename(taskPath(task));
-  try {
-    git(["checkout", "-q", mainBranch]);
-  } catch (e) {
-    throw new Error(`Could not check out ${mainBranch}: ${gitError(e)}`);
-  }
-  const top = root();
-  git(["rm", "-r", "-q", "--ignore-unmatch", "--", taskFolder(`ready/${name}`)], { cwd: top });
-  removeEmptyFolders(taskPath(`ready/${name}`), path.dirname(taskPath(`ready/${name}`)));
-  // When the project ignores the .product-loop folder, the branch has no task folder: the folder (ignored)
-  // stayed as it was when main was checked out, and there is nothing to take from the branch.
-  const folder = taskFolder(task);
-  try {
-    git(["cat-file", "-e", `${branch}:${folder}`], { cwd: top });
-  } catch {
-    return;
-  }
-  git(["checkout", "-q", branch, "--", folder], { cwd: top });
-}
-
 // The ready task ("ready/name") whose steps all passed: moves its folder to completed/ and commits that on the
-// task branch ("Complete task"), with every log and runtime file still uncommitted. Then pushes the branch,
-// opens a pull request into main, checks out main and commits the completed task folder there, with the pull
-// request's URL in it ("Complete task/<short-name>"). main is then checked out and clean, and the branch is kept.
+// task branch ("Complete task"), with every log and runtime file still uncommitted. Then squashes the task branch
+// into product-loop ("Complete task/<short-name>"), pushes product-loop to origin, makes sure a pull request for it
+// into main is open, and commits the pull request's URL in the task folder on product-loop (pushed too).
+// product-loop is then checked out and clean, and the task branch is kept.
 // It can run again after a failure: what was done already is skipped, and an open pull request is reused.
 // Returns { task: "completed/name", pullRequest: url }, or { error } (with task when the folder was already moved).
 function completeAndOpenPullRequest(task) {
@@ -441,21 +541,27 @@ function completeAndOpenPullRequest(task) {
   const completed = `completed/${name}`;
   const branch = branchName(task);
   let target;
+  let squashed;
   try {
-    // A retry after main was checked out (with the task folder moved there) goes on from main.
-    if (currentBranch() !== branch && !taskExists(completed)) resumeTaskBranch(ready);
+    squashed = branchExists(branch) && Boolean(squashCommit(integrationBranch, git(["rev-parse", branch]).trim()));
+    // A retry after the squash goes on from product-loop; one before it, from the task branch.
+    if (squashed && currentBranch() !== integrationBranch) git(["checkout", "-q", integrationBranch]);
+    if (!squashed && currentBranch() !== branch) resumeTaskBranch(taskExists(ready) ? ready : completed);
     target = taskExists(ready) ? completeTask(ready) : completed;
     if (!taskExists(target)) throw new Error(`No ready task named ${ready}`);
   } catch (e) {
     return { error: e.message };
   }
   try {
-    const onBranch = currentBranch() === branch;
-    if (onBranch) commit("Complete task");
-    const url = openPullRequest(target);
-    if (onBranch) moveTaskFolderToMain(target);
+    if (!squashed) {
+      if (currentBranch() !== branch) throw new Error(`The task's branch ${branch} is not checked out.`);
+      commit("Complete task");
+      squashIntoIntegration(target);
+    }
+    pushIntegration();
+    const url = ensurePullRequest();
     fs.writeFileSync(path.join(taskPath(target), pullRequestFileName), url + "\n");
-    commit(`Complete ${branch}`, `Pull request: ${url}`);
+    if (commit(`Pull request for ${branch}`, url)) pushIntegration();
     return { task: target, pullRequest: url };
   } catch (e) {
     return { task: target, error: e.message };
@@ -463,8 +569,8 @@ function completeAndOpenPullRequest(task) {
 }
 
 // --- Reverting a task -----------------------------------------------------------------------
-// Puts a ready task back to before it was started: its branch is deleted (after main is checked out, when
-// the branch is checked out: the branch's commits and uncommitted changes are thrown away), and its task
+// Puts a ready task back to before it was started: its branch is deleted (after product-loop, or main when there
+// is none, is checked out, when the branch is checked out: the branch's commits and uncommitted changes are thrown away), and its task
 // folder keeps only the files in `keep` (relative names, e.g. the spec, its images and the writer's
 // .session). Returns { branch } (the deleted branch, or null when there was none).
 // The rest of the .product-loop folder (other tasks, e.g. drafts written while the task ran and committed on
@@ -480,14 +586,15 @@ function revertTask(task, keep) {
   let deleted = null;
   if (isRepo()) {
     if (currentBranch() === branch) {
+      const back = branchExists(integrationBranch) ? integrationBranch : mainBranch;
       // Everything else changed since the branch left main belongs to the task: throw it away, ignored files
       // and the .product-loop folder excepted.
       try {
         git(["reset", "-q", "--hard"], { cwd: root() });
         git(["clean", "-q", "-f", "-d", "--", ".", `:(exclude)${path.relative(root(), data).split(path.sep).join("/")}`], { cwd: root() });
-        git(["checkout", "-q", mainBranch]);
+        git(["checkout", "-q", back]);
       } catch (e) {
-        throw new Error(`Could not check out ${mainBranch}: ${gitError(e)}`);
+        throw new Error(`Could not check out ${back}: ${gitError(e)}`);
       }
     }
     if (branchExists(branch)) {
@@ -517,8 +624,20 @@ function revertTask(task, keep) {
 }
 
 // --- The task's commits -------------------------------------------------------------------
-// The task's commits, oldest first: the commits on its branch since it left main, then the commit on main
-// of a task merged by an earlier version of the app (its squash commit, or its merge commit). [{ sha, subject }]. [] before the branch exists (or outside a git repository).
+// The commit on `onto` (first parent only) that squashed or merged the task branch at `tip`, as { sha, subject }, or null.
+function squashCommit(onto, tip) {
+  if (!branchExists(onto)) return null;
+  for (const line of git(["log", "-z", "--first-parent", "-n", "200", `--format=%H %P%x01%s%x01%(trailers:key=${tipTrailer},valueonly)`, onto]).split("\0")) {
+    const [ids, subject, trailer] = line.replace(/^\n/, "").split("\x01");
+    const [sha, ...parents] = (ids || "").trim().split(" ");
+    if ((trailer || "").trim() === tip || parents.slice(1).includes(tip)) return { sha, subject };
+  }
+  return null;
+}
+
+// The task's commits, oldest first: the commits on its branch since it left product-loop (or main), then its
+// squash commit on product-loop (or, for a task merged by an earlier version of the app, its squash or merge
+// commit on main). [{ sha, subject }]. [] before the branch exists (or outside a git repository).
 function taskCommits(task) {
   const base = readBase(task);
   const branch = branchName(task);
@@ -529,18 +648,8 @@ function taskCommits(task) {
   });
   const commits = parse(git(["log", "--reverse", "-z", "--format=%H%x01%s", `${base}..${branch}`]));
   const tip = git(["rev-parse", branch]).trim();
-  try {
-    for (const line of git(["log", "-z", "--first-parent", "-n", "200", `--format=%H %P%x01%s%x01%(trailers:key=${tipTrailer},valueonly)`, mainBranch]).split("\0")) {
-      const [ids, subject, trailer] = line.replace(/^\n/, "").split("\x01");
-      const [sha, ...parents] = (ids || "").trim().split(" ");
-      if ((trailer || "").trim() === tip || parents.slice(1).includes(tip)) {
-        commits.push({ sha, subject });
-        break;
-      }
-    }
-  } catch {
-    // No main branch: no commit on main.
-  }
+  const squash = squashCommit(integrationBranch, tip) || squashCommit(mainBranch, tip);
+  if (squash) commits.push(squash);
   return commits;
 }
 
@@ -560,7 +669,7 @@ function diffStat(from) {
 
 module.exports = {
   diffStat,
-  mainBranch, baseFileName, branchName, currentBranch, head, isRepo,
+  mainBranch, integrationBranch, baseFileName, branchName, currentBranch, head, isRepo,
   checkClean, checkoutTaskBranch, readBase, resumeTaskBranch,
   commit, onCommit, isRuntimeFile,
   resetTo, restoreToHead, changedOutside, changedSinceBase, changedOnBranch,

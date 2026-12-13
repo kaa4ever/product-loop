@@ -5,10 +5,10 @@
 //   checkout     "Git: Checking out task branch"   after a green Run test suite
 //   commitTests  "Git: Committing"                 after Write failing tests: "Write failing tests"
 //   commitImpl   "Git: Committing"                 after Implement: "<prefix>Implement", what is left
-//   merge        "Git: Opening pull request"       before Handover: "Complete task", push, the pull request, the task folder on main
+//   merge        "Git: Opening pull request"       before Handover: "Complete task", the squash into product-loop, push, the pull request
 // Each step's state: idle, working, done or failed. A failed git step does not block the loop: the play
 // button runs it again (e.g. after the user cleaned up the project).
-// These steps never write to the task folder (no logs or saved items), so main is clean once the pull request is open.
+// These steps never write to the task folder (no logs or saved items), so product-loop is clean once the pull request is open.
 import { onTaskOpened, onTaskLoad } from "../testing/renderer.js";
 import { createStore, shell, runChat, isCompleted } from "../../ui/shell.js";
 
@@ -62,7 +62,7 @@ async function runStep(key, work) {
 export const verifyClean = () =>
   runStep("verify", async () => {
     const data = await call("verify");
-    if (!data.error) runChat.say("note", "The project is a clean git repository on main.");
+    if (!data.error) runChat.say("note", "The project is a clean git repository on main or product-loop.");
     return data;
   });
 

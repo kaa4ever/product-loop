@@ -2,9 +2,10 @@
 // (components/LoopButton.js). Each step runs only when the ones before it are done, so the loop
 // starts at the beginning the first time, and later picks up at the first step that is not done:
 // one that failed, or one that was paused.
-// Git is part of the loop (modules/git/): the task is checked for a clean main, runs on its own branch
-// task/<short-name>, is committed after the steps that change code, and is opened as a pull request into main
-// as the last git step. A halted task continues on its branch: the clean check and the branch checkout do not run again.
+// Git is part of the loop (modules/git/): the task is checked for a clean main or product-loop, runs on its own
+// branch task/<short-name> made from product-loop (brought up to date with main), is committed after the steps
+// that change code, and is squashed into product-loop as the last git step, which pushes product-loop and opens
+// its pull request into main. A halted task continues on its branch: the clean check and the branch checkout do not run again.
 // Pausing stops the step that is running (its agent and the commands it started). Implement undoes its
 // commits and changes; UA Testing and Code Review put all files back. The step runs again from its
 // start when the loop continues.
@@ -253,7 +254,7 @@ export function toggleLoop() {
 }
 
 // Git: Opening pull request, the step before Handover. Moves the running ready task ("ready/name") to the completed folder,
-// commits that on the task branch and opens a pull request into main (see mergeTask in modules/git/), then shows
+// commits that on the task branch, squashes it into product-loop and opens its pull request into main (see mergeTask in modules/git/), then shows
 // a completed icon on it in the task list. If it is open, it stays open, with its steps as they are, under
 // its new name. Resolves with the step's state.
 export async function completeTask(task) {
