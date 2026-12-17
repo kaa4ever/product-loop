@@ -199,7 +199,7 @@ export async function submit() {
 // (items) for contradictions and ambiguities. Its questions are asked in the chat like the
 // writer's; with none, the button is Save and close, which moves the task to Ready.
 async function verify(items) {
-  const before = editorMarkdown();
+  const editsBefore = edits;
   say("note", "Checking the specification for contradictions and ambiguities.");
   setBusy(true);
   const thinking = startThinking();
@@ -215,7 +215,7 @@ async function verify(items) {
     } else {
       say("assistant", check.message || "The specification is clear and consistent.");
       say("note", "Saved to " + data.file + ". Click Save and close to move it to Ready.");
-      if (editorMarkdown() === before) store.set({ accepted: true });
+      if (edits === editsBefore) store.set({ accepted: true });
     }
   } catch (e) {
     thinking.stop();
@@ -226,8 +226,13 @@ async function verify(items) {
   }
 }
 
+// The user's edits in the editor, counted so verify can tell whether the spec changed while Claude checked it.
+// (Comparing the editor's text instead fails: a spec Claude just merged may not be rendered into it yet.)
+let edits = 0;
+
 // Any edit means Claude has not seen the spec as it is now, so the button goes back to Submit.
 export function onEdit() {
+  edits++;
   if (store.get().accepted) store.set({ accepted: false });
 }
 

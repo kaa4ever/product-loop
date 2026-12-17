@@ -48,6 +48,8 @@ const knownWriting = {
     };
   },
   verifySpec: async () => {
+    // Like the real verifier, it answers after the window has rendered what it was given.
+    await new Promise((resolve) => setTimeout(resolve, 5));
     const check = checks.shift() || clear;
     return { result: check, task: currentTask, file: `.product-loop/tasks/${currentTask}/1-specification.md` };
   },
