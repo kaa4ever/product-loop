@@ -115,6 +115,7 @@ Every call to Claude goes through an agent from `app/shared/agents.js`. An agent
 |---|---|---|
 | `writer` | Reviews task specifications and merges the user's answers into them | Read, Glob, Grep |
 | `spec-verifier` | Re-reads a spec the writer finished for contradictions and ambiguities, and merges the user's clarifications into it | Read, Glob, Grep |
+| `bug-hunter` | Fix a bug: hunts for the bug the user describes in the chat, asks follow-up questions until it finds it, and writes a bug report (`templates/bug-template.md`) that becomes the task's spec. Its own changes are thrown away before it answers; the user's uncommitted changes are kept | Bash, Read, Glob, Grep |
 | `tester` | Finds the project's test suites (setup) and runs the configured ones | Bash, Read, Glob, Grep |
 | `test-builder` | Suggests test suites for a project without tests and creates the accepted ones in the project code | Bash, Edit, Write, Read, Glob, Grep |
 | `test-writer` | Writes failing tests for a ready task before it is built, and updates existing tests that check behaviour the task changes; in UA Testing and Code Review, writes a failing test for each bug or logic issue found. Changes test files only | Bash, Edit, Write, Read, Glob, Grep |

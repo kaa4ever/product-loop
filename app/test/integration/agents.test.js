@@ -29,9 +29,26 @@ function readPrompt(name) {
   return fs.readFileSync(path.join(promptsDir, `${name}.md`), "utf8").trim();
 }
 
-test("the app has the writer, spec-verifier, tester, test-builder, test-writer, implementer, uat, reviewer and handover agents", () => {
-  assert.deepEqual(agentNames, ["writer", "spec-verifier", "tester", "test-builder", "test-writer", "implementer", "uat", "reviewer", "handover"]);
+test("the app has the writer, spec-verifier, tester, test-builder, test-writer, implementer, uat, reviewer, handover and bug-hunter agents", () => {
+  assert.deepEqual(
+    [...agentNames].sort(),
+    ["writer", "spec-verifier", "tester", "test-builder", "test-writer", "implementer", "uat", "reviewer", "handover", "bug-hunter"].sort(),
+  );
   assert.throws(() => agent("nobody"), /No agent named nobody/);
+});
+
+// Fix a bug: a separate agent hunts for the bug the user describes. It may read files, run tests, check logs and
+// run the app (Bash), so it has Bash and the read-only tools; the app undoes its changes.
+test("the bug-hunter agent has its own system prompt and may read files and run commands", async () => {
+  fake.respondJson({ result: "", session_id: "hunter-1" });
+  await agent("bug-hunter").ask("x");
+  const { args } = fake.lastCall();
+  assert.equal(flag(args, "--system-prompt"), `${readPrompt("bug-hunter")}\n\nThe project folder, your working directory, is ${projectDir}`);
+  for (const other of agentNames.filter((name) => name !== "bug-hunter")) {
+    assert.notEqual(readPrompt("bug-hunter"), readPrompt(other), `the bug-hunter's prompt is its own, not the ${other}'s`);
+  }
+  const tools = flag(args, "--tools").split(",");
+  for (const tool of ["Bash", "Read", "Glob", "Grep"]) assert.ok(tools.includes(tool), `the bug-hunter may use ${tool}, got: ${tools}`);
 });
 
 test("an agent runs in the project folder with its system prompt and its tools", async () => {

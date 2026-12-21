@@ -37,7 +37,7 @@ test("ensureTaskFolders creates one folder per status", () => {
 });
 
 test("listTasks is empty for each status when there are no task folders", () => {
-  assert.deepEqual(project.listTasks(), { drafts: [], ready: [], completed: [] });
+  assert.deepEqual(project.listTasks(), { drafts: [], ready: [], completed: [], bugs: [] });
 });
 
 test("listTasks sorts by task number, then by name, and skips files", () => {
@@ -52,6 +52,7 @@ test("listTasks sorts by task number, then by name, and skips files", () => {
     drafts: ["1-a", "1-b", "2-two", "10-ten"],
     ready: ["3-three"],
     completed: [],
+    bugs: [],
   });
 });
 

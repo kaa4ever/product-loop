@@ -1,10 +1,11 @@
 // Writing tasks: state and actions for the specification editor (components/EditorView.js)
 // and the question-and-answer session with Claude in the chat. A Sentry issue link pasted in the chat
 // becomes a bug-fix spec written by Claude. A follow-up task starts from a completed task (followUp).
+// Fix a bug (fixBug) starts a bug task: the chat goes to the bug-hunter agent, which writes the bug report.
 import { createRef } from "preact";
 import {
   createStore, shell, askers, chatHandlers, say, addMessage, removeMessage, clearMessages,
-  startThinking, setBusy, setInputMode, show, refreshTasks, prettyName, park, clearStatus, renderMarkdown,
+  startThinking, setBusy, setInputMode, show, refreshTasks, prettyName, park, clearStatus, renderMarkdown, focusChat,
 } from "../../ui/shell.js";
 import { start as openProjectSetup } from "../setup/renderer.js";
 import { findSentryLinks } from "./sentry-links.js";
@@ -13,6 +14,7 @@ const api = window.work.writing;
 
 export const store = createStore({
   current: null, // "status/name", "" for a new unsaved task, null when the editor is not shown
+  type: "feature", // "feature", or "bug" for a bug task, whose spec is a bug report the bug-hunter writes
   title: "",
   followUpOf: null, // the completed task ("completed/name") the task follows up, if any
   qa: null, // { questions, answers, by } while the user answers Claude's questions; by: "writer" or "verifier"
@@ -40,7 +42,9 @@ export async function open(value) {
   const data = await api.openTask(value);
   if (data.error) return say("error", "Error: " + data.error);
   showInEditor(prettyName(value.split("/")[1]), data.result);
-  store.set({ current: data.task, accepted: data.task.startsWith("ready/"), followUpOf: data.followUpOf || null });
+  const type = data.type === "bug" ? "bug" : "feature";
+  store.set({ current: data.task, type, accepted: data.task.startsWith("ready/"), followUpOf: data.followUpOf || null });
+  for (const message of data.chat || []) say(message.role === "user" ? "user" : "assistant", message.text);
   shell.set({ active: data.task });
   clearStatus(data.task);
   refreshTasks();
@@ -48,6 +52,33 @@ export async function open(value) {
 
 export async function newTask() {
   await startNewDraft();
+}
+
+// The + icon: closes what is open and shows the start screen, where the user picks the kind of task.
+export function showStartScreen() {
+  if (shell.get().busy) return;
+  park(); // a running task keeps running in the background
+  endQA();
+  store.set({ current: null, accepted: false });
+  clearMessages();
+  shell.set({ active: null, chatInput: true });
+  show("empty");
+}
+
+// Fix a bug: opens an empty bug report, locked until the bug-hunter writes it, and asks the user for the bug.
+// Nothing is saved until the user's first message.
+export async function fixBug() {
+  if (shell.get().busy) return;
+  const data = await api.newBug();
+  if (data?.error) return say("error", "Error: " + data.error);
+  showInEditor("New bug", "");
+  store.set({ current: "", type: "bug", accepted: false, followUpOf: null });
+  shell.set({ active: null });
+  say(
+    "assistant",
+    "Which bug are you fixing? Describe what you did, what you expected to happen, and what happened instead. I will hunt for it in the code, and ask you if I need to know more.",
+  );
+  focusChat();
 }
 
 // Starts a follow-up task of a completed task ("completed/name"): a new draft that links back to it.
@@ -74,7 +105,7 @@ async function openNewDraft(parent) {
   }
   templateMarkdown = data.result;
   showInEditor("New task", data.result);
-  store.set({ current: "", accepted: false, followUpOf: data.followUpOf || null });
+  store.set({ current: "", type: "feature", accepted: false, followUpOf: data.followUpOf || null });
   shell.set({ active: null });
   return true;
 }
@@ -162,8 +193,9 @@ function setTask(task) {
 }
 
 // Sends the editor to Claude. If Claude has questions, they are asked one at a time
-// in the chat (task in drafts); a complete spec is then verified (verify).
+// in the chat (task in drafts); a complete spec is then verified (verify). A bug report goes to the bug-hunter.
 export async function submit() {
+  if (store.get().type === "bug") return submitBugReport();
   const markdown = editorMarkdown();
   const { qa, current } = store.get();
   if (!markdown || shell.get().busy || qa || current === null) return;
@@ -406,11 +438,61 @@ async function writeSentrySpec(issue, context) {
   }
 }
 
-chatHandlers.editor = handleSentryLinks;
+// --- Fixing a bug ------------------------------------------------------------------
+// In a bug task, the chat and Submit go to the bug-hunter, with the bug report as it is in the editor. While it
+// has not found the bug, it answers with follow-up questions (or says it could not find it). Once it has, its bug
+// report replaces the editor's text, which the user can then edit: Save and close moves it to Ready, and an edit
+// turns the button back into Submit, which has the bug-hunter re-read the report.
 
-// A message in the chat goes to the task's Claude conversation, with the editor's spec. When Claude changed
-// the spec, it replaces the editor's text like an edit of the user's: the button goes back to Submit.
-askers.editor = async (question) => {
+// Sends a message ("" for an edited report) to the bug-hunter: { result, note? } or { error }, like an asker.
+async function huntBug(message, markdown) {
+  const data = await api.huntBug(message, markdown);
+  // The bug task is saved as a draft before the hunt, so it is known even when the hunt fails.
+  if (data.task) {
+    setTask(data.task);
+    refreshTasks();
+  }
+  if (data.error) return data;
+  const { message: reply, specification } = data.result || {};
+  if (!specification) return { result: reply };
+  store.set((s) => ({ accepted: true, doc: { markdown: specification, version: s.doc.version + 1, focus: false } }));
+  return {
+    result: reply || "The bug report is written.",
+    note: "Bug report saved to " + data.file + ". Click Save and close to move it to Ready, or edit it and Submit to have the agent re-read it.",
+  };
+}
+
+// The user edited the bug report: the bug-hunter re-reads it and hunts again.
+async function submitBugReport() {
+  const markdown = editorMarkdown();
+  if (!markdown || shell.get().busy || store.get().current === null) return;
+  say("note", "Bug report submitted. The agent re-reads it.");
+  setBusy(true);
+  const thinking = startThinking();
+  try {
+    const data = await huntBug("", markdown);
+    thinking.stop();
+    if (data.error) return say("error", "Error: " + data.error);
+    say("assistant", data.result || "(No answer.)");
+    if (data.note) say("note", data.note);
+  } catch (e) {
+    thinking.stop();
+    say("error", "Error: " + e.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+// A Sentry link in a bug task is part of the user's description for the bug-hunter.
+chatHandlers.editor = (message) => store.get().type !== "bug" && handleSentryLinks(message);
+
+// A message in the chat goes to the task's Claude conversation, with the editor's spec: the bug-hunter's in a bug
+// task, else the writer's.
+askers.editor = (question) => (store.get().type === "bug" ? huntBug(question, editorMarkdown()) : askWriter(question));
+
+// When the writer changed the spec, it replaces the editor's text like an edit of the user's: the button goes back
+// to Submit.
+async function askWriter(question) {
   const data = await api.ask(question, editorMarkdown());
   if (data.error || typeof data.result === "string") return data;
   const { message, specification } = data.result || {};
@@ -422,4 +504,4 @@ askers.editor = async (question) => {
     };
   }
   return { result: message };
-};
+}

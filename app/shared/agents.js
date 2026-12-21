@@ -50,6 +50,10 @@ const definitions = {
   // Handover of a completed task, once its pull request into main is open: reads the task's code diff and leaves the user
   // a short list of notes (e.g. env vars to set before rolling out). Bash lets it read the diff; the app undoes its changes.
   handover: { tools: ["Bash", ...readOnly] },
+  // Fix a bug: hunts for the bug the user describes in the chat, asks follow-up questions until it finds it, and
+  // then writes a bug report, which becomes the task's spec. Bash lets it run tests, check logs and run the app;
+  // the app undoes its changes.
+  "bug-hunter": { tools: ["Bash", ...readOnly] },
 };
 
 // The project's instruction files, relative to the project folder. Every agent gets the ones
@@ -63,9 +67,9 @@ const sessionOwners = new Map();
 
 // The system prompt is read on each call, so edits apply to the next new conversation.
 // (A conversation keeps the system prompt it started with.)
-function systemPrompt(name) {
+function systemPrompt(name, cwd) {
   const text = fs.readFileSync(path.join(systemPromptsDir, `${name}.md`), "utf8").trim();
-  return `${text}\n\nThe project folder, your working directory, is ${projectDir()}${projectInstructions()}`;
+  return `${text}\n\nThe project folder, your working directory, is ${cwd}${projectInstructions()}`;
 }
 
 // The project's instruction files that exist, each under its own heading. "" if there are none.
@@ -83,7 +87,7 @@ function projectInstructions() {
   return `\n\nThe project's own instructions for working in it. Follow them where they apply to your job; your role and rules above come first.\n\n${parts.join("\n\n")}`;
 }
 
-function options(name, { sessionId = "", tools, ...rest }) {
+function options(name, { sessionId = "", tools, cwd = projectDir(), ...rest }) {
   const { tools: defaults, web } = definitions[name];
   const allowed = web ? [...defaults, ...webTools] : defaults;
   const narrowed = tools || defaults;
@@ -91,7 +95,7 @@ function options(name, { sessionId = "", tools, ...rest }) {
   if (extra.length) throw new Error(`The ${name} agent may not use ${extra.join(", ")}.`);
   const owner = sessionId && sessionOwners.get(sessionId);
   if (owner && owner !== name) throw new Error(`Session ${sessionId} belongs to the ${owner} agent, not ${name}.`);
-  return { ...rest, sessionId, tools: narrowed, systemPrompt: systemPrompt(name), cwd: projectDir() };
+  return { ...rest, sessionId, tools: narrowed, systemPrompt: systemPrompt(name, cwd), cwd };
 }
 
 function remember(name, answer) {
@@ -100,9 +104,10 @@ function remember(name, answer) {
 }
 
 // Returns the agent called name:
-//   ask(prompt, { sessionId, schema, tools })            resolves with { result, sessionId }
-//   start(prompt, { sessionId, schema, tools, onEvent, log }) returns { done, stop }, with progress events
+//   ask(prompt, { sessionId, schema, tools, cwd })            resolves with { result, sessionId }
+//   start(prompt, { sessionId, schema, tools, cwd, onEvent, log }) returns { done, stop }, with progress events
 // tools sets the agent's tools for one call: fewer than its own, plus webTools if it has web: true.
+// cwd sets the folder the agent works in, the project folder when not given (e.g. a working copy of it).
 // log: { task, step } adds the run's raw input and output to this agent's log in the task folder (shared/logs.js).
 function agent(name) {
   if (!definitions[name]) throw new Error(`No agent named ${name}.`);

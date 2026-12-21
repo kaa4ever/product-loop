@@ -1,0 +1,1 @@
+This task is a bug fix: its specification is a bug report. Focus on the bug: write at least 1 failing test that reproduces it, from the report's steps to reproduce and expected behaviour, so the test fails now because of the bug and passes once it is fixed. Use the report's cause and edge cases to pick where to test it and which related cases to cover.

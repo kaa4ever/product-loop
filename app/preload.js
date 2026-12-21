@@ -35,6 +35,10 @@ contextBridge.exposeInMainWorld("work", {
     // The spec-verifier checks the saved spec for contradictions and ambiguities.
     verifySpec: (items) => ipcRenderer.invoke("writing:verify-spec", items),
     mergeClarifications: (items) => ipcRenderer.invoke("writing:merge-clarifications", items),
+    // Fix a bug: starts a new bug task, and sends the bug-hunter a chat message with the bug report as it is in the
+    // editor: { result: { message, specification }, task, file } or { error }.
+    newBug: () => ipcRenderer.invoke("writing:new-bug"),
+    huntBug: (message, markdown) => ipcRenderer.invoke("writing:hunt-bug", message, markdown),
     saveImage: (bytes, type) => ipcRenderer.invoke("writing:save-image", bytes, type),
     pickImages: () => ipcRenderer.invoke("writing:pick-images"),
   },
