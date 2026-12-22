@@ -450,10 +450,11 @@ function register() {
     return storeImage(Buffer.from(bytes), ext);
   });
 
-  // Saves an image the user adds to an answer. Unlike in the editor, every image format is accepted.
+  // Saves an image the user adds to an answer. Unlike in the editor, every image format is accepted (image-files.mjs).
   // The url is for showing the image: a preview when the window cannot show the format itself.
   ipcMain.handle("writing:save-answer-image", async (_event, bytes, type, name = "") => {
-    if (!String(type).startsWith("image/")) return { error: `Not an image: ${type || "unknown"}` };
+    const { isImageFile } = await import("./image-files.mjs");
+    if (!isImageFile({ type, name })) return { error: `Not an image: ${name || type || "unknown"}` };
     const image = storeImage(Buffer.from(bytes), imageExtension(type, name));
     if (displayableTypes.has(type)) return image;
     return { ...image, url: (await previewUrl(image.path)) || image.url };

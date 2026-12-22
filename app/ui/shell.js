@@ -90,8 +90,10 @@ export const shell = createStore({
   tasks: { drafts: [], ready: [], completed: [], bugs: [] }, // bugs: the bug tasks ("status/name")
   messages: [], // chat messages, see addMessage
   // While a module uses the chat input for something else: { placeholder, draft?, send(text, images), skip(),
-  // saveImages(files) }. draft is what the input starts with (see chatDraft); saveImages saves the image files among
-  // the files the user adds, and resolves with [{ path, url, name }].
+  // saveImages(files), acceptedFiles, addLateImages?(images) }. draft is what the input starts with (see chatDraft);
+  // saveImages saves the image files among the files the user adds, and resolves with [{ path, url, name }];
+  // acceptedFiles is the accept attribute of the file picker; addLateImages gets the images that were saved only
+  // after another input mode took over (without it, they are discarded).
   inputMode: null,
   focusChat: 0, // bumped to ask the chat input for focus as soon as it is enabled
 });

@@ -9,6 +9,7 @@ import {
 } from "../../ui/shell.js";
 import { start as openProjectSetup } from "../setup/renderer.js";
 import { findSentryLinks } from "./sentry-links.js";
+import { acceptedImageFiles, isImageFile } from "./image-files.mjs";
 
 const api = window.work.writing;
 
@@ -313,18 +314,35 @@ export async function saveAndClose() {
 // into the spec, as the user may have changed it in the meantime.
 function startQA(questions, by) {
   store.set({ qa: { questions, answers: [], by, editing: null } });
-  takeAnswers("Your answer");
+  takeCurrentAnswer();
   askNext();
 }
 
-// The chat input takes an answer, starting with draft.
-function takeAnswers(placeholder, draft = emptyDraft) {
+// The chat input takes the answer to the current question, starting with draft.
+function takeCurrentAnswer(draft = emptyDraft) {
+  const { questions } = store.get().qa;
+  takeAnswers("Your answer", draft, (images) => addToSetAsideDraft(images, questions));
+}
+
+// Images of the current answer that were saved only after the user went on to change an earlier answer. They are
+// discarded when the questions they were added for have ended.
+function addToSetAsideDraft(images, questions) {
+  const { qa } = store.get();
+  if (qa?.questions !== questions || !qa.editing) return;
+  const { draft } = qa.editing;
+  store.set({ qa: { ...qa, editing: { ...qa.editing, draft: { ...draft, images: [...draft.images, ...images] } } } });
+}
+
+// The chat input takes an answer, starting with draft. addLateImages: see inputMode in ui/shell.js.
+function takeAnswers(placeholder, draft, addLateImages) {
   setInputMode({
     placeholder,
     draft,
     send: (text, images = []) => answer({ text, images }),
     skip: () => answer(emptyDraft),
     saveImages: saveAnswerImages,
+    acceptedFiles: acceptedImageFiles,
+    addLateImages,
   });
 }
 
@@ -382,13 +400,13 @@ function changeAnswer(given) {
   const { messageId } = qa.answers[index];
   updateMessage(messageId, answerMessage(given));
   store.set({ qa: { ...qa, answers: qa.answers.with(index, { ...given, messageId }), editing: null } });
-  takeAnswers("Your answer", draft);
+  takeCurrentAnswer(draft);
 }
 
 // Saves the images among the files the user adds to an answer: [{ path, url, name }].
 async function saveAnswerImages(files) {
   const images = [];
-  for (const file of imageFiles(files)) {
+  for (const file of files.filter(isImageFile)) {
     const image = await saveAnswerImage(file).catch((e) => ({ error: e.message }));
     if (image.error) say("error", "Error: " + image.error);
     else images.push({ ...image, name: file.name });

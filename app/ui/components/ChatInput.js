@@ -63,8 +63,9 @@ export function ChatInput() {
     setSavingImages((count) => count + 1);
     try {
       const added = await inputMode.saveImages(files);
-      // The input may have moved on to another answer while the images were saved.
+      // Another input mode may have taken over while the images were saved.
       if (shell.get().inputMode === inputMode) chatDraft.set((draft) => ({ images: [...draft.images, ...added] }));
+      else inputMode.addLateImages?.(added);
     } finally {
       setSavingImages((count) => count - 1);
     }
@@ -103,7 +104,7 @@ export function ChatInput() {
       />
       <div class="chat-actions">
         ${acceptsImages && html`
-          <input ref=${filePicker} type="file" accept="image/*" multiple hidden onChange=${onFilesPicked} />
+          <input ref=${filePicker} type="file" accept=${inputMode.acceptedFiles} multiple hidden onChange=${onFilesPicked} />
           <button class="secondary add-image" type="button" disabled=${busy} onClick=${() => filePicker.current.click()}>Add image</button>
         `}
         ${inputMode?.skip && html`<button class="secondary" type="button" disabled=${busy || savingImages > 0} onClick=${() => !busy && inputMode.skip()}>Skip</button>`}
