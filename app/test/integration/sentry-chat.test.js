@@ -239,6 +239,20 @@ test("Save and close on the unedited bug-fix spec moves it to ready without a re
   assert.equal(writingModule.store.get().current, null, "the editor is closed");
 });
 
+test("Save and close on the bug-fix spec closes the Agent Chat and clears its messages", async () => {
+  await sendInChat(link);
+  await answerFetch({ result: issue });
+  assert.ok(chatTexts().some((t) => t.includes(cause)), "the likely cause is in the chat");
+
+  click($("#save-and-close"));
+  await settle();
+
+  assert.ok($(".content").textContent.includes("Draft a new task"), "the start screen is shown");
+  assert.ok(!$(".chat"), "the Agent Chat is closed");
+  assert.deepEqual(shell.get().messages, [], "the closed task's messages are cleared");
+  assert.ok($(".main").classList.contains("no-chat"), "the start screen takes up the space of the chat");
+});
+
 test("editing the bug-fix spec turns the button into Submit, which starts the usual review", async () => {
   await sendInChat(link);
   await answerFetch({ result: issue });

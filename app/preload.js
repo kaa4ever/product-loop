@@ -31,15 +31,18 @@ contextBridge.exposeInMainWorld("work", {
     // The writer writes a bug-fix spec from the issue data and the user's extra context:
     // { result: { specification, message } } or { error }.
     writeSentrySpec: (issue, context) => ipcRenderer.invoke("writing:write-sentry-spec", issue, context),
-    mergeAnswers: (items) => ipcRenderer.invoke("writing:merge-answers", items),
+    // Merges the user's answers into the spec: the saved one, or markdown (the editor's text) when the user changed it.
+    mergeAnswers: (items, markdown) => ipcRenderer.invoke("writing:merge-answers", items, markdown),
     // The spec-verifier checks the saved spec for contradictions and ambiguities.
     verifySpec: (items) => ipcRenderer.invoke("writing:verify-spec", items),
-    mergeClarifications: (items) => ipcRenderer.invoke("writing:merge-clarifications", items),
+    mergeClarifications: (items, markdown) => ipcRenderer.invoke("writing:merge-clarifications", items, markdown),
     // Fix a bug: starts a new bug task, and sends the bug-hunter a chat message with the bug report as it is in the
     // editor: { result: { message, specification }, task, file } or { error }.
     newBug: () => ipcRenderer.invoke("writing:new-bug"),
     huntBug: (message, markdown) => ipcRenderer.invoke("writing:hunt-bug", message, markdown),
     saveImage: (bytes, type) => ipcRenderer.invoke("writing:save-image", bytes, type),
+    // Saves an image of an answer, in any image format: { path, url } or { error }. The url is one the window can show.
+    saveAnswerImage: (bytes, type, name) => ipcRenderer.invoke("writing:save-answer-image", bytes, type, name),
     pickImages: () => ipcRenderer.invoke("writing:pick-images"),
   },
   testing: {

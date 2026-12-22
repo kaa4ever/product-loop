@@ -234,7 +234,7 @@ test("Save and close saves the latest edits, closes the editor and shows the sta
   assert.ok(content.includes("Draft a new task") && content.includes("Fix a bug"), `the start screen is shown, got: ${content}`);
 });
 
-test("Save and close hides the chat input and Send but keeps the chat history", async () => {
+test("Save and close closes the Agent Chat and clears its messages, and the start screen takes its place", async () => {
   await newTaskAccepted();
   assert.equal(buttonText(), "Save and close");
   assert.ok(chatInput(), "the chat input is shown while the editor is open");
@@ -243,9 +243,95 @@ test("Save and close hides the chat input and Send but keeps the chat history", 
   click(footButton());
   await settle();
 
+  assertChatClosed();
   assert.ok(!chatInput(), "the chat input is gone");
   assert.ok(!sendButton(), "Send is gone");
-  assert.ok(chatTexts().some((t) => t.includes("The specification is complete.")), "Claude's messages are still shown");
+});
+
+// The start screen is shown without the Agent Chat, and takes up its space.
+function assertChatClosed() {
+  assert.ok($(".content").textContent.includes("Draft a new task"), "the start screen is shown");
+  assert.ok(!$(".chat"), "the Agent Chat is closed");
+  assert.deepEqual(chatTexts(), [], "no messages are shown");
+  assert.deepEqual(shell.get().messages, [], "the closed task's messages are cleared");
+  assert.ok($(".main").classList.contains("no-chat"), "the start screen takes up the space of the chat");
+}
+
+test("a new task started after Save and close shows the chat again, with only its own messages", async () => {
+  await newTaskAccepted();
+  click(footButton());
+  await settle();
+  assertChatClosed();
+
+  click([...document.querySelectorAll(".content *")].filter((el) => el.textContent.trim() === "Draft a new task").pop());
+  await settle();
+
+  assert.ok($("#editor"), "the editor is open");
+  assert.ok(chatInput(), "the chat input is shown");
+  assert.ok(sendButton(), "Send is shown");
+  assert.ok(!$(".main").classList.contains("no-chat"), "the chat has its space back");
+  assert.equal(chatTexts().length, 1, `only the new task's message is shown, got: ${JSON.stringify(chatTexts())}`);
+  assert.ok(chatTexts()[0].includes("Fill out the template and click Submit when ready."));
+});
+
+test("when saving fails the editor and the chat stay open with the error, and the chat closes once saving works", async (t) => {
+  await newTaskAccepted();
+  const messages = chatTexts();
+  t.after(() => delete knownWriting.saveSpec);
+  knownWriting.saveSpec = async () => ({ error: "disk full" });
+  click(footButton());
+  await settle();
+
+  assert.ok($("#editor"), "the editor stays open");
+  assert.ok(chatInput(), "the chat input stays");
+  assert.deepEqual(chatTexts().slice(0, messages.length), messages, "the messages stay");
+  assert.ok(chatTexts().slice(messages.length).some((text) => text.includes("Error: disk full")), "the error is shown in the chat");
+  assert.equal(buttonText(), "Save and close", "the user can try again");
+
+  delete knownWriting.saveSpec;
+  click(footButton());
+  await settle();
+
+  assertChatClosed();
+});
+
+test("a chat width the user chose is given up on Save and close, and used again the next time the chat opens", async (t) => {
+  // Domino has no layout and Node no localStorage: a 1400 px wide window with the 250 px sidebar.
+  const main = $(".main");
+  const sidebar = main.firstElementChild;
+  main.getBoundingClientRect = () => ({ width: 1400, right: 1400 });
+  sidebar.getBoundingClientRect = () => ({ width: 250, right: 250 });
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const saved = new Map([["chat-width", "500"]]);
+  const storage = {
+    getItem: (key) => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, String(value)),
+    removeItem: (key) => saved.delete(key),
+  };
+  Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true, writable: true });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+    else delete globalThis.localStorage;
+    delete main.getBoundingClientRect;
+    delete sidebar.getBoundingClientRect;
+  });
+  const chatWidth = () => main.style.getPropertyValue("--chat-width") || "";
+
+  // The width is applied when the chat opens, so start with it closed, whatever the test before left open.
+  writingModule.showStartScreen();
+  await settle();
+  await newTaskAccepted();
+  assert.equal(chatWidth(), "500px", "the chat has the chosen width");
+
+  click(footButton());
+  await settle();
+  assertChatClosed();
+  assert.equal(chatWidth(), "", "no width is kept for the closed chat");
+
+  await writingModule.newTask();
+  await settle();
+  assert.ok($(".chat"), "the chat is open again");
+  assert.equal(chatWidth(), "500px", "the chat has the chosen width again");
 });
 
 test("editing the spec after Claude accepted it turns the button back into Submit", async () => {

@@ -4,11 +4,12 @@
 // Fix a bug (fixBug) starts a bug task: the chat goes to the bug-hunter agent, which writes the bug report.
 import { createRef } from "preact";
 import {
-  createStore, shell, askers, chatHandlers, say, addMessage, removeMessage, clearMessages,
+  createStore, shell, askers, chatHandlers, chatDraft, emptyDraft, say, addMessage, updateMessage, removeMessage, clearMessages,
   startThinking, setBusy, setInputMode, show, refreshTasks, prettyName, park, clearStatus, renderMarkdown, focusChat,
 } from "../../ui/shell.js";
 import { start as openProjectSetup } from "../setup/renderer.js";
 import { findSentryLinks } from "./sentry-links.js";
+import { acceptedImageFiles, isImageFile } from "./image-files.mjs";
 
 const api = window.work.writing;
 
@@ -17,7 +18,12 @@ export const store = createStore({
   type: "feature", // "feature", or "bug" for a bug task, whose spec is a bug report the bug-hunter writes
   title: "",
   followUpOf: null, // the completed task ("completed/name") the task follows up, if any
-  qa: null, // { questions, answers, by } while the user answers Claude's questions; by: "writer" or "verifier"
+  // While the user answers Claude's questions: { questions, answers, by, editing }. answers: [{ text, images, messageId }],
+  // without text and images when skipped; by: "writer" or "verifier"; editing: { index, draft } while the user changes
+  // an earlier answer, with the draft of the current answer that is put back afterwards, else null.
+  qa: null,
+  edits: 0, // counts the changes to the spec in the editor since it was opened
+  editsSeen: 0, // the value of edits when Claude last got the spec
   accepted: false, // Claude accepted the spec as it is in the editor; the button is Save and close
   // What to load into the editor. Bumping `version` replaces the editor's content; keepScroll keeps the
   // editor where it is scrolled to instead of going back to the top.
@@ -31,7 +37,7 @@ export const editor = createRef();
 function showInEditor(title, markdown) {
   park(); // a running task keeps running in the background
   endQA();
-  store.set((s) => ({ title, doc: { markdown: markdown || "", version: s.doc.version + 1, focus: true } }));
+  store.set((s) => ({ title, edits: 0, editsSeen: 0, doc: { markdown: markdown || "", version: s.doc.version + 1, focus: true } }));
   clearMessages();
   show("editor");
 }
@@ -58,10 +64,15 @@ export async function newTask() {
 export function showStartScreen() {
   if (shell.get().busy) return;
   park(); // a running task keeps running in the background
+  closeEditor();
+}
+
+// Closes the editor and its chat, and shows the start screen in their place.
+function closeEditor() {
   endQA();
   store.set({ current: null, accepted: false });
   clearMessages();
-  shell.set({ active: null, chatInput: true });
+  shell.set({ active: null });
   show("empty");
 }
 
@@ -139,6 +150,7 @@ function insertImage(image, range) {
   sel.removeAllRanges();
   sel.addRange(range);
   savedRange = range.cloneRange();
+  countEdit();
 }
 
 async function insertFiles(files, range) {
@@ -192,14 +204,26 @@ function setTask(task) {
   shell.set({ active: task });
 }
 
-// Sends the editor to Claude. If Claude has questions, they are asked one at a time
-// in the chat (task in drafts); a complete spec is then verified (verify). A bug report goes to the bug-hunter.
+// Sends the editor to Claude, which reviews it (review). A bug report goes to the bug-hunter. While questions are
+// open, a changed spec can be submitted too: the answers so far are merged into it before the review, and the
+// questions without an answer are dropped.
 export async function submit() {
   if (store.get().type === "bug") return submitBugReport();
   const markdown = editorMarkdown();
   const { qa, current } = store.get();
-  if (!markdown || shell.get().busy || qa || current === null) return;
+  if (!markdown || shell.get().busy || current === null) return;
+  if (qa && !isSpecChanged()) return;
   say("note", "Specification submitted.");
+  const items = qa ? answeredItems(qa) : [];
+  endQA();
+  if (items.length) mergeAndReview(items, qa.by);
+  else review(markdown);
+}
+
+// The writer reviews the spec. If it has questions, they are asked one at a time in the chat (task in drafts); a
+// complete spec is then verified (verify), together with the answers that were already merged into it (items).
+async function review(markdown, { items = [] } = {}) {
+  const editsSent = store.get().edits;
   let verifyNext = null; // the agreed answers, once the writer is done
   setBusy(true);
   const thinking = startThinking();
@@ -207,15 +231,16 @@ export async function submit() {
     const data = await api.submitSpec(markdown);
     thinking.stop();
     if (data.error) return say("error", "Error: " + data.error);
-    const review = data.result;
+    const { needs_more_info: needsMoreInfo, questions, message } = data.result;
+    store.set({ editsSeen: editsSent });
     setTask(data.task);
     say("note", "Draft saved to " + data.file);
-    if (review.needs_more_info) {
-      if (review.message) say("assistant", review.message);
-      startQA(review.questions, "writer");
+    if (needsMoreInfo) {
+      if (message) say("assistant", message);
+      startQA(questions, "writer");
     } else {
-      say("assistant", review.message || "The specification is complete.");
-      verifyNext = [];
+      say("assistant", message || "The specification is complete.");
+      verifyNext = items;
     }
   } catch (e) {
     thinking.stop();
@@ -231,7 +256,7 @@ export async function submit() {
 // (items) for contradictions and ambiguities. Its questions are asked in the chat like the
 // writer's; with none, the button is Save and close, which moves the task to Ready.
 async function verify(items) {
-  const editsBefore = edits;
+  const editsBefore = store.get().edits;
   say("note", "Checking the specification for contradictions and ambiguities.");
   setBusy(true);
   const thinking = startThinking();
@@ -247,7 +272,7 @@ async function verify(items) {
     } else {
       say("assistant", check.message || "The specification is clear and consistent.");
       say("note", "Saved to " + data.file + ". Click Save and close to move it to Ready.");
-      if (edits === editsBefore) store.set({ accepted: true });
+      if (store.get().edits === editsBefore) store.set({ accepted: true });
     }
   } catch (e) {
     thinking.stop();
@@ -258,42 +283,73 @@ async function verify(items) {
   }
 }
 
-// The user's edits in the editor, counted so verify can tell whether the spec changed while Claude checked it.
+// The user's edits in the editor are counted, to tell whether the spec changed since Claude got it.
 // (Comparing the editor's text instead fails: a spec Claude just merged may not be rendered into it yet.)
-let edits = 0;
+const countEdit = () => store.set((s) => ({ edits: s.edits + 1 }));
+
+export const isSpecChanged = () => store.get().edits !== store.get().editsSeen;
 
 // Any edit means Claude has not seen the spec as it is now, so the button goes back to Submit.
 export function onEdit() {
-  edits++;
+  countEdit();
   if (store.get().accepted) store.set({ accepted: false });
 }
 
-// After Claude accepted the spec: saves what is in the editor now and closes the editor.
-// The chat history stays, but its input is hidden until an editor is opened again.
+// After Claude accepted the spec: saves what is in the editor now, and closes the editor and its chat.
+// When saving fails, both stay open and the chat shows the error.
 export async function saveAndClose() {
   const { accepted, current } = store.get();
   if (!accepted || !current || shell.get().busy) return;
   const data = await api.saveSpec(editorMarkdown());
   if (data?.error) return say("error", "Error: " + data.error);
-  endQA();
-  store.set({ current: null, accepted: false });
-  shell.set({ active: null, inputMode: null, chatInput: false });
-  show("empty");
+  closeEditor();
   refreshTasks();
 }
 
 // --- Questions and answers ---------------------------------------------------
 // Claude's questions are asked one at a time in the chat, and the chat input takes
-// the answers. When the last one is answered (or skipped), the agent that asked them
-// (by: "writer" or "verifier") merges the answers into the spec.
+// the answers, with images. Until they are submitted, each answer has a pencil to change it. When the last
+// question is answered (or skipped), the agent that asked them (by: "writer" or "verifier") merges the answers
+// into the spec, as the user may have changed it in the meantime.
 function startQA(questions, by) {
-  store.set({ qa: { questions, answers: [], by } });
-  setInputMode({ placeholder: "Your answer", send: answer, skip: () => answer("") });
+  store.set({ qa: { questions, answers: [], by, editing: null } });
+  takeCurrentAnswer();
   askNext();
 }
 
+// The chat input takes the answer to the current question, starting with draft.
+function takeCurrentAnswer(draft = emptyDraft) {
+  const { questions } = store.get().qa;
+  takeAnswers("Your answer", draft, (images) => addToSetAsideDraft(images, questions));
+}
+
+// Images of the current answer that were saved only after the user went on to change an earlier answer. They are
+// discarded when the questions they were added for have ended.
+function addToSetAsideDraft(images, questions) {
+  const { qa } = store.get();
+  if (qa?.questions !== questions || !qa.editing) return;
+  const { draft } = qa.editing;
+  store.set({ qa: { ...qa, editing: { ...qa.editing, draft: { ...draft, images: [...draft.images, ...images] } } } });
+}
+
+// The chat input takes an answer, starting with draft. addLateImages: see inputMode in ui/shell.js.
+function takeAnswers(placeholder, draft, addLateImages) {
+  setInputMode({
+    placeholder,
+    draft,
+    send: (text, images = []) => answer({ text, images }),
+    skip: () => answer(emptyDraft),
+    saveImages: saveAnswerImages,
+    acceptedFiles: acceptedImageFiles,
+    addLateImages,
+  });
+}
+
+// Ends the questions; the answers in the chat can no longer be changed.
 export function endQA() {
-  if (!store.get().qa) return;
+  const { qa } = store.get();
+  if (!qa) return;
+  for (const { messageId } of qa.answers) updateMessage(messageId, { onEdit: null });
   store.set({ qa: null });
   setInputMode(null);
 }
@@ -305,48 +361,116 @@ function askNext() {
   addMessage("assistant", { text: q.question, meta });
 }
 
-function answer(text) {
-  const { qa } = store.get();
-  if (!qa || shell.get().busy) return;
-  addMessage("user", { text: text || "Skipped", skipped: !text });
-  const answers = [...qa.answers, text];
-  store.set({ qa: { ...qa, answers } });
-  if (answers.length < qa.questions.length) return askNext();
-  const items = qa.questions.map((q, i) => ({ section: q.section, question: q.question, answer: answers[i] }));
-  endQA();
-  merge(items, qa.by);
+// How an answer is shown in the chat.
+function answerMessage({ text, images }) {
+  const skipped = !text && !images.length;
+  return { text: skipped ? "Skipped" : text, images, skipped };
 }
 
-// Sends all answers to Claude, which merges them into the spec; the updated spec replaces
-// the editor content. After the writer's merge the spec is verified; after the verifier's
-// the button is Save and close, which moves it to Ready.
-async function merge(items, by) {
+// given: { text, images }, both empty for a skipped question.
+function answer(given) {
+  const { qa } = store.get();
+  if (!qa || shell.get().busy) return;
+  if (qa.editing) return changeAnswer(given);
+  const index = qa.answers.length;
+  const messageId = addMessage("user", { ...answerMessage(given), onEdit: () => editAnswer(index) });
+  const answers = [...qa.answers, { ...given, messageId }];
+  store.set({ qa: { ...qa, answers } });
+  if (answers.length < qa.questions.length) return askNext();
+  const items = answeredItems(store.get().qa);
+  endQA();
+  mergeAll(items, qa.by);
+}
+
+// The pencil on an answer: puts it back in the chat input. What the user was writing is set aside meanwhile.
+function editAnswer(index) {
+  const { qa } = store.get();
+  if (!qa || shell.get().busy || qa.editing?.index === index) return;
+  const draft = qa.editing ? qa.editing.draft : chatDraft.get();
+  store.set({ qa: { ...qa, editing: { index, draft } } });
+  const { text, images } = qa.answers[index];
+  takeAnswers("Change your answer", { text, images });
+}
+
+// Replaces the answer that is being edited, and goes back to the current question.
+function changeAnswer(given) {
+  const { qa } = store.get();
+  const { index, draft } = qa.editing;
+  const { messageId } = qa.answers[index];
+  updateMessage(messageId, answerMessage(given));
+  store.set({ qa: { ...qa, answers: qa.answers.with(index, { ...given, messageId }), editing: null } });
+  takeCurrentAnswer(draft);
+}
+
+// Saves the images among the files the user adds to an answer: [{ path, url, name }].
+async function saveAnswerImages(files) {
+  const images = [];
+  for (const file of files.filter(isImageFile)) {
+    const image = await saveAnswerImage(file).catch((e) => ({ error: e.message }));
+    if (image.error) say("error", "Error: " + image.error);
+    else images.push({ ...image, name: file.name });
+  }
+  return images;
+}
+
+const saveAnswerImage = async (file) => api.saveAnswerImage(await file.arrayBuffer(), file.type, file.name);
+
+// The questions answered so far, for Claude: [{ section, question, answer }], with the images as Markdown.
+function answeredItems({ questions, answers }) {
+  return answers.map(({ text, images }, index) => {
+    const { section, question } = questions[index];
+    const imageLinks = images.map((image) => `![](${image.path})`);
+    return { section, question, answer: [text, ...imageLinks].filter(Boolean).join("\n\n") };
+  });
+}
+
+// All questions are answered: after the writer's merge the spec is verified; after the verifier's the button is
+// Save and close, which moves it to Ready.
+async function mergeAll(items, by) {
   say("note", "All questions answered. Claude is updating the specification.");
-  let verifyNext = null;
+  const merged = await merge(items, by, () => mergeAll(items, by));
+  if (!merged) return;
+  if (by === "writer") return verify(items);
+  // Claude wrote this spec, so it is accepted as it is: Save and close until the user edits it.
+  store.set({ accepted: true });
+  say("note", "Saved to " + merged.file + ". Click Save and close to move it to Ready.");
+}
+
+// The user submitted a changed spec before answering all questions: the writer reviews it again once the answers
+// so far are in it.
+async function mergeAndReview(items, by) {
+  say("note", "Claude is adding your answers so far to the specification.");
+  const merged = await merge(items, by, () => mergeAndReview(items, by));
+  if (merged) review(merged.specification, { items });
+}
+
+// Sends the answers to Claude, with the editor's text if the user changed it. Claude merges them into the spec, and
+// the updated spec replaces the editor content. Resolves with { specification, file }, or with null when it
+// failed; the chat then has a button that calls again.
+async function merge(items, by, again) {
+  const editedSpec = isSpecChanged() ? editorMarkdown() : undefined;
   setBusy(true);
   const thinking = startThinking();
   try {
-    const data = by === "verifier" ? await api.mergeClarifications(items) : await api.mergeAnswers(items);
+    const data = by === "verifier" ? await api.mergeClarifications(items, editedSpec) : await api.mergeAnswers(items, editedSpec);
     thinking.stop();
-    if (data.error) return retry(data.error, () => merge(items, by));
-    setTask(data.task);
-    store.set((s) => ({ doc: { markdown: data.result.specification, version: s.doc.version + 1, focus: false } }));
-    say("assistant", data.result.message || "The specification is updated.");
-    if (by === "verifier") {
-      // Claude wrote this spec, so it is accepted as it is: Save and close until the user edits it.
-      store.set({ accepted: true });
-      say("note", "Saved to " + data.file + ". Click Save and close to move it to Ready.");
-    } else {
-      verifyNext = items;
+    if (data.error) {
+      retry(data.error, again);
+      return null;
     }
+    const { specification, message } = data.result;
+    setTask(data.task);
+    store.set((s) => ({ editsSeen: s.edits, doc: { markdown: specification, version: s.doc.version + 1, focus: false } }));
+    say("assistant", message || "The specification is updated.");
+    return { specification, file: data.file };
   } catch (e) {
     thinking.stop();
-    retry(e.message, () => merge(items, by));
+    retry(e.message, again);
+    return null;
   } finally {
     setBusy(false);
     refreshTasks();
   }
-  if (verifyNext) verify(verifyNext);
 }
 
 // Keeps the answers (in again) so the step can be tried again without answering everything anew.
@@ -357,6 +481,7 @@ function retry(message, again) {
     onClick: () => {
       if (shell.get().busy) return;
       removeMessage(id);
+      endQA(); // questions asked since the step failed are replaced by what it leads to now
       again();
     },
   });
@@ -497,6 +622,7 @@ async function askWriter(question) {
   if (data.error || typeof data.result === "string") return data;
   const { message, specification } = data.result || {};
   if (specification && store.get().current !== null) {
+    countEdit();
     store.set((s) => ({ accepted: false, doc: { markdown: specification, version: s.doc.version + 1, focus: false, keepScroll: true } }));
     return {
       result: message || "The specification is updated.",

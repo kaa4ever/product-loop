@@ -27,7 +27,7 @@ function setWidth(main, width) {
 }
 
 export function Chat() {
-  const { messages, chatInput } = shell.use();
+  const { messages } = shell.use();
   const list = useRef(null);
   const aside = useRef(null);
   useEffect(() => {
@@ -83,7 +83,7 @@ export function Chat() {
       <div id="messages" ref=${list}>
         ${messages.map((m) => html`<${Message} key=${m.id} ...${m} />`)}
       </div>
-      ${chatInput && html`<${ChatInput} />`}
+      <${ChatInput} />
     </aside>
   `;
 }

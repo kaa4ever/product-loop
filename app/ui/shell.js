@@ -89,10 +89,18 @@ export const shell = createStore({
   view: "empty", // what fills the content area: "empty" (the start screen), "editor" or "tests"
   tasks: { drafts: [], ready: [], completed: [], bugs: [] }, // bugs: the bug tasks ("status/name")
   messages: [], // chat messages, see addMessage
-  inputMode: null, // { placeholder, send(text), skip() } while a module uses the chat input for something else
-  chatInput: true, // false hides the chat input (after Save and close), until another view is shown
+  // While a module uses the chat input for something else: { placeholder, draft?, send(text, images), skip(),
+  // saveImages(files), acceptedFiles, addLateImages?(images) }. draft is what the input starts with (see chatDraft);
+  // saveImages saves the image files among the files the user adds, and resolves with [{ path, url, name }];
+  // acceptedFiles is the accept attribute of the file picker; addLateImages gets the images that were saved only
+  // after another input mode took over (without it, they are discarded).
+  inputMode: null,
   focusChat: 0, // bumped to ask the chat input for focus as soon as it is enabled
 });
+
+// What the user has in the chat input but has not sent yet. images: [{ path, url, name }].
+export const emptyDraft = { text: "", images: [] };
+export const chatDraft = createStore(emptyDraft);
 
 // Answers a question typed in the chat, per view: async (question) => { result } or { error }.
 // Each module adds its own.
@@ -111,7 +119,7 @@ export function setBusy(on) {
 }
 
 export function show(view) {
-  shell.set(view === "empty" ? { view } : { view, chatInput: true });
+  shell.set({ view });
 }
 
 // Lets a module take over the chat input (e.g. for answers), or gives it back with null.
@@ -195,7 +203,8 @@ export function clearStatus(task) {
 // --- Chat messages --------------------------------------------------------------------
 // A message is { id, kind, ...fields }. Kinds:
 //   assistant { text, meta? }   Markdown; meta is a small line above it
-//   user { text, skipped? }     note { text }   error { text }   thinking {}
+//   user { text, skipped?, images?, onEdit? }   images: [{ path, url, name }]; onEdit shows a pencil that calls it
+//   note { text }   error { text }   thinking {}
 //   tool { name, detail }       output { text, isError }
 //   action { label, onClick }   a button in the chat
 let nextId = 1;
@@ -223,6 +232,11 @@ export const runChat = {
     else clearMessages();
   },
 };
+
+// Changes fields of a message that is in the chat.
+export function updateMessage(id, fields) {
+  shell.set((s) => ({ messages: s.messages.map((m) => (m.id === id ? { ...m, ...fields } : m)) }));
+}
 
 export function removeMessage(id) {
   shell.set((s) => ({ messages: s.messages.filter((m) => m.id !== id) }));

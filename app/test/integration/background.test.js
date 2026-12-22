@@ -391,3 +391,36 @@ test("the Agent Chat is shown only in the editor, not on the empty window, a rea
   await settle();
   assert.ok(hasChat(), "the Agent Chat is back in the editor");
 });
+
+test("Save and close on a reopened ready task closes its chat, and keeps the messages and progress of the task running in the background", async () => {
+  await startTask("Greet by name");
+  testingApi.progress({ kind: "text", text: "Running the Unit suite." });
+  await settle();
+
+  await writing.open("ready/4-dark-mode");
+  await settle();
+  assert.ok(hasChat(), "the editor shows the Agent Chat");
+  const save = $("#save-and-close");
+  assert.ok(save, "the unchanged ready task can be saved and closed");
+  click(save);
+  await settle();
+
+  assert.ok(contentText().includes("Draft a new task"), "the start screen is shown");
+  assert.equal(hasChat(), false, "the Agent Chat is closed");
+  assert.ok($(".main").classList.contains("no-chat"), "the start screen takes up the space of the chat");
+  assert.deepEqual(stops, [], "the running task was not stopped");
+  assert.equal(statusOf("Ready", "Greet by name"), "running");
+
+  testingApi.progress({ kind: "text", text: "Unit passed." });
+  await settle();
+  assert.equal(hasChat(), false, "the running task's progress does not open the chat");
+  assert.deepEqual(shell.get().messages, [], "nor is it added to the window's messages");
+
+  click(rowOf("Ready", "Greet by name"));
+  await settle();
+  await settle();
+  assert.equal($("#test-step")?.getAttribute("data-state"), "running", "the running step is still shown as running");
+  const texts = shell.get().messages.map((m) => m.text || "");
+  assert.ok(texts.includes("Running the Unit suite."), `the running task keeps its earlier messages, got: ${JSON.stringify(texts)}`);
+  assert.ok(texts.includes("Unit passed."), "and those that came after Save and close");
+});
