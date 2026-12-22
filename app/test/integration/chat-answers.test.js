@@ -574,6 +574,19 @@ for (const [way, add] of [["added with Add image", addImages], ["dropped on the 
 
 const editedHtml = "<h2>1. High-Level Description</h2><p>The greeting says the user's nickname.</p>";
 
+test("Submit sends the spec as soon as the button can be clicked after opening a task", async () => {
+  agentsAnswer();
+  await writingModule.open(task);
+  // Not settle(): that would also wait for what the window only does after it has shown the button.
+  for (const end = Date.now() + 10000; Date.now() < end && (!submitButton() || submitButton().disabled); ) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  click(submitButton(), "Submit");
+  await idle();
+  assert.ok(chatText().includes("Specification submitted."), "the spec is submitted");
+  assert.ok(prompts()[0].includes("The greeting says the user's name."), "the agent gets the spec");
+});
+
 for (const by of ["writer", "verifier"]) {
   test(`the editor stays open during the ${by}'s questions, and Submit is available once the user changes the spec`, async () => {
     await getQuestions([nameQuestion, toneQuestion], by);
