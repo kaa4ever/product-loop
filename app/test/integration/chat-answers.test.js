@@ -700,6 +700,30 @@ test("Try again of an earlier step ends the questions asked since, so their answ
   assert.ok(!prompt.includes("Old round."), "the replaced answer is not sent");
 });
 
+test("Try again of an earlier step ends the questions asked since, also when it leads to no new questions", async () => {
+  await getQuestions([nameQuestion, toneQuestion]);
+  await answer("Say hello.");
+  fake.respond({ stderr: "The agent is not available.", code: 1 });
+  await answer("Formal.");
+  await idle();
+
+  typeInEditor(editedHtml);
+  await settle();
+  agentsAnswer([languageQuestion, toneQuestion]);
+  click(submitButton(), "Submit");
+  await idle();
+  await answer("Old round.");
+  assert.ok(buttonNamed("Skip"), "a question is open");
+
+  agentsAnswer();
+  click(buttonNamed("Try again"), "Try again");
+  await idle();
+  assert.ok(answerIn(promptWith(nameQuestion), nameQuestion).includes("Say hello."), "the first answers are merged");
+  assert.ok($$("button").some((b) => b.textContent.trim() === "Save and close"), "the specification is accepted");
+  assert.ok(!buttonNamed("Skip"), "no question is open any more");
+  assert.equal(pencils().length, 0, "the answer to the ended questions can no longer be edited");
+});
+
 test("inserting an image in the editor during the questions is a change to the spec, so it can be submitted", async () => {
   await getQuestions([nameQuestion, toneQuestion]);
   assert.equal(submitButton().disabled, true, "there is nothing to submit yet");
