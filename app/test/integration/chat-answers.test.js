@@ -239,6 +239,24 @@ const thumbnails = () => $$(".chat img").filter((img) => !$("#messages").contain
 
 const photo = (name, type) => ({ name, type, content: `the bytes of ${name}` });
 
+// Image formats that Electron does not know: it gives their files an empty type.
+const untypedFormats = ["exr", "hdr", "icns", "ppm", "pbm", "pgm", "pnm", "pcx", "dds", "xcf", "qoi", "emf", "wmf"];
+const untypedPhotos = [...untypedFormats.map((format) => photo(`photo.${format}`, "")), photo("SCAN.EXR", "")];
+
+const thumbnailNames = () => thumbnails().map((img) => img.getAttribute("alt"));
+
+// Makes every image added from now on wait to be saved, until release() is called.
+function holdSaving() {
+  held = new Promise((resolve) => (release = resolve));
+}
+
+async function finishSaving() {
+  release();
+  held = null;
+  await until(() => !buttonNamed("Send").disabled, "the images are saved");
+  await settle();
+}
+
 // Adds images with Add image, from the file dialog of the main process or from a file input in the window.
 async function addImages(...photos) {
   const folder = path.join(dir, "photos");
@@ -319,7 +337,8 @@ function answerIn(prompt, question) {
 
 // The contents of the image files a text refers to.
 function imagesIn(text) {
-  const files = text.match(/[^\s()<>"'`]+\.(png|bmp|svg|jpe?g|gif|webp)/gi) || [];
+  const formats = ["png", "bmp", "svg", "jpe?g", "gif", "webp", ...untypedFormats].join("|");
+  const files = text.match(new RegExp(`[^\\s()<>"'\`]+\\.(${formats})`, "gi")) || [];
   return [...new Set(files)].map((f) => path.resolve(dir, f)).filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f, "utf8"));
 }
 
@@ -419,6 +438,48 @@ test("text and images already in the input are set aside while an earlier answer
   assert.deepEqual(imagesIn(answerIn(prompt, toneQuestion)), ["the bytes of tone.png"]);
 });
 
+test("an image that is still being saved when the pencil is clicked is set aside with its own answer, and comes back afterwards", async () => {
+  await getQuestions([nameQuestion, toneQuestion]);
+  await answer("Say hello.");
+  await typeInChat("Formal");
+  holdSaving();
+  await addImages(photo("tone.png", "image/png"));
+
+  await edit("Say hello.");
+  await finishSaving();
+  assert.equal(chatInput().value, "Say hello.");
+  assert.deepEqual(thumbnailNames(), [], "the image is not added to the answer that is being edited");
+  await answer("Say good morning.");
+
+  assert.equal(chatInput().value, "Formal", "the text is back");
+  assert.deepEqual(thumbnailNames(), ["tone.png"], "the image is back");
+  await send();
+  await idle();
+  const prompt = promptWith(nameQuestion);
+  assert.deepEqual(imagesIn(answerIn(prompt, nameQuestion)), [], "the edited answer has no image");
+  assert.deepEqual(imagesIn(answerIn(prompt, toneQuestion)), ["the bytes of tone.png"]);
+});
+
+test("images still being saved while the user goes from one pencil to another only come back with the answer they were added to", async () => {
+  await getQuestions(threeQuestions);
+  await answer("Say hello.");
+  await answer("Formal.");
+  await typeInChat("Danish");
+  holdSaving();
+  await addImages(photo("language.png", "image/png"));
+  await edit("Say hello.");
+  await addImages(photo("name.png", "image/png"));
+
+  await edit("Formal.");
+  await finishSaving();
+  assert.equal(chatInput().value, "Formal.");
+  assert.deepEqual(thumbnailNames(), [], "no image is added to the answer that is being edited");
+  await skip();
+
+  assert.equal(chatInput().value, "Danish", "the text is back");
+  assert.deepEqual(thumbnailNames(), ["language.png"], "only the image of the current question is back");
+});
+
 test("the images of an edited answer come back as thumbnails, and can be removed", async () => {
   await getQuestions([nameQuestion, toneQuestion]);
   await typeInChat("Say hello, like this");
@@ -488,6 +549,22 @@ test("images of any format dropped on the text input are added, and other files 
   const given = answerIn(promptWith(nameQuestion), nameQuestion);
   assert.deepEqual(imagesIn(given).sort(), ["the bytes of one.png", "the bytes of two.svg"]);
 });
+
+for (const [way, add] of [["added with Add image", addImages], ["dropped on the text input", drop]]) {
+  test(`images in formats the window does not know are accepted when ${way}, and other files are not`, async () => {
+    await getQuestions([nameQuestion]);
+    await typeInChat("Like this.");
+    await add(...untypedPhotos, photo("notes.txt", "text/plain"), photo("LICENSE", ""));
+    await until(() => !buttonNamed("Send").disabled, "the images are saved");
+    await settle();
+    assert.deepEqual(thumbnailNames(), untypedPhotos.map(({ name }) => name), "every image is shown, and only the images");
+    await send();
+    await idle();
+
+    const given = answerIn(promptWith(nameQuestion), nameQuestion);
+    assert.deepEqual(imagesIn(given), untypedPhotos.map(({ content }) => content), "every image is sent with the answer");
+  });
+}
 
 // --- Editing the spec while questions are open ------------------------------------------------
 
