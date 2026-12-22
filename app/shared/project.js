@@ -1,7 +1,7 @@
 // The open project and its task folders, shared by all modules.
 // Tasks live in <project>/.product-loop/tasks/{drafts,ready,completed}/<short-name>/ (older tasks have a
 // number in front: <N>-<short-name>); the project's configuration in <project>/.product-loop/config.json,
-// and the order of the ready tasks in <project>/.product-loop/ready-order.json.
+// and the order of the ready tasks in <project>/.product-loop/ready-order.json. A bug task has a .type file in its folder.
 const fs = require("node:fs");
 const path = require("node:path");
 const { cleanServices } = require("./services");
@@ -44,7 +44,7 @@ function taskFolders(status) {
 }
 
 // Task folder names per status, sorted by number, then by name. Ready tasks: in the saved ready order.
-// Completed tasks: newest completed first.
+// Completed tasks: newest completed first. bugs: the bug tasks of every status ("status/name").
 function listTasks() {
   const list = {};
   for (const status of statuses) {
@@ -55,7 +55,29 @@ function listTasks() {
     .map((name) => ({ name, at: completedAt(name) }))
     .sort((a, b) => b.at - a.at)
     .map((t) => t.name);
+  list.bugs = statuses
+    .flatMap((status) => list[status].map((name) => `${status}/${name}`))
+    .filter((task) => taskType(task) === "bug");
   return list;
+}
+
+// --- Task types ---------------------------------------------------------------------
+// A task is a "feature" (written from the task template) or a "bug" (a bug report written by the bug-hunter
+// agent, from "Fix a bug"). A bug task has a file in its folder holding its type, so the type moves with the task.
+const typeFileName = ".type";
+
+// The type of a task ("status/name"): "bug" or "feature".
+function taskType(task) {
+  try {
+    return fs.readFileSync(path.join(taskPath(task), typeFileName), "utf8").trim() === "bug" ? "bug" : "feature";
+  } catch {
+    return "feature";
+  }
+}
+
+// Marks an existing task folder ("status/name") as a bug task.
+function markAsBug(task) {
+  fs.writeFileSync(path.join(taskPath(task), typeFileName), "bug\n");
 }
 
 // --- Ready task order ---------------------------------------------------------------
@@ -179,6 +201,7 @@ function saveConfig(config) {
 
 module.exports = {
   statuses, setProject, projectDir, dataDir, tasksDir, taskPath, taskExists, taskFolders, listTasks, ensureTaskFolders,
+  typeFileName, taskType, markAsBug,
   readyOrderFile, saveReadyOrder, moveToBottomOfReady,
   completeTask, moveToDrafts,
   readConfig, saveConfig, cleanSuites,

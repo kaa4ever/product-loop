@@ -10,29 +10,39 @@
 // bug-fix spec from the issue data, which the window then submits like any other spec.
 // A follow-up task starts from a completed task (shared/follow-up.js): the link is saved with the new draft, and the
 // writer is told where to find the specs and logs of the completed tasks it follows up.
+// Fix a bug starts a bug task: the "bug-hunter" agent hunts for the bug the user describes in the chat, asks
+// follow-up questions until it finds it, and then writes a bug report from its own template, which becomes the
+// task's spec. The bug task is saved as a draft from the first message on, with its chat history. It hunts in a
+// working copy of the project (shared/working-copy.js), which is thrown away before each answer, so its changes
+// are undone and nothing else is. An edited bug report goes back to the bug-hunter, not to the writer.
 const { ipcMain, dialog, BrowserWindow } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { agent, webTools } = require("../../shared/agents");
-const { statuses, dataDir, tasksDir, taskPath, taskExists, moveToBottomOfReady } = require("../../shared/project");
+const { statuses, projectDir, dataDir, tasksDir, taskPath, taskExists, moveToBottomOfReady, taskType, markAsBug } = require("../../shared/project");
 const { specFileName, readSpec } = require("../../shared/spec");
+const { createWorkingCopy } = require("../../shared/working-copy");
 const { findSentryLinks, fetchSentryIssue } = require("../../shared/sentry");
 const { readSentryToken } = require("../../shared/secrets");
 const { sentrySpecPrompt } = require("./sentry-spec-prompt");
 const { isCompletedTask, setFollowUpOf, followUpOf, followUpChain, chainFrom, withFollowUpContext } = require("../../shared/follow-up");
+const { readChat, addToChat } = require("./chat-history");
 
 const rootDir = path.join(__dirname, "..", "..", "..");
 // "Something new" opens this template in the editor (based on the Confluence page "Deliverable Template").
 const newTaskTemplate = path.join(rootDir, "templates", "task-template.md");
+// The bug-hunter writes its bug report from this template.
+const bugReportTemplate = path.join(rootDir, "templates", "bug-template.md");
 const chatPromptFile = path.join(rootDir, "prompts", "1-1-specification-chat.md");
 const reviewPromptFile = path.join(rootDir, "prompts", "1-2-specification-review.md");
 const mergePromptFile = path.join(rootDir, "prompts", "1-3-specification-merge.md");
 const verifyPromptFile = path.join(rootDir, "prompts", "1-4-specification-verification.md");
 const clarifyPromptFile = path.join(rootDir, "prompts", "1-5-specification-clarification-merge.md");
+const bugHuntPromptFile = path.join(rootDir, "prompts", "1-6-bug-hunt.md");
 const noSentryTokenMessage = "Sentry debugging needs a token. Add one in Project setup → Sentry.";
-const agents = { writer: agent("writer"), verifier: agent("spec-verifier") };
+const agents = { writer: agent("writer"), verifier: agent("spec-verifier"), hunter: agent("bug-hunter") };
 
 // Shape of Claude's answer when it reviews a submitted specification.
 const reviewSchema = {
@@ -75,7 +85,8 @@ const mergeSchema = {
 };
 
 // Shape of the writer's answer to a chat message: specification is the complete updated spec when the user
-// asked for a change, "" otherwise.
+// asked for a change, "" otherwise. The bug-hunter answers the same way: specification is the whole bug report
+// once it found the bug, "" while message holds its follow-up questions.
 const chatSchema = {
   type: "object",
   properties: { message: { type: "string" }, specification: { type: "string" } },
@@ -90,8 +101,9 @@ const sentrySpecSchema = {
 };
 
 let task = ""; // "status/name", empty until the first Submit of something new
+let isBugTask = false; // the open task is a bug task (Fix a bug), which the bug-hunter writes
 let newFollowUpOf = ""; // the completed task ("completed/name") something new follows up, until it is first saved
-let sessionId = ""; // the writer's conversation for the task
+let sessionId = ""; // the task's own conversation: the writer's, or the bug-hunter's for a bug task
 let verifierSessionId = ""; // the verifier's conversation, new for each verification
 let busy = false;
 
@@ -99,15 +111,18 @@ function taskDir() {
   return taskPath(task);
 }
 
-// who: "writer" or "verifier", the agent that answers.
+// who: "writer", "verifier" or "hunter", the agent that answers. The writer and the bug-hunter continue the
+// task's own conversation; the verifier has its own.
 // tools: the tools for this call; the agent's own when not given.
-async function run(prompt, schema, who = "writer", tools) {
+// cwd: the folder the agent works in; the project folder when not given.
+async function run(prompt, schema, who = "writer", tools, cwd) {
   if (busy) return { error: "Claude is still answering." };
   busy = true;
   try {
-    const answer = await agents[who].ask(prompt, { sessionId: who === "writer" ? sessionId : verifierSessionId, schema, tools });
-    if (who === "writer") sessionId = answer.sessionId;
-    else verifierSessionId = answer.sessionId;
+    const isVerifier = who === "verifier";
+    const answer = await agents[who].ask(prompt, { sessionId: isVerifier ? verifierSessionId : sessionId, schema, tools, cwd });
+    if (isVerifier) verifierSessionId = answer.sessionId;
+    else sessionId = answer.sessionId;
     return { result: answer.result };
   } catch (e) {
     return { error: e.message };
@@ -180,7 +195,13 @@ function saveTask(markdown) {
   if (isCompletedTask(newFollowUpOf)) setFollowUpOf(task, newFollowUpOf);
   newFollowUpOf = "";
   fs.writeFileSync(path.join(dir, specFileName), toRelativeImages(markdown, dir).trim() + "\n");
-  if (sessionId) fs.writeFileSync(path.join(dir, ".session"), sessionId + "\n");
+  saveSession();
+}
+
+// Saves the Claude session id in the current task folder, which is made when it does not exist yet.
+function saveSession() {
+  fs.mkdirSync(taskDir(), { recursive: true });
+  if (sessionId) fs.writeFileSync(path.join(taskDir(), ".session"), sessionId + "\n");
 }
 
 // Moves the current task folder to tasks/<status>/, keeping its name. A task that becomes ready goes to the
@@ -226,18 +247,74 @@ async function mergeAnswers(items, promptFile, who, status) {
   return { result: { specification: readSpec(task), message: answer.result.message }, task, file: specFile() };
 }
 
+// --- Bug hunting ---------------------------------------------------------------
+// The bug-hunter's prompt, with the bug report template, the user's chat message ("" when the user only changed
+// the bug report) and the bug report as it is in the editor ("" before it is written).
+function bugHuntPrompt(message, report) {
+  return fs.readFileSync(bugHuntPromptFile, "utf8")
+    .replace("{{template}}", () => fs.readFileSync(bugReportTemplate, "utf8").trim())
+    .replace("{{specification}}", () => report || "(none yet: the bug has not been found)")
+    .replace("{{message}}", () => message || "(no message: the user changed the bug report in the editor; re-read it)");
+}
+
+// Runs the bug-hunter in a working copy of the project, with the user's uncommitted changes, and throws the copy
+// away before its answer is used. So its own changes are undone, and only those: the project itself, with the
+// user's uncommitted changes and those a task loop running in the background makes meanwhile, is left as it is.
+async function huntAndUndo(prompt) {
+  let workingCopy;
+  try {
+    workingCopy = createWorkingCopy(projectDir());
+  } catch (e) {
+    return { error: e.message };
+  }
+  const answer = await run(prompt, chatSchema, "hunter", undefined, workingCopy.dir);
+  try {
+    workingCopy.remove();
+  } catch (e) {
+    return { error: `Could not undo the bug hunter's changes to the project: ${e.message}` };
+  }
+  return answer;
+}
+
+// Saves the bug task as a draft before a hunt, so it is kept with the user's message even when the hunt fails:
+// a new one is named after the user's first message. A ready bug task moves back to drafts, like any edited ready
+// task, until Save and close.
+function saveBugDraft(message, report) {
+  if (!task) task = `drafts/${newTaskName(draftShortName(message || report))}`;
+  fs.mkdirSync(taskDir(), { recursive: true });
+  markAsBug(task);
+  addToChat(task, [{ role: "user", text: message }]);
+  moveTask("drafts");
+}
+
+// Saves the bug-hunter's answer in the bug draft: its conversation, its reply in the chat, and as the spec its new
+// report, else the report as it is in the editor, if any.
+function saveHuntAnswer({ report, reply }) {
+  const specification = reply.specification || report;
+  if (specification) saveTask(specification);
+  else saveSession();
+  addToChat(task, [{ role: "assistant", text: reply.message }]);
+}
+
 // --- IPC ---------------------------------------------------------------------
 function register() {
-  // Opens a task ("status/name") in the editor and continues its Claude conversation.
+  // Opens a task ("status/name") in the editor and continues its Claude conversation. A bug task also answers
+  // type: "bug" and its chat history, chat: [{ role, text }].
   ipcMain.handle("writing:open-task", (_event, name) => {
     if (busy) return { error: "Claude is still answering." };
     if (!taskExists(name)) return { error: `No task named ${name}` };
     task = name;
+    isBugTask = taskType(task) === "bug";
     newFollowUpOf = "";
     const sessionFile = path.join(taskDir(), ".session");
     sessionId = fs.existsSync(sessionFile) ? fs.readFileSync(sessionFile, "utf8").trim() : "";
     const parent = followUpOf(task);
-    return { result: readSpec(task), task, ...(parent && { followUpOf: parent }) };
+    return {
+      result: readSpec(task),
+      task,
+      ...(parent && { followUpOf: parent }),
+      ...(isBugTask && { type: "bug", chat: readChat(task) }),
+    };
   });
 
   // Starts something new from the Deliverable template; Claude first sees it on Submit. With `parent`, a
@@ -245,10 +322,53 @@ function register() {
   ipcMain.handle("writing:new-task", (_event, parent) => {
     if (busy) return { error: "Claude is still answering." };
     task = "";
+    isBugTask = false;
     sessionId = "";
     newFollowUpOf = isCompletedTask(parent) ? parent : "";
     const result = fs.readFileSync(newTaskTemplate, "utf8");
     return { result, ...(newFollowUpOf && { followUpOf: newFollowUpOf }) };
+  });
+
+  // Starts a new bug task (Fix a bug), with an empty bug report. Nothing is saved until the user's first message.
+  ipcMain.handle("writing:new-bug", () => {
+    if (busy) return { error: "Claude is still answering." };
+    task = "";
+    isBugTask = true;
+    sessionId = "";
+    newFollowUpOf = "";
+    return { result: "" };
+  });
+
+  // A message to the bug-hunter in the open bug task's conversation, with the bug report as it is in the editor
+  // ("" before it is written; with an empty message when the user changed the report and submitted it). The
+  // bug-hunter hunts for the bug, and its own changes to the project are undone before it answers. The bug task
+  // is saved as a draft with the user's message before the hunt (see saveBugDraft), and with the answer after it
+  // (see saveHuntAnswer). Resolves with { result: { message, specification }, task, file }: specification is the
+  // bug report once the bug is found, "" while message holds follow-up questions. A failed hunt resolves with
+  // { error, task, file }.
+  ipcMain.handle("writing:hunt-bug", async (_event, message, markdown) => {
+    if (!isBugTask) return { error: "Open a bug task first." };
+    if (busy) return { error: "Claude is still answering." };
+    const text = String(message || "").trim();
+    const report = String(markdown || "").trim();
+    if (!text && !report) return { error: "Empty message." };
+    try {
+      saveBugDraft(text, report);
+    } catch (e) {
+      return { error: `Could not save the bug task: ${e.message}` };
+    }
+    const answer = await huntAndUndo(bugHuntPrompt(text, report));
+    if (answer.error) return { ...answer, task, file: specFile() };
+    const reply = {
+      message: String(answer.result?.message || "").trim(),
+      specification: String(answer.result?.specification || "").trim(),
+    };
+    try {
+      saveHuntAnswer({ report, reply });
+    } catch (e) {
+      return { error: `Could not save the bug task: ${e.message}`, task, file: specFile() };
+    }
+    return { result: reply, task, file: specFile() };
   });
 
   // A message typed in the chat, with the spec as it is in the editor now. It continues
@@ -322,7 +442,8 @@ function register() {
   });
 
   // Saves the spec as it is in the editor to the open task (Save and close), without Claude, and moves it to
-  // ready: the button is only shown for a spec Claude accepted (verified, or a Sentry bug-fix spec it wrote).
+  // ready: the button is only shown for a spec Claude accepted (verified, a Sentry bug-fix spec it wrote, or a bug
+  // report from the bug-hunter).
   ipcMain.handle("writing:save-spec", (_event, markdown) => {
     if (busy) return { error: "Claude is still answering." };
     if (!task) return { error: "Submit the specification first." };

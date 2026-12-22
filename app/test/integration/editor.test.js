@@ -214,7 +214,7 @@ test("after Claude's questions are answered, an edited and resubmitted spec that
   assert.equal(buttonText(), "Save and close");
 });
 
-test("Save and close saves the latest edits, closes the editor and shows the empty window", async () => {
+test("Save and close saves the latest edits, closes the editor and shows the start screen", async () => {
   await newTaskAccepted();
   assert.equal(buttonText(), "Save and close");
 
@@ -230,7 +230,8 @@ test("Save and close saves the latest edits, closes the editor and shows the emp
   );
   assert.equal(calls.slice(before).filter((c) => c.name === "submitSpec").length, 0, "Save and close does not submit to Claude again");
   assert.ok(!$("#editor"), "the editor is closed");
-  assert.ok(Boolean($(".empty-state")), "the empty window is shown");
+  const content = $(".content").textContent;
+  assert.ok(content.includes("Draft a new task") && content.includes("Fix a bug"), `the start screen is shown, got: ${content}`);
 });
 
 test("Save and close hides the chat input and Send but keeps the chat history", async () => {

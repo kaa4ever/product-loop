@@ -206,7 +206,11 @@ test("while a task runs, the user can open a draft, start a new task and browse 
   await settle();
   assert.deepEqual(stops, [], "clicking the play icon in the sidebar does not pause the task");
 
+  // + shows the start screen, where the user picks the kind of task.
   click($('.sidebar [aria-label="New task"]'));
+  await settle();
+  const draftChoice = $$(".content *").filter((el) => el.textContent.trim() === "Draft a new task").pop();
+  click(draftChoice);
   await settle();
   assert.equal(shell.get().view, "editor", "a new task can be started while the task runs");
   assert.equal(shell.get().active, null);

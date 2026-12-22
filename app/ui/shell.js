@@ -86,8 +86,8 @@ export const shell = createStore({
   queue: "idle", // the Ready queue (modules/loop/): idle, running (its tasks' loops run one after another) or pausing
   statuses: {}, // "status/name" -> "failed" or "completed": the icon at the right of a task in the list, until it is opened
   active: null, // task highlighted in the list ("status/name")
-  view: "empty", // what fills the content area: "empty", "editor" or "tests"
-  tasks: { drafts: [], ready: [], completed: [] },
+  view: "empty", // what fills the content area: "empty" (the start screen), "editor" or "tests"
+  tasks: { drafts: [], ready: [], completed: [], bugs: [] }, // bugs: the bug tasks ("status/name")
   messages: [], // chat messages, see addMessage
   inputMode: null, // { placeholder, send(text), skip() } while a module uses the chat input for something else
   chatInput: true, // false hides the chat input (after Save and close), until another view is shown

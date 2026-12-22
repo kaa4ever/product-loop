@@ -19,13 +19,15 @@ const { ipcMain } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { agent } = require("../../shared/agents");
-const { readConfig, taskExists, taskPath } = require("../../shared/project");
+const { readConfig, taskExists, taskPath, taskType } = require("../../shared/project");
 const { readSpec, failingTestsFileName } = require("../../shared/spec");
 const { registerStepLogs } = require("../../shared/logs");
 const { testFields, verifySchema, combine, testLine, testList } = require("./tests");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
 const writePromptFile = path.join(promptsDir, "3-1-write-failing-tests.md");
+// Added to the writer's prompt for a bug task: at least one failing test for the bug.
+const bugTaskPromptFile = path.join(promptsDir, "3-1-bug-task.md");
 const verifyPromptFile = path.join(promptsDir, "3-2-verify-failing-tests.md");
 const testsFileName = failingTestsFileName;
 const writer = agent("test-writer");
@@ -105,6 +107,12 @@ function saveTests(task, { tests, removed, untested = [], visualOnly = false, su
   fs.writeFileSync(path.join(taskPath(task), testsFileName), lines.join("\n"));
 }
 
+// The writer's prompt, with the note for a bug task at the end; a feature task's prompt is left as it is.
+function withTaskTypeNote(task, prompt) {
+  if (taskType(task) !== "bug") return prompt;
+  return `${prompt.trimEnd()}\n\n${fs.readFileSync(bugTaskPromptFile, "utf8").trim()}\n`;
+}
+
 function register() {
   // Writes failing tests for a ready task ("ready/name") and checks that they fail.
   // Resolves with { result: { ok, summary, tests: [{ suite, file, name, scenario, change, state, reason }], removed, otherFailures, visualOnly, untested } },
@@ -122,7 +130,10 @@ function register() {
     const log = { task, step: "write-tests" }; // both agents' raw input and output, in their logs in the task folder
     try {
       send({ kind: "phase", phase: "writing" });
-      const writePrompt = fs.readFileSync(writePromptFile, "utf8").replace("{{spec}}", () => spec).replace("{{suites}}", () => suiteList);
+      const writePrompt = withTaskTypeNote(
+        task,
+        fs.readFileSync(writePromptFile, "utf8").replace("{{spec}}", () => spec).replace("{{suites}}", () => suiteList),
+      );
       const written = await runAgent(writer, writePrompt, { schema: writeSchema, onEvent: send, log });
       const tests = written.tests || [];
       const removed = written.removed || [];

@@ -12,6 +12,7 @@ const project = require("./shared/project");
 const git = require("./shared/git");
 const { specFileName } = require("./shared/spec");
 const { linkFileName: followUpLinkFileName } = require("./shared/follow-up");
+const { chatFileName } = require("./modules/writing/chat-history");
 const { agent } = require("./shared/agents");
 const writing = require("./modules/writing/main");
 const testing = require("./modules/testing/main");
@@ -75,8 +76,8 @@ ipcMain.handle("delete-task", async (event, task) => {
 });
 
 // Reverts a ready task ("ready/name") to before it was started, after a warning dialog: its task branch is
-// deleted (main is checked out first when the branch is), and its task folder keeps only the spec, its images
-// and the writer's session. Resolves with { reverted: true, branch }, { cancelled: true } or { error }.
+// deleted (main is checked out first when the branch is), and its task folder keeps only the files in
+// filesKeptOnReset. Resolves with { reverted: true, branch }, { cancelled: true } or { error }.
 ipcMain.handle("revert-task", async (event, task) => {
   const value = String(task || "");
   const [status, name] = value.split("/");
@@ -124,10 +125,14 @@ async function confirmReset(event, task, button, message) {
   return response === 0;
 }
 
-// Resets a ready task to before it was started: its branch is deleted, and its folder keeps only the spec,
-// its images, the writer's session and its follow-up link. Returns { branch }.
+// What a reset task's folder keeps: the spec, its images, the writer's (or bug-hunter's) session, its follow-up
+// link, and for a bug task its type and chat history, so it stays a bug task.
+const filesKeptOnReset = [specFileName, "images", ".session", followUpLinkFileName, project.typeFileName, chatFileName];
+
+// Resets a ready task to before it was started: its branch is deleted, and its folder keeps only the files
+// in filesKeptOnReset. Returns { branch }.
 function resetTask(task) {
-  return git.revertTask(task, [specFileName, "images", ".session", followUpLinkFileName]);
+  return git.revertTask(task, filesKeptOnReset);
 }
 
 writing.register();

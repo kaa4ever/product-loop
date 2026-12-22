@@ -36,6 +36,9 @@ body {
 .task-list li:hover { background: var(--hover); }
 .task-list li.active { background: var(--active); }
 .task-list li:not(.empty) { display: flex; align-items: center; gap: 6px; padding-right: 6px; }
+.task-type { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--muted); }
+.task-type svg { width: 14px; height: 14px; }
+.task-type[data-type="bug"] { color: #e5a04b; }
 .task-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .task-delete {
   flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0;
@@ -70,7 +73,17 @@ body {
 /* Middle: content area. One .view is shown at a time (see show() in ui/shell.js). */
 .content { background: var(--editor-bg); }
 .view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.empty-state { align-items: center; justify-content: center; color: var(--muted); }
+/* The start screen (modules/writing/components/StartScreen.js): two choices side by side, each half the width and the full height. */
+.start-screen { flex-direction: row; }
+.start-choice {
+  flex: 1 1 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  padding: 32px; border: 0; border-radius: 0; background: transparent; color: var(--text); cursor: pointer; text-align: center;
+}
+.start-choice + .start-choice { border-left: 1px solid var(--border); }
+.start-choice:hover { background: var(--hover); }
+.start-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.start-choice-title { font: 400 28px/1.25 Georgia, "Times New Roman", serif; }
+.start-choice-text { max-width: 280px; color: var(--muted); font-size: 14px; }
 .content-head {
   flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 28px 48px 0;
