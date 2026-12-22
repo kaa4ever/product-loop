@@ -58,10 +58,15 @@ export async function newTask() {
 export function showStartScreen() {
   if (shell.get().busy) return;
   park(); // a running task keeps running in the background
+  closeEditor();
+}
+
+// Closes the editor and its chat, and shows the start screen in their place.
+function closeEditor() {
   endQA();
   store.set({ current: null, accepted: false });
   clearMessages();
-  shell.set({ active: null, chatInput: true });
+  shell.set({ active: null });
   show("empty");
 }
 
@@ -268,17 +273,14 @@ export function onEdit() {
   if (store.get().accepted) store.set({ accepted: false });
 }
 
-// After Claude accepted the spec: saves what is in the editor now and closes the editor.
-// The chat history stays, but its input is hidden until an editor is opened again.
+// After Claude accepted the spec: saves what is in the editor now, and closes the editor and its chat.
+// When saving fails, both stay open and the chat shows the error.
 export async function saveAndClose() {
   const { accepted, current } = store.get();
   if (!accepted || !current || shell.get().busy) return;
   const data = await api.saveSpec(editorMarkdown());
   if (data?.error) return say("error", "Error: " + data.error);
-  endQA();
-  store.set({ current: null, accepted: false });
-  shell.set({ active: null, inputMode: null, chatInput: false });
-  show("empty");
+  closeEditor();
   refreshTasks();
 }
 

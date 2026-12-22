@@ -325,6 +325,26 @@ test("when the bug is found, the bug report fills the editor, which unlocks, and
   assert.ok(!editorEl(), "the editor is closed");
 });
 
+test("Save and close on a bug report closes the Agent Chat, and Fix a bug then opens it without the closed task's messages", async () => {
+  await fixABug();
+  await sendInChat(description);
+  await answerHunt({ message: "Found it.", specification: bugReport });
+  assert.ok(chatTexts().some((t) => t.includes(description)), "the user's description is in the chat");
+
+  click(footButton());
+  await settle();
+
+  assert.ok(hasStartScreen(), "the start screen is shown");
+  assert.ok(!$(".chat"), "the Agent Chat is closed");
+  assert.deepEqual(shell.get().messages, [], "the closed task's messages are cleared");
+  assert.ok($(".main").classList.contains("no-chat"), "the start screen takes up the space of the chat");
+
+  await fixABug();
+  assert.ok(chatInput(), "the chat is back with its input");
+  assert.equal(chatTexts().length, 1, `only the new task's message is shown, got: ${JSON.stringify(chatTexts())}`);
+  assert.ok(chatTexts()[0].includes("Which bug are you fixing?"));
+});
+
 test("editing the bug report sends it back to the bug-hunter, which re-reads it, not to the writer's review", async () => {
   await fixABug();
   await sendInChat(description);

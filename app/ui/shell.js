@@ -90,7 +90,6 @@ export const shell = createStore({
   tasks: { drafts: [], ready: [], completed: [], bugs: [] }, // bugs: the bug tasks ("status/name")
   messages: [], // chat messages, see addMessage
   inputMode: null, // { placeholder, send(text), skip() } while a module uses the chat input for something else
-  chatInput: true, // false hides the chat input (after Save and close), until another view is shown
   focusChat: 0, // bumped to ask the chat input for focus as soon as it is enabled
 });
 
@@ -111,7 +110,7 @@ export function setBusy(on) {
 }
 
 export function show(view) {
-  shell.set(view === "empty" ? { view } : { view, chatInput: true });
+  shell.set({ view });
 }
 
 // Lets a module take over the chat input (e.g. for answers), or gives it back with null.

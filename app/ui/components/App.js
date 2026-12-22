@@ -1,6 +1,5 @@
 // The window: title bar, task list, the content area (one view at a time; the start screen when no task is open), the Agent Chat
-// (only in the editor, and its history right after Save and close until another view is shown;
-// the content area takes its place on every other view),
+// (only in the editor; the content area takes its place on every other view),
 // the commit history of a ready or completed task at the right of its steps (modules/git/),
 // and the project setup dialog on top when it is open.
 import { html, shell } from "../shell.js";
@@ -19,10 +18,9 @@ const views = {
 };
 
 export function App() {
-  const { project, view, chatInput } = shell.use();
+  const { project, view } = shell.use();
   const View = views[view];
-  // Save and close (see modules/writing/) hides the chat input but keeps the editor's chat history in view.
-  const chat = view === "editor" || (view === "empty" && !chatInput);
+  const chat = view === "editor";
   const history = view === "tests";
   return html`
     <div class="titlebar">${project}</div>
