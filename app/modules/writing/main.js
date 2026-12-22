@@ -15,7 +15,7 @@
 // task's spec. The bug task is saved as a draft from the first message on, with its chat history. It hunts in a
 // working copy of the project (shared/working-copy.js), which is thrown away before each answer, so its changes
 // are undone and nothing else is. An edited bug report goes back to the bug-hunter, not to the writer.
-const { ipcMain, dialog, BrowserWindow } = require("electron");
+const { ipcMain, dialog, BrowserWindow, nativeImage } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -136,9 +136,20 @@ async function run(prompt, schema, who = "writer", tools, cwd) {
 // so Claude can open them later by path. So are the images of the user's answers.
 const imageTypes = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp" };
 
-// The file extension for an image of any format, e.g. "image/svg+xml" -> ".svg".
-function imageExtension(type) {
-  return imageTypes[type] || "." + type.replace("image/", "").replace(/\+.*$/, "").replace(/[^\w.-]/g, "");
+// The image formats the window can show by itself. An image in another format, such as HEIC or TIFF, needs a preview.
+const displayableTypes = new Set([
+  ...Object.keys(imageTypes),
+  "image/apng", "image/avif", "image/bmp", "image/svg+xml", "image/vnd.microsoft.icon", "image/x-icon",
+]);
+const previewSize = { width: 224, height: 224 }; // sharp in a thumbnail of 56 x 56, also when it is cropped
+
+// The file extension for an image of any format: the one in its file name, or else one made from its type,
+// e.g. "image/svg+xml" -> ".svg".
+function imageExtension(type, name) {
+  if (imageTypes[type]) return imageTypes[type];
+  const ownExtension = path.extname(name).toLowerCase();
+  if (/^\.\w+$/.test(ownExtension)) return ownExtension;
+  return "." + type.replace("image/", "").replace(/\+.*$/, "").replace(/[^\w.-]/g, "");
 }
 
 function imagesDir() {
@@ -151,6 +162,16 @@ function storeImage(data, ext) {
   const file = path.join(imagesDir(), `${crypto.randomUUID()}${ext}`);
   fs.writeFileSync(file, data);
   return { path: file, url: pathToFileURL(file).href };
+}
+
+// A picture of the image that the window can show, as a data URL, or null when the system cannot make one.
+async function previewUrl(file) {
+  try {
+    const preview = await nativeImage.createThumbnailFromPath(file, previewSize);
+    return preview.isEmpty() ? null : preview.toDataURL();
+  } catch {
+    return null;
+  }
 }
 
 // Rewrites image links for saving: images still in .product-loop/images are moved into the
@@ -430,9 +451,12 @@ function register() {
   });
 
   // Saves an image the user adds to an answer. Unlike in the editor, every image format is accepted.
-  ipcMain.handle("writing:save-answer-image", (_event, bytes, type) => {
+  // The url is for showing the image: a preview when the window cannot show the format itself.
+  ipcMain.handle("writing:save-answer-image", async (_event, bytes, type, name = "") => {
     if (!String(type).startsWith("image/")) return { error: `Not an image: ${type || "unknown"}` };
-    return storeImage(Buffer.from(bytes), imageExtension(type));
+    const image = storeImage(Buffer.from(bytes), imageExtension(type, name));
+    if (displayableTypes.has(type)) return image;
+    return { ...image, url: (await previewUrl(image.path)) || image.url };
   });
 
   ipcMain.handle("writing:pick-images", async (event) => {

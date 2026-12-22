@@ -396,7 +396,7 @@ async function saveAnswerImages(files) {
   return images;
 }
 
-const saveAnswerImage = async (file) => api.saveAnswerImage(await file.arrayBuffer(), file.type);
+const saveAnswerImage = async (file) => api.saveAnswerImage(await file.arrayBuffer(), file.type, file.name);
 
 // The questions answered so far, for Claude: [{ section, question, answer }], with the images as Markdown.
 function answeredItems({ questions, answers }) {

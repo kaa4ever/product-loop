@@ -42,8 +42,8 @@ contextBridge.exposeInMainWorld("work", {
     newBug: () => ipcRenderer.invoke("writing:new-bug"),
     huntBug: (message, markdown) => ipcRenderer.invoke("writing:hunt-bug", message, markdown),
     saveImage: (bytes, type) => ipcRenderer.invoke("writing:save-image", bytes, type),
-    // Saves an image of an answer, in any image format: { path, url } or { error }.
-    saveAnswerImage: (bytes, type) => ipcRenderer.invoke("writing:save-answer-image", bytes, type),
+    // Saves an image of an answer, in any image format: { path, url } or { error }. The url is one the window can show.
+    saveAnswerImage: (bytes, type, name) => ipcRenderer.invoke("writing:save-answer-image", bytes, type, name),
     pickImages: () => ipcRenderer.invoke("writing:pick-images"),
   },
   testing: {
