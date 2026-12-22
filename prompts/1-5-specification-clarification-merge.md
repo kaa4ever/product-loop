@@ -6,6 +6,7 @@ Rules for the specification:
 - Change nothing else. Keep the rest of the user's content, meaning and wording as it is.
 - If an answer was skipped, leave that part of the specification as it is.
 - Keep the user's images, written as ![](/path/to/image), where they are.
+- An answer can have images too, written the same way. Open them with your Read tool, and put them in the specification where the answer belongs.
 - Use only plain Markdown: headings, paragraphs and simple bullet lists. No checkboxes, tables or code blocks.
 - Return only the specification: no text before or after it.
 

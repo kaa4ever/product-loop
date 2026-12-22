@@ -22,7 +22,7 @@ const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { agent, webTools } = require("../../shared/agents");
 const { statuses, projectDir, dataDir, tasksDir, taskPath, taskExists, moveToBottomOfReady, taskType, markAsBug } = require("../../shared/project");
-const { specFileName, readSpec } = require("../../shared/spec");
+const { specFileName, readSpec, toAbsoluteImages } = require("../../shared/spec");
 const { createWorkingCopy } = require("../../shared/working-copy");
 const { findSentryLinks, fetchSentryIssue } = require("../../shared/sentry");
 const { readSentryToken } = require("../../shared/secrets");
@@ -133,8 +133,13 @@ async function run(prompt, schema, who = "writer", tools, cwd) {
 
 // --- Images ------------------------------------------------------------------
 // Images inserted in the editor are saved under <project>/.product-loop/images,
-// so Claude can open them later by path.
+// so Claude can open them later by path. So are the images of the user's answers.
 const imageTypes = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp" };
+
+// The file extension for an image of any format, e.g. "image/svg+xml" -> ".svg".
+function imageExtension(type) {
+  return imageTypes[type] || "." + type.replace("image/", "").replace(/\+.*$/, "").replace(/[^\w.-]/g, "");
+}
 
 function imagesDir() {
   const dir = path.join(dataDir(), "images");
@@ -149,15 +154,18 @@ function storeImage(data, ext) {
 }
 
 // Rewrites image links for saving: images still in .product-loop/images are moved into the
-// task's images/ folder, and every image in that folder is linked as images/<file>.
+// task's images/ folder, and every image in that folder is linked as images/<file>. That includes images that
+// were moved there by an earlier save, while the editor or an answer still has their old path.
 function toRelativeImages(markdown, dir) {
   const shared = path.join(dataDir(), "images");
   const own = path.join(dir, "images");
   return markdown.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (match, alt, src) => {
+    const ownFile = path.join(own, path.basename(src));
+    const movedEarlier = path.isAbsolute(src) && !fs.existsSync(src) && fs.existsSync(ownFile);
     if (path.dirname(src) === shared && fs.existsSync(src)) {
       fs.mkdirSync(own, { recursive: true });
-      fs.renameSync(src, path.join(own, path.basename(src)));
-    } else if (path.dirname(src) !== own) {
+      fs.renameSync(src, ownFile);
+    } else if (path.dirname(src) !== own && !movedEarlier) {
       return match;
     }
     return `![${alt}](images/${path.basename(src)})`;
@@ -219,21 +227,37 @@ function specFile() {
   return path.join(".product-loop", "tasks", task, specFileName);
 }
 
+// An answer with its images moved to the task's images/ folder, so their paths stay valid once the answer is merged.
+function withTaskImages(answer) {
+  const dir = taskDir();
+  return toAbsoluteImages(toRelativeImages(String(answer || ""), dir), dir).trim();
+}
+
 // [{ section, question, answer }] as a numbered list for a prompt; "" answers are skipped.
 function formatAnswers(items) {
   return (items || [])
-    .map((q, i) => `${i + 1}. ${q.section ? `(${q.section}) ` : ""}${q.question}\nAnswer: ${String(q.answer || "").trim() || "(skipped)"}`)
+    .map((q, i) => `${i + 1}. ${q.section ? `(${q.section}) ` : ""}${q.question}\nAnswer: ${withTaskImages(q.answer) || "(skipped)"}`)
     .join("\n\n");
 }
 
 const nonEmptyQuestions = (questions) => (questions || []).filter((q) => String(q.question || "").trim());
 
-// Has an agent merge answers into the saved spec and saves the result in tasks/<status>/.
-async function mergeAnswers(items, promptFile, who, status) {
+// Has an agent merge answers into the spec and saves the result in tasks/<status>/. editedSpec is the editor's text
+// when the user changed the spec while answering; it is saved first. Without it, the saved spec is used.
+async function mergeAnswers({ items, editedSpec, promptFile, who, status }) {
   if (!task) return { error: "Submit the specification first." };
-  const prompt = fs.readFileSync(promptFile, "utf8")
-    .replace("{{specification}}", () => readSpec(task).trim())
-    .replace("{{answers}}", () => formatAnswers(items));
+  if (busy) return { error: "Claude is still answering." };
+  const specChanged = typeof editedSpec === "string";
+  if (specChanged && !editedSpec.trim()) return { error: "The specification is empty." };
+  let prompt;
+  try {
+    if (specChanged) saveTask(editedSpec);
+    prompt = fs.readFileSync(promptFile, "utf8")
+      .replace("{{specification}}", () => readSpec(task).trim())
+      .replace("{{answers}}", () => formatAnswers(items));
+  } catch (e) {
+    return { error: `Could not save the specification: ${e.message}` };
+  }
   const answer = await run(prompt, mergeSchema, who);
   if (answer.error) return answer;
   const merged = String(answer.result.specification || "").trim();
@@ -405,6 +429,12 @@ function register() {
     return storeImage(Buffer.from(bytes), ext);
   });
 
+  // Saves an image the user adds to an answer. Unlike in the editor, every image format is accepted.
+  ipcMain.handle("writing:save-answer-image", (_event, bytes, type) => {
+    if (!String(type).startsWith("image/")) return { error: `Not an image: ${type || "unknown"}` };
+    return storeImage(Buffer.from(bytes), imageExtension(type));
+  });
+
   ipcMain.handle("writing:pick-images", async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     const pick = await dialog.showOpenDialog(win, {
@@ -423,9 +453,12 @@ function register() {
   // If Claude has questions, they go back to the window, which asks them one at a time
   // and then calls writing:merge-answers. With no questions the window calls writing:verify-spec.
   // Editing a ready task works the same way: it moves back to drafts until it is verified again.
-  ipcMain.handle("writing:submit-spec", async (_event, markdown) => {
+  // newConversation: the writer reviews it without its earlier conversation, which knows only an outdated spec.
+  ipcMain.handle("writing:submit-spec", async (_event, markdown, newConversation) => {
     const spec = String(markdown || "").trim();
     if (!spec) return { error: "The specification is empty." };
+    if (busy) return { error: "Claude is still answering." };
+    if (newConversation) sessionId = "";
     const answer = await run(withFollowUpContext(fs.readFileSync(reviewPromptFile, "utf8") + spec, currentFollowUpChain()), reviewSchema);
     if (answer.error) return answer;
     const review = answer.result;
@@ -506,9 +539,10 @@ function register() {
   });
 
   // Has the writer merge the answers ([{ section, question, answer }], "" for a skipped
-  // question) into the saved spec. The updated spec is saved; the task stays in drafts until
+  // question) into the saved spec, or into editedSpec when the user changed the spec in the editor. The updated spec is saved; the task stays in drafts until
   // the window has it verified (writing:verify-spec).
-  ipcMain.handle("writing:merge-answers", (_event, items) => mergeAnswers(items, mergePromptFile, "writer", "drafts"));
+  ipcMain.handle("writing:merge-answers", (_event, items, editedSpec) =>
+    mergeAnswers({ items, editedSpec, promptFile: mergePromptFile, who: "writer", status: "drafts" }));
 
   // The writer is done: the verifier re-reads the saved spec and the answers the writer merged
   // (items, [] when there were no questions) in a new conversation, looking for contradictions
@@ -532,7 +566,8 @@ function register() {
 
   // Has the verifier merge the user's clarifications into the saved spec, in the same
   // conversation as its check. The updated spec is saved in drafts; Save and close moves it to ready.
-  ipcMain.handle("writing:merge-clarifications", (_event, items) => mergeAnswers(items, clarifyPromptFile, "verifier", "drafts"));
+  ipcMain.handle("writing:merge-clarifications", (_event, items, editedSpec) =>
+    mergeAnswers({ items, editedSpec, promptFile: clarifyPromptFile, who: "verifier", status: "drafts" }));
 }
 
 module.exports = { register };

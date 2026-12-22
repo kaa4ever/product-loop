@@ -1,16 +1,17 @@
 // The specification editor with its Submit row (Save and close once Claude accepted the spec). The editor and Submit are locked while
-// Claude works and while questions are being answered, and a bug task's editor until the bug-hunter wrote the bug report. A follow-up task shows the paragraph linking to its parent
-// above the editor, where the user cannot change it.
+// Claude works, and a bug task's editor until the bug-hunter wrote the bug report. A follow-up task shows the paragraph linking to its parent
+// above the editor, where the user cannot change it. While questions are being answered, Submit waits for a change to the spec.
 import { useEffect } from "preact/hooks";
 import { html, shell, renderMarkdown } from "../../../ui/shell.js";
 import { FollowUpNote } from "./FollowUpNote.js";
-import { store, editor, endQA, pickImages, onPaste, onDrop, submit, onEdit, saveAndClose } from "../renderer.js";
+import { store, editor, endQA, pickImages, onPaste, onDrop, submit, onEdit, saveAndClose, isSpecChanged } from "../renderer.js";
 
 export function EditorView() {
   const { busy } = shell.use();
   const { current, type, title, followUpOf, qa, doc, accepted } = store.use();
   const awaitingBugReport = type === "bug" && !doc.markdown.trim();
-  const locked = busy || qa !== null || awaitingBugReport;
+  const locked = busy || awaitingBugReport;
+  const awaitingChange = qa !== null && !isSpecChanged();
 
   useEffect(() => {
     const el = editor.current;
@@ -45,7 +46,7 @@ export function EditorView() {
       <div class="editor-foot">
         ${accepted
           ? html`<button id="save-and-close" type="button" disabled=${locked || !current} onClick=${saveAndClose}>Save and close</button>`
-          : html`<button id="submit" type="button" disabled=${locked || current === null} onClick=${submit}>Submit</button>`}
+          : html`<button id="submit" type="button" disabled=${locked || awaitingChange || current === null} onClick=${submit}>Submit</button>`}
       </div>
     </div>
   `;

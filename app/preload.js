@@ -20,7 +20,8 @@ contextBridge.exposeInMainWorld("work", {
     openTask: (name) => ipcRenderer.invoke("writing:open-task", name),
     newTask: (followUpOf) => ipcRenderer.invoke("writing:new-task", followUpOf),
     ask: (message, markdown) => ipcRenderer.invoke("writing:ask", message, markdown),
-    submitSpec: (markdown) => ipcRenderer.invoke("writing:submit-spec", markdown),
+    // The writer reviews the spec, in the task's conversation or, with newConversation, in a new one.
+    submitSpec: (markdown, newConversation) => ipcRenderer.invoke("writing:submit-spec", markdown, newConversation),
     // Saves the spec as it is in the editor to the open task, without asking Claude.
     saveSpec: (markdown) => ipcRenderer.invoke("writing:save-spec", markdown),
     // Saves the editor's text as it is, without Claude: to the open task, or as a new draft.
@@ -31,15 +32,18 @@ contextBridge.exposeInMainWorld("work", {
     // The writer writes a bug-fix spec from the issue data and the user's extra context:
     // { result: { specification, message } } or { error }.
     writeSentrySpec: (issue, context) => ipcRenderer.invoke("writing:write-sentry-spec", issue, context),
-    mergeAnswers: (items) => ipcRenderer.invoke("writing:merge-answers", items),
+    // Merges the user's answers into the spec: the saved one, or markdown (the editor's text) when the user changed it.
+    mergeAnswers: (items, markdown) => ipcRenderer.invoke("writing:merge-answers", items, markdown),
     // The spec-verifier checks the saved spec for contradictions and ambiguities.
     verifySpec: (items) => ipcRenderer.invoke("writing:verify-spec", items),
-    mergeClarifications: (items) => ipcRenderer.invoke("writing:merge-clarifications", items),
+    mergeClarifications: (items, markdown) => ipcRenderer.invoke("writing:merge-clarifications", items, markdown),
     // Fix a bug: starts a new bug task, and sends the bug-hunter a chat message with the bug report as it is in the
     // editor: { result: { message, specification }, task, file } or { error }.
     newBug: () => ipcRenderer.invoke("writing:new-bug"),
     huntBug: (message, markdown) => ipcRenderer.invoke("writing:hunt-bug", message, markdown),
     saveImage: (bytes, type) => ipcRenderer.invoke("writing:save-image", bytes, type),
+    // Saves an image of an answer, in any image format: { path, url } or { error }.
+    saveAnswerImage: (bytes, type) => ipcRenderer.invoke("writing:save-answer-image", bytes, type),
     pickImages: () => ipcRenderer.invoke("writing:pick-images"),
   },
   testing: {
