@@ -217,19 +217,18 @@ export async function submit() {
   const items = qa ? answeredItems(qa) : [];
   endQA();
   if (items.length) mergeAndReview(items, qa.by);
-  else review(markdown, { newConversation: qa?.by === "verifier" });
+  else review(markdown);
 }
 
 // The writer reviews the spec. If it has questions, they are asked one at a time in the chat (task in drafts); a
 // complete spec is then verified (verify), together with the answers that were already merged into it (items).
-// newConversation: the writer starts afresh, as its conversation is about an older spec than the verifier's questions.
-async function review(markdown, { items = [], newConversation = false } = {}) {
+async function review(markdown, { items = [] } = {}) {
   const editsSent = store.get().edits;
   let verifyNext = null; // the agreed answers, once the writer is done
   setBusy(true);
   const thinking = startThinking();
   try {
-    const data = await api.submitSpec(markdown, newConversation);
+    const data = await api.submitSpec(markdown);
     thinking.stop();
     if (data.error) return say("error", "Error: " + data.error);
     const { needs_more_info: needsMoreInfo, questions, message } = data.result;
@@ -442,7 +441,7 @@ async function mergeAll(items, by) {
 async function mergeAndReview(items, by) {
   say("note", "Claude is adding your answers so far to the specification.");
   const merged = await merge(items, by, () => mergeAndReview(items, by));
-  if (merged) review(merged.specification, { items, newConversation: by === "verifier" });
+  if (merged) review(merged.specification, { items });
 }
 
 // Sends the answers to Claude, with the editor's text if the user changed it. Claude merges them into the spec, and

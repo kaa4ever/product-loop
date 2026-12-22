@@ -314,7 +314,7 @@ function agentsAnswer(questions = [], by = "writer") {
       short_name: "greet-by-name",
       specification: mergedSpec,
     },
-    session_id: "session-1",
+    session_id: "{{session}}", // the writer and the verifier each have their own conversation
   });
 }
 

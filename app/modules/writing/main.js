@@ -478,12 +478,10 @@ function register() {
   // If Claude has questions, they go back to the window, which asks them one at a time
   // and then calls writing:merge-answers. With no questions the window calls writing:verify-spec.
   // Editing a ready task works the same way: it moves back to drafts until it is verified again.
-  // newConversation: the writer reviews it without its earlier conversation, which knows only an outdated spec.
-  ipcMain.handle("writing:submit-spec", async (_event, markdown, newConversation) => {
+  ipcMain.handle("writing:submit-spec", async (_event, markdown) => {
     const spec = String(markdown || "").trim();
     if (!spec) return { error: "The specification is empty." };
     if (busy) return { error: "Claude is still answering." };
-    if (newConversation) sessionId = "";
     const answer = await run(withFollowUpContext(fs.readFileSync(reviewPromptFile, "utf8") + spec, currentFollowUpChain()), reviewSchema);
     if (answer.error) return answer;
     const review = answer.result;

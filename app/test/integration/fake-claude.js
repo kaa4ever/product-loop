@@ -5,6 +5,8 @@
 //   { stdout, stderr, code, hang, writes }   hang: true keeps it running until it is stopped.
 //   writes: { "relative/path": "content" | null } changes files in its working folder first,
 //   like an agent editing code (null deletes the file).
+//   {{session}} in stdout becomes the id of the run's conversation, as with the real CLI: the one it resumes,
+//   or a new id for a new conversation.
 // Call installFakeClaude() before requiring shared/claude.js: that module copies the
 // environment when it loads.
 const fs = require("node:fs");
@@ -48,7 +50,9 @@ for (const [file, content] of Object.entries(response.writes || {})) {
   }
 }
 if (response.stderr) process.stderr.write(response.stderr);
-if (response.stdout) process.stdout.write(response.stdout);
+const resumed = call.args.indexOf("--resume");
+const session = resumed === -1 ? require("node:crypto").randomUUID() : call.args[resumed + 1];
+if (response.stdout) process.stdout.write(response.stdout.replaceAll("{{session}}", session));
 if (response.hang) setInterval(() => {}, 1000);
 else process.exitCode = response.code || 0;
 `;

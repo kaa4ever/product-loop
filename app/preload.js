@@ -20,8 +20,7 @@ contextBridge.exposeInMainWorld("work", {
     openTask: (name) => ipcRenderer.invoke("writing:open-task", name),
     newTask: (followUpOf) => ipcRenderer.invoke("writing:new-task", followUpOf),
     ask: (message, markdown) => ipcRenderer.invoke("writing:ask", message, markdown),
-    // The writer reviews the spec, in the task's conversation or, with newConversation, in a new one.
-    submitSpec: (markdown, newConversation) => ipcRenderer.invoke("writing:submit-spec", markdown, newConversation),
+    submitSpec: (markdown) => ipcRenderer.invoke("writing:submit-spec", markdown),
     // Saves the spec as it is in the editor to the open task, without asking Claude.
     saveSpec: (markdown) => ipcRenderer.invoke("writing:save-spec", markdown),
     // Saves the editor's text as it is, without Claude: to the open task, or as a new draft.
