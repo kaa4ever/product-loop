@@ -342,6 +342,10 @@ function imagesIn(text) {
   return [...new Set(files)].map((f) => path.resolve(dir, f)).filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f, "utf8"));
 }
 
+// The id of the writer's conversation, as saved with the open task.
+const savedSession = () =>
+  fs.readFileSync(path.join(dir, ".product-loop", "tasks", writingModule.store.get().current, ".session"), "utf8").trim();
+
 // Opens the draft and submits it; the agent comes back with questions.
 async function getQuestions(questions, by) {
   await writingModule.open(task);
@@ -627,6 +631,24 @@ for (const by of ["writer", "verifier"]) {
   });
 }
 
+for (const [when, given] of [["before any answer", []], ["after one answer", ["Say hello."]]]) {
+  test(`Submit during the verifier's questions, ${when}, has the writer review the changed spec in its own conversation`, async () => {
+    await getQuestions([nameQuestion, toneQuestion], "verifier");
+    const writerSession = savedSession();
+    assert.ok(writerSession, "the writer's conversation is saved with the task");
+    for (const text of given) await answer(text);
+    typeInEditor(editedHtml);
+    await settle();
+
+    click(submitButton(), "Submit");
+    await idle();
+
+    const resumed = fake.calls().map((call) => flag(call.args, "--resume"));
+    assert.ok(resumed.includes(writerSession), "the review continues the writer's conversation");
+    assert.equal(savedSession(), writerSession, "the task keeps the writer's conversation");
+  });
+}
+
 test("when submitting the last answer fails, Try again sends the changed spec and all the answers again", async () => {
   await getQuestions([nameQuestion, toneQuestion]);
   await answer("Say hello.");
@@ -644,6 +666,38 @@ test("when submitting the last answer fails, Try again sends the changed spec an
   assert.ok(prompt.includes("The greeting says the user's nickname."), "the changed spec is sent again");
   assert.ok(answerIn(prompt, nameQuestion).includes("Say hello."));
   assert.ok(answerIn(prompt, toneQuestion).includes("Formal."));
+});
+
+test("Try again of an earlier step ends the questions asked since, so their answers can no longer be edited", async () => {
+  await getQuestions([nameQuestion, toneQuestion]);
+  await answer("Say hello.");
+  fake.respond({ stderr: "The agent is not available.", code: 1 });
+  await answer("Formal.");
+  await idle();
+
+  // Instead of trying again, the user submits a changed spec, and the writer has new questions.
+  typeInEditor(editedHtml);
+  await settle();
+  agentsAnswer([languageQuestion, toneQuestion]);
+  click(submitButton(), "Submit");
+  await idle();
+  await answer("Old round.");
+  assert.equal(pencils().length, 1, "the answer can be edited while its questions are open");
+
+  // The old Try again merges the first answers, and then the verifier has questions.
+  agentsAnswer([nameQuestion, languageQuestion], "verifier");
+  click(buttonNamed("Try again"), "Try again");
+  await idle();
+  assert.equal(pencils().length, 0, "the answer to the replaced questions can no longer be edited");
+
+  agentsAnswer();
+  await answer("Newest answer.");
+  assert.ok(answers().at(-1).textContent.includes("Newest answer."), "the verifier's question can be answered");
+  await answer("Danish.");
+  await idle();
+  const prompt = promptWith(nameQuestion);
+  assert.ok(answerIn(prompt, nameQuestion).includes("Newest answer."), "the answer belongs to the verifier's question");
+  assert.ok(!prompt.includes("Old round."), "the replaced answer is not sent");
 });
 
 test("inserting an image in the editor during the questions is a change to the spec, so it can be submitted", async () => {

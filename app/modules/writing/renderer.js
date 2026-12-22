@@ -312,6 +312,7 @@ export async function saveAndClose() {
 // question is answered (or skipped), the agent that asked them (by: "writer" or "verifier") merges the answers
 // into the spec, as the user may have changed it in the meantime.
 function startQA(questions, by) {
+  endQA(); // an old Try again can lead to new questions while others are still open
   store.set({ qa: { questions, answers: [], by, editing: null } });
   takeCurrentAnswer();
   askNext();
