@@ -7,6 +7,7 @@
 // The step is locked until the "Run test suite" step has passed. The CSS shows only the icon for the current data-state.
 import { html, shell } from "../../../ui/shell.js";
 import { LogDetails } from "../../../ui/components/LogDetails.js";
+import { CostLine } from "../../costs/components/CostLine.js";
 import { onKey, store as testing } from "../../testing/renderer.js";
 import { ProgressItem } from "../../testing/components/ProgressItem.js";
 import { store, canStart, readLog, openLog } from "../renderer.js";
@@ -106,6 +107,7 @@ export function WriteTestsStep() {
       </div>
       ${open && history.map((r, i) => html`<${RunItems} key=${i} ...${r} earlier=${hasBody || i < history.length - 1} />`)}
       ${open && hasBody && html`<${RunItems} state=${state} phase=${phase} tests=${tests} note=${note} />`}
+      ${open && !working && html`<${CostLine} phase="write-tests" />`}
       ${open && !working && (results[state] || history.length > 0) && html`<${LogDetails} key=${active} load=${readLog} openRaw=${openLog} />`}
     </div>
   `;

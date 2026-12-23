@@ -12,6 +12,7 @@ const project = require("./shared/project");
 const git = require("./shared/git");
 const { specFileName } = require("./shared/spec");
 const { linkFileName: followUpLinkFileName } = require("./shared/follow-up");
+const { specificationCostsFile } = require("./shared/costs");
 const { chatFileName } = require("./modules/writing/chat-history");
 const { agent } = require("./shared/agents");
 const writing = require("./modules/writing/main");
@@ -24,6 +25,7 @@ const handover = require("./modules/handover/main");
 const setup = require("./modules/setup/main");
 const gitSteps = require("./modules/git/main");
 const services = require("./modules/services/main");
+const costs = require("./modules/costs/main");
 
 function argValue(name) {
   const args = process.argv.slice(1);
@@ -125,9 +127,9 @@ async function confirmReset(event, task, button, message) {
   return response === 0;
 }
 
-// What a reset task's folder keeps: the spec, its images, the writer's (or bug-hunter's) session, its follow-up
-// link, and for a bug task its type and chat history, so it stays a bug task.
-const filesKeptOnReset = [specFileName, "images", ".session", followUpLinkFileName, project.typeFileName, chatFileName];
+// What a reset task's folder keeps: the spec, its images, what writing it cost, the writer's (or bug-hunter's)
+// session, its follow-up link, and for a bug task its type and chat history, so it stays a bug task.
+const filesKeptOnReset = [specFileName, "images", specificationCostsFile, ".session", followUpLinkFileName, project.typeFileName, chatFileName];
 
 // Resets a ready task to before it was started: its branch is deleted, and its folder keeps only the files
 // in filesKeptOnReset. Returns { branch }.
@@ -145,6 +147,7 @@ handover.register();
 setup.register();
 gitSteps.register();
 services.register();
+costs.register();
 
 // Dev mode (--dev): reload the window when a renderer file (index.html, *.css,
 // renderer.js, ui/**, components/**) changes, and restart the whole app when any other .js file changes.
@@ -209,4 +212,5 @@ app.on("will-quit", () => {
   uat.stopAndRollBack();
   setup.stop();
   services.stop();
+  costs.finishPhase(); // keeps the numbers of the agents that finished
 });

@@ -1,9 +1,10 @@
 // The commit history sidebar at the right of a ready or completed task, like the Agent Chat sidebar:
 // the task's commits, oldest first (the commits on its branch since it left product-loop, then its squash commit
 // on product-loop once it exists). Each entry shows the commit's short message, which names the step that made it.
-// Before the first commit the list is empty.
+// Before the first commit the list is empty. Below the commits is the task's Summary (modules/costs/).
 import { useEffect, useRef } from "preact/hooks";
 import { html, shell } from "../../../ui/shell.js";
+import { Summary } from "../../costs/components/Summary.js";
 import { commits, refreshCommits } from "../renderer.js";
 
 export function CommitHistory() {
@@ -31,6 +32,7 @@ export function CommitHistory() {
           </li>
         `)}
       </ol>
+      <${Summary} />
     </aside>
   `;
 }

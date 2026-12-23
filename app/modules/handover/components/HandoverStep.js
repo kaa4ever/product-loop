@@ -5,6 +5,7 @@
 // It is not shown for a task completed before this step existed.
 // The CSS shows only the icon for the current data-state.
 import { html } from "../../../ui/shell.js";
+import { CostLine } from "../../costs/components/CostLine.js";
 import { onKey } from "../../testing/renderer.js";
 import { store } from "../renderer.js";
 
@@ -52,6 +53,7 @@ export function HandoverStep() {
         <svg class="step-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>
       </div>
       ${open && state === "done" && html`<${Notes} notes=${notes} pullRequest=${pullRequest} />`}
+      ${open && state === "done" && html`<${CostLine} phase="handover" />`}
     </div>
   `;
 }

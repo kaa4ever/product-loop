@@ -11,6 +11,7 @@
 // The CSS shows only the icon for the current data-state.
 import { html, shell } from "../../../ui/shell.js";
 import { LogDetails } from "../../../ui/components/LogDetails.js";
+import { CostLine } from "../../costs/components/CostLine.js";
 import { onKey } from "../../testing/renderer.js";
 import { Suite } from "../../testing/components/Suite.js";
 import { store as testWriting } from "../../test-writing/renderer.js";
@@ -72,6 +73,7 @@ export function ImplementStep() {
       </div>
       ${open && history.map((r, i) => html`<${RunItems} key=${i} ...${r} earlier=${ran || i < history.length - 1} />`)}
       ${open && ran && (items.length > 0 || result) && html`<${RunItems} state=${state} items=${items} sentBackBy=${sentBackBy} />`}
+      ${open && !working && html`<${CostLine} phase="implement" />`}
       ${open && !working && (result || history.length > 0) && html`<${LogDetails} key=${active} load=${readLog} openRaw=${openLog} />`}
     </div>
   `;

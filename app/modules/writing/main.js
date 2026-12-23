@@ -29,6 +29,7 @@ const { readSentryToken } = require("../../shared/secrets");
 const { sentrySpecPrompt } = require("./sentry-spec-prompt");
 const { isCompletedTask, setFollowUpOf, followUpOf, followUpChain, chainFrom, withFollowUpContext } = require("../../shared/follow-up");
 const { readChat, addToChat } = require("./chat-history");
+const { specificationPhase, saveRun } = require("../../shared/costs");
 
 const rootDir = path.join(__dirname, "..", "..", "..");
 // "Something new" opens this template in the editor (based on the Confluence page "Deliverable Template").
@@ -105,6 +106,7 @@ let isBugTask = false; // the open task is a bug task (Fix a bug), which the bug
 let newFollowUpOf = ""; // the completed task ("completed/name") something new follows up, until it is first saved
 let sessionId = ""; // the task's own conversation: the writer's, or the bug-hunter's for a bug task
 let verifierSessionId = ""; // the verifier's conversation, new for each verification
+let unsavedUsages = []; // what the agents used for something new, until it has a task folder to save it in
 let busy = false;
 
 function taskDir() {
@@ -118,9 +120,10 @@ function taskDir() {
 async function run(prompt, schema, who = "writer", tools, cwd) {
   if (busy) return { error: "Claude is still answering." };
   busy = true;
+  const onUsage = (usage) => unsavedUsages.push(usage);
   try {
     const isVerifier = who === "verifier";
-    const answer = await agents[who].ask(prompt, { sessionId: isVerifier ? verifierSessionId : sessionId, schema, tools, cwd });
+    const answer = await agents[who].ask(prompt, { sessionId: isVerifier ? verifierSessionId : sessionId, schema, tools, cwd, onUsage });
     if (isVerifier) verifierSessionId = answer.sessionId;
     else sessionId = answer.sessionId;
     return { result: answer.result };
@@ -128,7 +131,15 @@ async function run(prompt, schema, who = "writer", tools, cwd) {
     return { error: e.message };
   } finally {
     busy = false;
+    saveUsages();
   }
+}
+
+// Adds what the agents used to the costs of writing the open task's specification, once the task has a folder.
+function saveUsages() {
+  if (!unsavedUsages.length || !task || !taskExists(task)) return;
+  saveRun(task, specificationPhase, unsavedUsages);
+  unsavedUsages = [];
 }
 
 // --- Images ------------------------------------------------------------------
@@ -227,10 +238,12 @@ function saveTask(markdown) {
   saveSession();
 }
 
-// Saves the Claude session id in the current task folder, which is made when it does not exist yet.
+// Saves the Claude session id in the current task folder, which is made when it does not exist yet, and what the
+// agents used before that.
 function saveSession() {
   fs.mkdirSync(taskDir(), { recursive: true });
   if (sessionId) fs.writeFileSync(path.join(taskDir(), ".session"), sessionId + "\n");
+  saveUsages();
 }
 
 // Moves the current task folder to tasks/<status>/, keeping its name. A task that becomes ready goes to the
@@ -349,6 +362,7 @@ function register() {
     if (busy) return { error: "Claude is still answering." };
     if (!taskExists(name)) return { error: `No task named ${name}` };
     task = name;
+    unsavedUsages = [];
     isBugTask = taskType(task) === "bug";
     newFollowUpOf = "";
     const sessionFile = path.join(taskDir(), ".session");
@@ -367,6 +381,7 @@ function register() {
   ipcMain.handle("writing:new-task", (_event, parent) => {
     if (busy) return { error: "Claude is still answering." };
     task = "";
+    unsavedUsages = [];
     isBugTask = false;
     sessionId = "";
     newFollowUpOf = isCompletedTask(parent) ? parent : "";
@@ -378,6 +393,7 @@ function register() {
   ipcMain.handle("writing:new-bug", () => {
     if (busy) return { error: "Claude is still answering." };
     task = "";
+    unsavedUsages = [];
     isBugTask = true;
     sessionId = "";
     newFollowUpOf = "";

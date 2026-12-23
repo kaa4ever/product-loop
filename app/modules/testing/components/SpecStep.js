@@ -2,6 +2,7 @@
 import { html, markdownToPlainText } from "../../../ui/shell.js";
 import { Markdown } from "../../../ui/components/Markdown.js";
 import { CopyButton } from "./CopyButton.js";
+import { CostLine } from "../../costs/components/CostLine.js";
 import { EditButton } from "../../loop/components/EditButton.js";
 import { store, onKey } from "../renderer.js";
 
@@ -30,6 +31,7 @@ export function SpecStep() {
           </div>
           <${Markdown} class="step-body" text=${spec || "*This task has no specification.*"} />
         </div>
+        <${CostLine} phase="specification" withTime=${false} />
       `}
     </div>
   `;

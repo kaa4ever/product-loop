@@ -149,6 +149,14 @@ contextBridge.exposeInMainWorld("work", {
     // Calls fn with { kind: "checking" | "starting" | "up", name } while they are checked.
     onProgress: (fn) => ipcRenderer.on("services:progress", (_event, progress) => fn(progress)),
   },
+  costs: {
+    // Measure a phase the loop runs ("test", "write-tests", "implement", "uat" or "review"), one at a time.
+    startPhase: (task, phase) => ipcRenderer.invoke("costs:start-phase", task, phase),
+    finishPhase: () => ipcRenderer.invoke("costs:finish-phase"),
+    // The time, tokens and estimated cost of a task ("status/name"): { result: { phases: { <phase>: costs }, total: costs } },
+    // costs: { timeMs, input, output, cached, cost }.
+    read: (task) => ipcRenderer.invoke("costs:read", task),
+  },
   setup: {
     // The saved project configuration ({ testSuites, services }), or null before the wizard was saved.
     config: () => ipcRenderer.invoke("setup:config"),
