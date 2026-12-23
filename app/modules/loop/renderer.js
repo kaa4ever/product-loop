@@ -14,6 +14,8 @@
 // Implement, which builds the reviewer's findings.
 // A step with failed() true blocks the loop: it does not continue past it, and the play button is disabled.
 // To add a step: add it to `steps`, with run(task) resolving with the step's state afterwards.
+// A step with a phase is measured: its time, tokens and estimated cost (modules/costs/). Handover measures itself, as
+// its numbers go into its commit.
 // Starting services (modules/services/) runs every time the loop starts, before Run test suite, and checks the
 // services again before each later step that runs the tests (needsServices): one that stopped is started again.
 // When Git: Opening pull request passes, the task has moved to the completed folder, and stays open there, read-only
@@ -34,6 +36,7 @@ import { store as uat, runUat, stopUat, reopen as reopenUat } from "../uat/rende
 import { step as handover, handOver, forgetHandover } from "../handover/renderer.js";
 import { open as openInEditor } from "../writing/renderer.js";
 import { store as services, ensureServices, stopServices, reopen as reopenServices } from "../services/renderer.js";
+import { measurePhase } from "../costs/renderer.js";
 import { store as git, commits, verifyClean, checkoutBranch, commitStep, mergeTask, resumeBranch, reopenCommit } from "../git/renderer.js";
 
 const view = (s) => s.get();
@@ -65,6 +68,7 @@ export const steps = [
   },
   {
     name: "Run test suite",
+    phase: "test",
     done: (at = view) => at(testing).testState === "passed",
     started: (at = view) => at(testing).testState !== "idle",
     run: () => runTests(),
@@ -73,6 +77,7 @@ export const steps = [
   gitStep("checkout", "Git: Checking out task branch", (task) => checkoutBranch(task)),
   {
     name: "Write failing tests",
+    phase: "write-tests",
     needsServices: true,
     done: (at = view) => at(writing).state === "done",
     started: (at = view) => at(writing).state !== "idle",
@@ -82,6 +87,7 @@ export const steps = [
   gitStep("commitTests", "Git: Committing", () => commitStep("commitTests", "Write failing tests")),
   {
     name: "Implement",
+    phase: "implement",
     needsServices: true,
     done: (at = view) => at(implementation).state === "done",
     started: (at = view) => at(implementation).state !== "idle",
@@ -93,6 +99,7 @@ export const steps = [
   gitStep("commitImpl", "Git: Committing", () => commitStep("commitImpl", `${reworkPrefix()}Implement`)),
   {
     name: "UA Testing",
+    phase: "uat",
     needsServices: true,
     done: (at = view) => at(uat).state === "done",
     started: (at = view) => at(uat).state !== "idle",
@@ -103,6 +110,7 @@ export const steps = [
   },
   {
     name: "Code Review",
+    phase: "review",
     needsServices: true,
     done: (at = view) => at(reviewing).state === "done",
     started: (at = view) => at(reviewing).state !== "idle",
@@ -186,14 +194,7 @@ async function runSteps(task) {
     const step = steps[i];
     if (step.done(ofRun)) continue;
     if (store.run.get().pausing) return "paused";
-    if (step.needsServices) {
-      current = { stop: stopServices };
-      const up = await ensureServices({ again: true });
-      if (up !== "done") return up === "failed" ? "failed" : "paused";
-      if (store.run.get().pausing) return "paused";
-    }
-    current = step;
-    const state = await step.run(task);
+    const state = step.phase ? await measurePhase(task, step.phase, () => runStep(step, task)) : await runStep(step, task);
     // Opening the pull request lets go of a task's parked state as it moves to Completed, so its answer counts too.
     if (state === "done" || step.done(ofRun)) continue;
     if (state === "sent-back") {
@@ -204,6 +205,19 @@ async function runSteps(task) {
     return state === "failed" ? "failed" : "paused";
   }
   return "completed";
+}
+
+// Runs one step, once the services it needs are up. Resolves with the step's state, or with "failed" or "paused" when
+// it did not start because of its services.
+async function runStep(step, task) {
+  if (step.needsServices) {
+    current = { stop: stopServices };
+    const up = await ensureServices({ again: true });
+    if (up !== "done") return up === "failed" ? "failed" : "paused";
+    if (store.run.get().pausing) return "paused";
+  }
+  current = step;
+  return step.run(task);
 }
 
 // Asks the running step to stop, open or in the background. The loop ends once it has.

@@ -3,6 +3,7 @@
 //                        the raw input (prompt) and the raw output it streamed. Runs are added, never replaced.
 //                        Each run starts with a header line: "=== run · <step> · <agent> · <ISO time> ===".
 //   <step>.items.json    the items a step showed, per run ({ runs: [...] }), so they can be shown again later.
+//   <phase>.costs.json   the time, tokens and estimated cost of a phase, per run (see shared/costs.js).
 // No Electron here, so it can be tested on its own.
 const fs = require("node:fs");
 const path = require("node:path");
@@ -275,4 +276,4 @@ function registerStepLogs(ipcMain, prefix, step, openFile = (file) => require("e
   });
 }
 
-module.exports = { answerText, startAgentLog, readStepLog, readStepRuns, parseRun, saveStepItems, readStepItems, registerStepLogs, stepAgents };
+module.exports = { logsDir, answerText, startAgentLog, readStepLog, readStepRuns, parseRun, saveStepItems, readStepItems, registerStepLogs, stepAgents };

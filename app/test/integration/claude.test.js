@@ -20,7 +20,8 @@ test("askClaude runs claude isolated, with the prompt, system prompt and tools",
   const { args, cwd: runCwd, autoMemory } = fake.lastCall();
 
   assert.equal(flag(args, "-p"), "Hello?");
-  assert.equal(flag(args, "--output-format"), "json");
+  assert.equal(flag(args, "--output-format"), "stream-json");
+  assert.ok(args.includes("--verbose"));
   assert.equal(flag(args, "--system-prompt"), "You are a test.");
   assert.ok(args.includes("--safe-mode"));
   assert.equal(flag(args, "--setting-sources"), "");
@@ -87,6 +88,43 @@ test("askClaude rejects with stderr, or the exit code, when the output is not JS
   fake.respond({ code: 3 });
   await assert.rejects(askClaude("x", base), { message: "claude exited with code 3" });
 });
+
+// --- What a run used -----------------------------------------------------------
+
+// What the real CLI reports for a run that resumed a conversation: the total cost and modelUsage are those of the whole
+// conversation. This run made one fifth of it.
+const model = (costUSD, share) => ({ "claude-opus-5-6": { inputTokens: 125000 * share, outputTokens: 12500 * share, cacheReadInputTokens: 625000 * share, cacheCreationInputTokens: 0, costUSD } });
+const resumedResult = {
+  type: "result", result: "ok", session_id: "s-old", total_cost_usd: 1.25,
+  usage: { input_tokens: 25000, output_tokens: 2500, cache_read_input_tokens: 125000, cache_creation_input_tokens: 0 },
+  modelUsage: model(1.25, 1),
+  model_usage_since_last_result: model(0.25, 0.2),
+};
+const run = { ask: askClaude, start: (prompt, options) => startClaude(prompt, options).done };
+
+for (const [name, claude] of Object.entries(run)) {
+  // Calls claude and returns what it reported to onUsage.
+  const usagesOf = async (...lines) => {
+    fake.respondStream(lines);
+    const usages = [];
+    await claude("x", { ...base, sessionId: "s-old", onUsage: (usage) => usages.push(usage) });
+    return usages;
+  };
+
+  test(`${name}: a resumed run reports its own cost, not that of the conversation, also when nothing is known of the earlier runs`, async () => {
+    assert.deepEqual(await usagesOf(resumedResult), [{ input: 25000, output: 2500, cached: 125000, cost: 0.25 }]);
+  });
+
+  test(`${name}: a run with several results costs all of them together`, async () => {
+    const [usage] = await usagesOf(resumedResult, { ...resumedResult, total_cost_usd: 1.75, model_usage_since_last_result: model(0.5, 0.2) });
+    assert.equal(usage.cost, 0.75);
+  });
+
+  test(`${name}: without the cost of the run by itself, as from an older CLI, the total counts`, async () => {
+    const { model_usage_since_last_result: _, ...older } = resumedResult;
+    assert.equal((await usagesOf(older))[0].cost, 1.25);
+  });
+}
 
 // --- startClaude ---------------------------------------------------------------
 

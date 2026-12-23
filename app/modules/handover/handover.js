@@ -15,6 +15,7 @@ const { agent } = require("../../shared/agents");
 const { taskExists, taskPath, dataDir } = require("../../shared/project");
 const { readSpec, handoverFileName } = require("../../shared/spec");
 const gitRepo = require("../../shared/git");
+const { startPhase, finishPhase } = require("../../shared/costs");
 const { fill, bullets } = require("../implementation/implement");
 
 const promptsDir = path.join(__dirname, "..", "..", "..", "prompts");
@@ -84,6 +85,7 @@ function commitHandover() {
 // { error, pullRequest }; the notes are saved either way (none when the agent failed), with the pull request.
 async function runHandover(task) {
   if (!String(task).startsWith("completed/") || !taskExists(task)) return { error: `No completed task named ${task}` };
+  startPhase(task, "handover");
   const pullRequest = gitRepo.readPullRequest(task);
   let outcome;
   try {
@@ -92,6 +94,7 @@ async function runHandover(task) {
     outcome = { error: e.message, pullRequest };
   }
   saveHandover(task, outcome.result?.notes || [], pullRequest);
+  finishPhase(); // before the commit, so its numbers are committed too
   commitHandover();
   return outcome;
 }

@@ -5,6 +5,7 @@
 // The notes belong to the completed task: they are shown only while it is open, and saved in its folder, so
 // opening it later shows them. A task completed before this step existed has no Handover step.
 import { onTaskLoad } from "../testing/renderer.js";
+import { refreshCosts } from "../costs/renderer.js";
 import { createStore, shell, runChat, isCompleted } from "../../ui/shell.js";
 
 const api = window.work.handover || {};
@@ -65,6 +66,7 @@ export async function handOver(task) {
   const { notes, pullRequest } = await askForNotes(completed);
   ran = { task, state: "done" };
   showOn(completed, { state: "done", notes, pullRequest });
+  await refreshCosts(completed);
   return "done";
 }
 

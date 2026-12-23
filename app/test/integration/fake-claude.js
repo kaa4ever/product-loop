@@ -7,6 +7,9 @@
 //   like an agent editing code (null deletes the file).
 //   {{session}} in stdout becomes the id of the run's conversation, as with the real CLI: the one it resumes,
 //   or a new id for a new conversation.
+//   A result with model_usage_since_last_result (what the run itself used, per model) gets the modelUsage and
+//   total_cost_usd of its whole conversation so far, as with the real CLI, unless it has a modelUsage already.
+//   unreported: usage per model of a run that goes on after the app lost it: it only adds to its conversation.
 // Call installFakeClaude() before requiring shared/claude.js: that module copies the
 // environment when it loads.
 const fs = require("node:fs");
@@ -52,7 +55,32 @@ for (const [file, content] of Object.entries(response.writes || {})) {
 if (response.stderr) process.stderr.write(response.stderr);
 const resumed = call.args.indexOf("--resume");
 const session = resumed === -1 ? require("node:crypto").randomUUID() : call.args[resumed + 1];
-if (response.stdout) process.stdout.write(response.stdout.replaceAll("{{session}}", session));
+// The usage per model of each conversation so far, with what this run used added.
+const conversationsFile = path.join(dir, "conversations.json");
+function addToConversation(used) {
+  const all = fs.existsSync(conversationsFile) ? JSON.parse(fs.readFileSync(conversationsFile, "utf8")) : {};
+  const total = (all[session] ||= {});
+  for (const [model, counts] of Object.entries(used)) {
+    total[model] ||= {};
+    for (const [name, count] of Object.entries(counts)) total[model][name] = (total[model][name] || 0) + count;
+  }
+  writeWhole(conversationsFile, JSON.stringify(all));
+  return total;
+}
+function withTotals(line) {
+  let data;
+  try {
+    data = JSON.parse(line);
+  } catch {
+    return line;
+  }
+  if (!data?.model_usage_since_last_result || data.modelUsage) return line;
+  const modelUsage = addToConversation(data.model_usage_since_last_result);
+  const total_cost_usd = Object.values(modelUsage).reduce((sum, model) => sum + model.costUSD, 0);
+  return JSON.stringify({ ...data, modelUsage, total_cost_usd });
+}
+if (response.unreported) addToConversation(response.unreported);
+if (response.stdout) process.stdout.write(response.stdout.replaceAll("{{session}}", session).split("\\n").map(withTotals).join("\\n"));
 if (response.hang) setInterval(() => {}, 1000);
 else process.exitCode = response.code || 0;
 `;
@@ -73,9 +101,9 @@ function installFakeClaude() {
       fs.rmSync(path.join(dir, "queue.json"), { force: true });
       fs.writeFileSync(path.join(dir, "response.json"), JSON.stringify(response));
     },
-    // Answer with one JSON object, like --output-format json.
+    // Answer with one result, the last line of --output-format stream-json.
     respondJson(data) {
-      this.respond({ stdout: JSON.stringify(data) });
+      this.respond({ stdout: JSON.stringify({ type: "result", ...data }) });
     },
     // Answer with JSON lines, like --output-format stream-json.
     respondStream(lines, { trailingNewline = true } = {}) {
